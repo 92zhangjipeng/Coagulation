@@ -761,6 +761,14 @@ void  MainWindow::inittestmodule_data_thread()
         connect(mtestmoduleprotocol.data(),&theTestModuleProtocol::readModuleLed,
                 pequipmentconfig,&MachineSetting::slotmoduleLedData);
 
+        //开机调光闭环：到温事件与读电流回读都排队到 GUI 线程的调光对象
+        if (controldimming *dimming = FullyAutomatedPlatelets::pinstancedimming()) {
+            connect(mtestmoduleprotocol.data(), &theTestModuleProtocol::moduleTempReached,
+                    dimming, &controldimming::recvmoduletemp, Qt::QueuedConnection);
+            connect(mtestmoduleprotocol.data(), &theTestModuleProtocol::readModuleLed,
+                    dimming, &controldimming::recvModuleLedCurrent, Qt::QueuedConnection);
+        }
+
         //保存调光
         connect(mtestmoduleprotocol.data(),&theTestModuleProtocol::_writeDataToSerial,
                 this,[=](const QByteArray datasave,QString outtext){
@@ -2957,6 +2965,20 @@ void MainWindow::setupUtilityButtons()
         logTabSwitchEvent(static_cast<int>(MainInterfaceSubscripted::FunctionBlock_Hit));
     });
 
+	//先隐藏质控和HIT
+	ui->toolButton_quality_qc->hide();
+	ui->toolButton_quality_hit->setVisible(INI_File().rConfigPara(ENABLEHITTEST).toBool());
+    connect(FullyAutomatedPlatelets::pinstanceequipmentconfig(),
+            &MachineSetting::hitTestEnabledChanged,
+            ui->toolButton_quality_hit, [this](bool enabled) {
+        ui->toolButton_quality_hit->setVisible(enabled);
+        if (!enabled && ui->tabWidget_Main->currentIndex()
+                == static_cast<int>(MainInterfaceSubscripted::FunctionBlock_Hit)) {
+            switchMainTab(MainInterfaceSubscripted::FunctionBlock_Testing);
+        }
+    });
+
+
     QObject::connect(ui->toolButton_quality_stop ,&QToolButton::clicked,this,[this]{
 
         handleFunctionButtonClick(static_cast<int>(MainInterfaceSubscripted::FunctionBlock_Testing));
@@ -3223,8 +3245,9 @@ void MainWindow::on_toolButton_quality_cleaning_clicked()
     m_manualMotionOwnsBus = true;
     pauseObtainmodulecommand(tr("手动清洗"), true);
     if (mlocalSerial && mlocalSerial->thread()->isRunning()) {
+        // 非阻塞投递：排空在串口线程内自行执行，不阻塞主线程（避免改时间后串口线程睡死连带 UI 冻结）
         QMetaObject::invokeMethod(mlocalSerial, "prepareForManualMotion",
-                                  Qt::BlockingQueuedConnection);
+                                  Qt::QueuedConnection);
     }
     if (USB_InitConnect *act = FullyAutomatedPlatelets::pinstanceSingleactive()) {
         if (act->thread()->isRunning()) {
@@ -3262,8 +3285,9 @@ void MainWindow::on_toolButton_quality_reset_clicked()
     m_manualMotionOwnsBus = true;
     pauseObtainmodulecommand(tr("手动复位"), true);
     if (mlocalSerial && mlocalSerial->thread()->isRunning()) {
+        // 非阻塞投递：排空在串口线程内自行执行，不阻塞主线程
         QMetaObject::invokeMethod(mlocalSerial, "prepareForManualMotion",
-                                  Qt::BlockingQueuedConnection);
+                                  Qt::QueuedConnection);
     }
     if (USB_InitConnect *act = FullyAutomatedPlatelets::pinstanceSingleactive()) {
         if (act->thread()->isRunning()) {

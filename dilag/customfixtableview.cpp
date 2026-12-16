@@ -2800,6 +2800,10 @@ void CustomFixTableView::onTableCellDataChanged(int row, int col)
         dbInstance->updateAnalysisResults(sampleId, keyVal, metrics.acuArea,
                     metrics.slope, metrics.tma, metrics.lagTime,0.0f);
     }
+
+    // 复查样本手动修正后：补全复查号中尚未出的其它试剂，保证报告完整
+    if (sampleId.endsWith(QLatin1Char('F')) && dbInstance)
+        dbInstance->mergeFollowUpFromBase(sampleId);
 }
 
 

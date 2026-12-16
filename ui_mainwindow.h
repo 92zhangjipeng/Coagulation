@@ -229,10 +229,7 @@ public:
         toolButton_quality_hit->setMinimumSize(QSize(140, 150));
         toolButton_quality_hit->setMaximumSize(QSize(140, 150));
         toolButton_quality_hit->setFont(font);
-        toolButton_quality_hit->setStyleSheet(QStringLiteral(""));
-        QIcon iconHit;
-        iconHit.addFile(QStringLiteral(":/Picture/Graphplot.png"), QSize(), QIcon::Normal, QIcon::Off);
-        toolButton_quality_hit->setIcon(iconHit);
+        toolButton_quality_hit->setIcon(icon4);
         toolButton_quality_hit->setIconSize(QSize(150, 120));
         toolButton_quality_hit->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
 

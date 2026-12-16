@@ -245,6 +245,7 @@ SOURCES += \
     tubecontinuedoing.cpp \
     legacytaskcontinue.cpp \
     quiutils.cpp \
+    pairframetablewidget.cpp \
     instrumentcoordinatetable.cpp \
     genericfunctions.cpp \
     instrumentserialportmessage.cpp \

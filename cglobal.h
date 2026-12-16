@@ -56,9 +56,12 @@
 
 #define TEMP_CONVERSION_RATIO     0.0625  //温度转换率（协议：实际温度=原始值*0.0625）
 
-// 检测模组协议 V1.1.0：cmd_func=00001 时后8字节为调光值，有效范围 2000~3300
-#define MODULE_LED_DIMMING_MIN     2000
-#define MODULE_LED_DIMMING_MAX     3300
+// 检测模组协议 V1.1.0：cmd_func=00001 时后8字节为调光值，有效范围 0~4095
+#define MODULE_LED_DIMMING_MIN     0
+#define MODULE_LED_DIMMING_MAX     4095 //通道光值MAX
+#define MIN_LEDDRIVECURRENT        0      //设置LED最小电流
+#define MAX_LEDDRIVECURRENT        600  //设置LED最大电流
+
 #define MODULE_LED_DIMMING_DEFAULT 2650
 #define INIT_CLEAN_RATIO          0.6     //灌注血样蹦拉满比例
 
@@ -190,6 +193,7 @@
 
 #define W_MODULE_SPEED             105 //写模组速度 命令编号
 #define R_MODULE_SPEED             106 //读模组速度
+#define W_MODULE_LED_CURRENT       123 //写模组通道电流
 #define W_MODULE_LED               107  //写模组LED 设置界面
 #define R_MODULE_LED               108  //读模组LED
 #define W_SAVEMODULESETTING        109  //保存模组调整 设置界面

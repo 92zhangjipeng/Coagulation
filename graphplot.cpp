@@ -468,6 +468,13 @@ void GraphPlot::saveTestDataToSqllite(const quint8 indexChannel, const quint8 re
         processedData.append(val);
     }
     saveAnalysisResultForReagent(testFinishSampleId, reagents, processedData);
+
+    // 复查样本：把基础号(N)中仍未出的试剂结果/曲线回填到复查号(NF)，
+    // 使复查样本成为完整报告（复查项用新值，其余沿用原值）。
+    if (isFollowUp) {
+        if (auto *db = FullyAutomatedPlatelets::pinstancesqlData())
+            db->mergeFollowUpFromBase(testFinishSampleId);
+    }
 }
 
 

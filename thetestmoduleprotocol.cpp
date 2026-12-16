@@ -114,6 +114,9 @@ void theTestModuleProtocol::handleModuleCommand(int slaveAddr, quint8 cmd_num,
         case W_MODULE_SPEED:
             recvWritedDimmingSpeed(slaveAddr);
             break;
+        case W_MODULE_LED_CURRENT:
+            recvWriteLedCurrent(slaveAddr);
+        break;
 
         case R_MODULE_SPEED:
             recvReadDimmingSpeed(slaveAddr, moduledata.data(),static_cast<int>( moduledata.size()));
@@ -335,17 +338,33 @@ void theTestModuleProtocol::recvDimmingLed(quint8 indexmodule)
 
 
 
-
+void theTestModuleProtocol::recvWriteLedCurrent(quint8 ModuleIndex)
+{
+    QString outtext = QString("模组%1Led电流设置成功!").arg(ModuleIndex);
+    emit sendReminder(outtext,W_MODULE_LED_CURRENT);
+}
 
 void theTestModuleProtocol::recvReadDimmingSpeed(quint8 ModuleIndex,const int arr[], int size)
 {
-    int moduleChndata[4] ={0,0,0,0};
-    for(int i = 0; i < size ; ++i)
-    {
-        moduleChndata[i] = arr[i];
+    constexpr int kMaxChn = 4;
+    std::array<int, kMaxChn> moduleChnData{};
+
+    if (!arr || size <= 0) {
+        QLOG_WARN() << "recvReadDimmingSpeed 无效数据, module:" << ModuleIndex
+                    << "size:" << size;
+        return;
     }
-    emit readModuleSpeed(ModuleIndex,moduleChndata[0],moduleChndata[1],
-                        moduleChndata[2],moduleChndata[3]);
+    if (size > kMaxChn) {
+        QLOG_WARN() << "recvReadDimmingSpeed size 超限:" << size
+                    << "，截断到" << kMaxChn << "，module:" << ModuleIndex;
+        size = kMaxChn;
+    }
+
+    std::copy_n(arr, size, moduleChnData.begin());
+
+    emit readModuleSpeed(ModuleIndex,
+                         moduleChnData[0], moduleChnData[1],
+                         moduleChnData[2], moduleChnData[3]);
 }
 
 
@@ -359,6 +378,7 @@ void theTestModuleProtocol::recvWritedDimmingSpeed(quint8 ModuleIndex)
 void theTestModuleProtocol::recvReadDimmingLed(quint8 ModuleIndex, const int arr[], int size)
 {
     int moduleChndata[4] ={0,0,0,0};
+    size = qBound(0, size, 4);   // 防止越界写 moduleChndata
     for(int i = 0; i < size ; ++i)
     {
         moduleChndata[i] = arr[i];
@@ -485,7 +505,8 @@ void theTestModuleProtocol::getTemperatureDimming(const double moduleTEMP, const
                 {
                     m_completeTemp = true;  // 所有模块完成
                 }
-                FullyAutomatedPlatelets::pinstancedimming()->recvmoduletemp(indexModule);
+                // 由 mainwindow 以 QueuedConnection 转到调光对象，避免跨线程改状态
+                emit moduleTempReached(indexModule);
             }
         }
     }

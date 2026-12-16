@@ -1,3 +1,4 @@
+#pragma execution_character_set("utf-8")
 #ifndef QCSTARTACTION_H
 #define QCSTARTACTION_H
 

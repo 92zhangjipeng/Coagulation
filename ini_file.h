@@ -14,6 +14,7 @@
 #define FIRSTSUCKAIRS          "FirstSuckAirs"          //吸血样前先吸空气
 #define REPEATGRABCUP          "RepeattheGrabCup"       //抓手重抓
 #define BURNINMODE             "BurnInMode"             //烤机模式：跳过抓杯/弃杯负压成败判定
+#define ENABLEHITTEST          "EnableHitTest"          //启用HIT测试：显示/隐藏主界面HIT按钮
 
 
 #define MODULETEMPA            "ModuleTemperature1"   //模组温度设置

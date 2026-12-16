@@ -130,6 +130,7 @@ public:
     QCheckBox *checkBox_UesSecondReagentHole;
     QCheckBox *checkBox_catchcups;
     QCheckBox *checkBox_suck_offset;
+    QCheckBox *checkBox_HitTest;
     QWidget *okandcancelbtn;
     QHBoxLayout *horizontalLayout_5;
     QSpacerItem *horizontalSpacer_13;
@@ -1322,6 +1323,13 @@ public:
         checkBox_suck_offset->setFont(font3);
 
         horizontalLayout_13->addWidget(checkBox_suck_offset);
+
+        checkBox_HitTest = new QCheckBox(disposition_value);
+        checkBox_HitTest->setObjectName(QStringLiteral("checkBox_HitTest"));
+        checkBox_HitTest->setMinimumSize(QSize(0, 30));
+        checkBox_HitTest->setFont(font3);
+
+        horizontalLayout_13->addWidget(checkBox_HitTest);
 
 
         gridLayout->addLayout(horizontalLayout_13, 0, 0, 1, 2);
@@ -3962,6 +3970,7 @@ public:
         checkBox_UesSecondReagentHole->setText(QApplication::translate("MachineSetting", "\345\220\257\347\224\250\351\242\204\347\225\231\350\257\225\345\211\202\344\275\215", nullptr));
         checkBox_catchcups->setText(QApplication::translate("MachineSetting", "\345\210\235\345\247\213\346\212\223\346\235\257", nullptr));
         checkBox_suck_offset->setText(QApplication::translate("MachineSetting", "\346\240\241\345\207\206\345\220\270\346\240\267", nullptr));
+        checkBox_HitTest->setText(QApplication::translate("MachineSetting", "\345\220\257\347\224\250HIT\346\265\213\350\257\225", nullptr));
         Machine_conf_save->setText(QApplication::translate("MachineSetting", " \344\277\235\345\255\230", nullptr));
         toolButton_Cancel->setText(QApplication::translate("MachineSetting", "\345\217\226\346\266\210", nullptr));
         usechannel->setTitle(QApplication::translate("MachineSetting", "\344\275\277\347\224\250\351\200\232\351\201\223", nullptr));

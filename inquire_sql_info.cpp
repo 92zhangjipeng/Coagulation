@@ -1250,7 +1250,16 @@ void Inquire_Sql_Info::onSelectRowItem(QTableWidgetItem *item)
         return;
     }
 
-    m_clickId = ptablewidget->item(startRow, 0)->text();
+    // 优先取完整样本号（UserRole），其次回退到显示的 4 位样本号
+    QString sampleId;
+    if (QTableWidgetItem *fullItem = ptablewidget->item(startRow, 0)) {
+        const QVariant fullId = fullItem->data(Qt::UserRole);
+        if (fullId.isValid() && !fullId.toString().isEmpty())
+            sampleId = fullId.toString();
+        else
+            sampleId = fullItem->text();
+    }
+    m_clickId = sampleId;
     m_followSampleRow = startRow;
     ptablewidget->setCurrentCell(startRow, 0);
     const int lastRow = qMin(startRow + 3, ptablewidget->rowCount() - 1);
@@ -1896,13 +1905,26 @@ void Inquire_Sql_Info::InsertOneRowsData(InqueryDatastu_t *pdata)
         }
 
 
-        SetColumnTextGroup(ui->tableWidget_SQL_Inquire, rows, Inquire_Sample, QString::fromLocal8Bit(pdata->Sample_Num));
-        QString addtime_ = QString::fromLocal8Bit(pdata->AddTime);
-        QStringList adtimeList = addtime_.split(" ");
-        if(adtimeList.size() == 2)
-            SetColumnTextGroup(ui->tableWidget_SQL_Inquire, rows, AddTask_time, adtimeList.at(1));
-        else
-            SetColumnTextGroup(ui->tableWidget_SQL_Inquire, rows, AddTask_time, QString::fromLocal8Bit(pdata->AddTime));
+        // 样本号：仅显示后 4 位，完整号存入 UserRole 供查曲线/打印/删除使用
+        const QString fullSampleNum = QString::fromLocal8Bit(pdata->Sample_Num);
+        QString sampleDisplay = fullSampleNum;
+        if (fullSampleNum.size() > 4)
+            sampleDisplay = fullSampleNum.right(4);
+        SetColumnTextGroup(ui->tableWidget_SQL_Inquire, rows, Inquire_Sample, sampleDisplay);
+        if (QTableWidgetItem *sampleItem = ui->tableWidget_SQL_Inquire->item(rows * 4, Inquire_Sample))
+            sampleItem->setData(Qt::UserRole, fullSampleNum);
+
+        // 添加时间：数据库中格式为 "MM.dd hh:mm:ss"（无年份）。
+        // 用样本号前8位补上年月日，与时分秒各占一行显示。
+        const QString rawAddtime = QString::fromLocal8Bit(pdata->AddTime);
+        const QString datePart = fullSampleNum.size() >= 8 ? fullSampleNum.left(8) : QString();
+        QStringList addParts = rawAddtime.split(QLatin1Char(' '), QString::SkipEmptyParts);
+        QString timePart = addParts.size() >= 2 ? addParts.at(1) : rawAddtime;
+        timePart.remove(QLatin1Char(':')).remove(QLatin1Char('-'));
+        const QString addtimeDisplay = datePart.isEmpty()
+                ? timePart
+                : datePart + QLatin1Char('\n') + timePart;
+        SetColumnTextGroup(ui->tableWidget_SQL_Inquire, rows, AddTask_time, addtimeDisplay);
         SetColumnTextGroup(ui->tableWidget_SQL_Inquire, rows, Inquire_Bar_code, QString::fromLocal8Bit(pdata->BarCode));
         SetColumnTextGroup(ui->tableWidget_SQL_Inquire, rows, Inquire_Name, QString::fromLocal8Bit(pdata->Sample_Name));
         SetColumnTextGroup(ui->tableWidget_SQL_Inquire, rows, Inquire_Sex, QString::fromLocal8Bit(pdata->Sample_Sex));
@@ -2259,13 +2281,16 @@ void Inquire_Sql_Info::deleteSelectedItem()
         return;
     }
 
-    // 获取样本号（合并单元格在第0列，位于 startRow 行）
+    // 获取样本号（合并单元格在第0列，位于 startRow 行）。显示为4位号，完整号在UserRole。
     QTableWidgetItem *sampleItem = table->item(startRow, 0);
     if (!sampleItem) {
         CustomMessageBox::warning(this, tr("删除失败"), tr("无法获取样本号"));
         return;
     }
-    QString sampleId = sampleItem->text();
+    const QVariant fullId = sampleItem->data(Qt::UserRole);
+    QString sampleId = fullId.isValid() && !fullId.toString().isEmpty()
+            ? fullId.toString()
+            : sampleItem->text();
 
     // 确认删除对话框
     QMessageBox::StandardButton ret = CustomMessageBox::question(this, tr("确认删除"),

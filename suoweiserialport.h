@@ -12,6 +12,7 @@
 #include <QFuture>
 #include <QReadWriteLock>
 #include <QTimer>
+#include <QElapsedTimer>
 #include <QMetaObject>
 #include <atomic>
 
@@ -140,9 +141,9 @@ private:
     quint8 mTotalCommd;
     quint8 mTestMoveTrayTubeFinished;
     bool m_errorSignalConnected = false;
-    qint64 m_lastWriteTime = 0;
+    QElapsedTimer m_writeIntervalClock;   // 单调时钟：节流延时不受系统时间修改影响
     QMutex m_writeMutex;
-    QMutex m_lastWriteTimeMutex;
+    QMutex m_writeIntervalMutex;
     QQueue<QPair<QByteArray, QString>> m_writeQueue;
     QTimer *m_writeTimer;
     QMetaObject::Connection m_bytesWrittenConnection;

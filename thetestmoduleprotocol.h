@@ -43,6 +43,9 @@ signals:
 
     void FirstDimmingResult(quint8 moduleIndex);
 
+    // 模组温度到达目标（跨线程改为 queued 信号，避免直接调用 GUI 线程对象）
+    void moduleTempReached(quint8 moduleIndex);
+
 
 
 public slots:
@@ -60,6 +63,7 @@ private:
     void modulecaseconnectstate(int slaveaddr, quint8 bit_, QStringList ordrerr, QString disbit);
 
     void recvReadDimmingSpeed(quint8 ModuleIndex, const int arr[], int size);
+    void recvWriteLedCurrent(quint8 ModuleIndex);//模组通道电流
 
     void recvWritedDimmingSpeed(quint8 ModuleIndex);
 

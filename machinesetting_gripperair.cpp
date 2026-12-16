@@ -1018,14 +1018,36 @@ void MachineSetting::feedGripperAirSample(bool issuck, int airval)
 
 void MachineSetting::installParameterHints()
 {
-    setToolTipDuration(30000);
+    // 1. QToolTip 样式设到全局（覆盖所有控件，优先级最高）
     const QString tipStyle = QStringLiteral(
-                "\nQToolTip { background-color:#F4FAFD; color:#16324A;"
-                " border:1px solid #7EB0CC; padding:8px;"
-                " font: 13px \"Microsoft YaHei\"; }");
-    if (!styleSheet().contains(QStringLiteral("QToolTip"))) {
-        setStyleSheet(styleSheet() + tipStyle);
+        "QToolTip {"
+        "  background-color: #F4FAFD;"
+        "  color: #16324A;"
+        "  border: 1px solid #7EB0CC;"
+        "  padding: 8px;"
+        "  font-size: 13px;"
+        "  font-family: 'Microsoft YaHei';"
+        "}");
+    if (!qApp->styleSheet().contains(QStringLiteral("QToolTip"))) {
+        qApp->setStyleSheet(qApp->styleSheet() + tipStyle);
     }
+
+    // 2. 所有子控件 tooltip 时长 30 秒（setToolTipDuration 无全局 API，逐控件设）
+    const auto allWidgets = findChildren<QWidget *>();
+    for (QWidget *w : allWidgets) {
+        w->setToolTipDuration(30000);
+    }
+    setToolTipDuration(30000);   // 自己也算上
+
+
+//    setToolTipDuration(30000);
+//    const QString tipStyle = QStringLiteral(
+//                "\nQToolTip { background-color:#F4FAFD; color:#16324A;"
+//                " border:1px solid #7EB0CC; padding:8px;"
+//                " font: 13px \"Microsoft YaHei\"; }");
+//    if (!styleSheet().contains(QStringLiteral("QToolTip"))) {
+//        setStyleSheet(styleSheet() + tipStyle);
+//    }
 
     auto tip = [](QWidget *a, QWidget *b, const QString &text) {
         if (a) {
@@ -1052,6 +1074,9 @@ void MachineSetting::installParameterHints()
     ui->checkBox_catchcups->setText(gtr(u8"开机智能弃杯"));
     const QString bootCupTip = gtr(u8"勾选后，调光发现通道里可能还有试杯时，会自动把这些杯子丢掉，最多两轮。读数为 0 不丢，那是模组没有光。\n不勾选则调光时不丢杯，只在调光失败窗口里提示。");
     tip(ui->checkBox_catchcups, nullptr, bootCupTip);
+
+    const QString hitTip = gtr(u8"打开后主界面显示 HIT 按钮；关掉（默认）就隐藏，不能进入 HIT 界面。");
+    tip(ui->checkBox_HitTest, nullptr, hitTip);
 
     ui->checkBox_suck_offset->setText(gtr(u8"吸样前先吸空气"));
     const QString airFirstTip = gtr(u8"勾选后，吸血样前先吸一段空气，把针管里上次留下的液体隔开。保存仪器配置时写到主板。\n以前叫「校准吸样」，容易看成校准坐标。");

@@ -302,11 +302,12 @@ void SuoweiSerialPort::processWriteQueue()
         task = m_writeQueue.dequeue();
     }
 
-    const qint64 currentTime = QDateTime::currentMSecsSinceEpoch();
     qint64 elapsed;
     {
-        QMutexLocker locker(&m_lastWriteTimeMutex);
-        elapsed = currentTime - m_lastWriteTime;
+        QMutexLocker locker(&m_writeIntervalMutex);
+        qint64 us = m_writeIntervalClock.isValid()
+                ? m_writeIntervalClock.nsecsElapsed() / 1000 : 0;
+        elapsed = us / 1000;
     }
     const qint64 minInterval = 15;
 
@@ -322,8 +323,9 @@ void SuoweiSerialPort::processWriteQueue()
         emit connectionStateChanged(false);
     } else {
         {
-            QMutexLocker locker(&m_lastWriteTimeMutex);
-            m_lastWriteTime = currentTime;
+            QMutexLocker locker(&m_writeIntervalMutex);
+            // 成功写入后重启单调时钟，记录本次写入起点
+            m_writeIntervalClock.restart();
         }
 
         QMutexLocker locker(&m_writeMutex);

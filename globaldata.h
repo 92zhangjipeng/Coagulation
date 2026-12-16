@@ -207,6 +207,18 @@ public:
      */
     static QByteArray ConfigEachChannelSpeed(quint8 indexModule, quint8 indexChn, quint16 setspeed);
 
+
+    /** 设置电流
+     * @brief ConfigEachChannelLedCurrent
+     * @param indexModule
+     * @param indexChn
+     * @param setCurrent
+     * @return
+     */
+    static QByteArray ConfigEachChannelLedCurrent(quint8 indexModule,
+                                                  quint8 indexChn,
+                                                  quint16 setCurrent);
+
     /**
      * @brief ReadEachChannelSpeed  读取模组转速
      * @param indexModule

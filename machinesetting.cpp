@@ -201,6 +201,8 @@ MachineSetting::MachineSetting(QWidget *parent) :
 
 MachineSetting::~MachineSetting()
 {
+    m_realtimeItems.clear();   // 只清指针，item 由表格持有
+
     delete mResultMode;
     mResultMode = nullptr;
 
@@ -288,6 +290,7 @@ void MachineSetting::_initpara()
     //初始化调光表格
     initDimmingTab(ui->tableWidget_controlChn, m_typedequipment);
     ui->tableWidget_controlChn->setTabKeyNavigation(false);
+
     // SelectedClicked：回车结束后再点同一格可直接进入编辑，无需先点别处
     ui->tableWidget_controlChn->setEditTriggers(
                 QAbstractItemView::DoubleClicked
@@ -295,6 +298,8 @@ void MachineSetting::_initpara()
                 | QAbstractItemView::EditKeyPressed
                 | QAbstractItemView::AnyKeyPressed);
     ui->widget_valuediaplay->hide();
+
+    buildRealtimeValueColumn();   // ← 新增
 
     Instrument_configuration_channel_display(m_typedequipment); //仪器配置通道显示
     initChannelValueDisplayUi();
@@ -478,7 +483,27 @@ void MachineSetting::setupChannelDimmingMaintenanceTab()
         ui->verticalLayout_4->insertWidget(0, scroll, 1);
     }
     ui->tableWidget_controlChn->setMinimumHeight(360);
-    ui->tableWidget_controlChn->verticalHeader()->setDefaultSectionSize(36);
+    ui->tableWidget_controlChn->verticalHeader()->setDefaultSectionSize(42);
+    if (!ui->widget_valuediaplay->findChild<QLabel *>(QStringLiteral("channelDimmingProtocolHint"))) {
+        auto *hint = new QLabel(ui->widget_valuediaplay);
+        hint->setObjectName(QStringLiteral("channelDimmingProtocolHint"));
+        hint->setWordWrap(true);
+        hint->setText(tr(
+            "每个模组 4 路通道。转速 700–1028，数值越大越慢，936 为正常转速，1028 为停止。"
+            "调光 2000–3300，写入时这一模组的 4 路使用同一个值。"
+            "「读转速 / 读调光」显示模组应答；「保存」写入模组并同步主板。"));
+        hint->setStyleSheet(QStringLiteral(
+            "QLabel {"
+            "  color: #1F4E79;"
+            "  background: #F4F8FC;"
+            "  border: 1px solid #D5E3F0;"
+            "  border-radius: 6px;"
+            "  padding: 8px 10px;"
+            "  font-family: 'Microsoft YaHei';"
+            "  font-size: 12px;"
+            "}"));
+        ui->verticalLayout_4->insertWidget(0, hint);
+    }
 
     ui->widget_bottom->setMaximumHeight(QWIDGETSIZE_MAX);
     ui->widget_bottom->setMinimumHeight(44);
@@ -704,6 +729,7 @@ void MachineSetting::initSheet()
     GlobalData::QCheckboxSheet(ui->UseBarCode,tr("扫描条形码"));
     GlobalData::QCheckboxSheet(ui->checkBox_UesSecondReagentHole,tr("启用预留试剂位置"));
     GlobalData::QCheckboxSheet(ui->checkBox_catchcups, tr("开机智能弃杯"));
+    GlobalData::QCheckboxSheet(ui->checkBox_HitTest, tr("启用HIT测试"));
 
     QVector<QCheckBox*> checkboxList = {
                     ui->Channel_State_1,
@@ -945,6 +971,7 @@ void MachineSetting::initSettinggeneralParameters()
 
     bool bbootCathCups = ini.rConfigPara(INITGRABCUPS).toBool();
     ui->checkBox_catchcups->setChecked(bbootCathCups);
+    ui->checkBox_HitTest->setChecked(ini.rConfigPara(ENABLEHITTEST).toBool());
 
 
     ui->checkBox_Recapture->setChecked(ini.rConfigPara(REPEATGRABCUP).toBool());//抓手重抓
@@ -963,7 +990,20 @@ void MachineSetting::openKeyboard()
 
 void MachineSetting::SlotSetChannelValueUpdate(const int IndexChannel, const int DisplayValue)
 {
-    m_displayChannelwidget.at(IndexChannel)->setValue(DisplayValue);
+    //环形面板（加越界保护）
+    if (IndexChannel >= 0 && IndexChannel < m_displayChannelwidget.size()) {
+        m_displayChannelwidget.at(IndexChannel)->setValue(DisplayValue);
+    }
+
+    //表格实时值列跟随
+    if (QTableWidgetItem *item = m_realtimeItems.value(IndexChannel, nullptr)) {
+        const QString text = QString::number(DisplayValue);
+        if (item->text() != text) {
+            const QSignalBlocker blocker(ui->tableWidget_controlChn);  // 不触发 itemChanged
+            item->setText(text);
+        }
+    }
+
     if(cglobal::g_controldimmingfinished)
         return;
     FullyAutomatedPlatelets::pinstancedimming()->_obtainChndata(IndexChannel,DisplayValue);
@@ -2423,14 +2463,17 @@ void MachineSetting::sendmainbordBasicPara()
 	bool scanbar = ui->UseBarCode->isChecked();
 	bool rightReagent = ui->checkBox_UesSecondReagentHole->isChecked();
 	bool initcatchcups = ui->checkBox_catchcups->isChecked();
+	bool hitTestEnabled = ui->checkBox_HitTest->isChecked();
     QVariantMap configs = {
             {FIRSTSUCKAIRS, ui->checkBox_suck_offset->isChecked()}, //吸样校准
             {SCANCODEBAR, scanbar }, //使用条形码
             {USINGASIDEREAGENTLOC, rightReagent },//启用预留试剂位
-            {INITGRABCUPS, initcatchcups } //开机智能弃杯：调光时才自动丢杯
+            {INITGRABCUPS, initcatchcups }, //开机智能弃杯：调光时才自动丢杯
+            {ENABLEHITTEST, hitTestEnabled } //启用HIT测试：主界面显示/隐藏HIT按钮
 
     };
     INI_File().wBatchConfigPara(configs);
+    emit hitTestEnabledChanged(hitTestEnabled);
 
 
     QByteArray sycnmainboardArry;
@@ -3562,6 +3605,119 @@ void MachineSetting::_finishmovetestdownhigh(int index_)
 
 
 
+namespace {
+enum DimmingCol {
+    COL_MODULE = 0,
+    COL_CHANNEL,
+    COL_SPEED,
+    COL_LED_READ,
+    COL_REALTIME,   // 实时值：紧跟在「调光电流」之后
+    COL_LED_SET,
+    COL_ACTIONS
+};
+constexpr int kSpeedMin = 700;
+constexpr int kSpeedMax = 1028;
+constexpr int kSpeedNormal = 936;
+constexpr int kChannelsPerModule = 4;
+
+const QColor kModuleBand[] = {
+    QColor(QStringLiteral("#E8F3FB")),
+    QColor(QStringLiteral("#F7F4EC")),
+    QColor(QStringLiteral("#F3F7F1"))
+};
+
+QSpinBox *dimmingSpin(QTableWidget *table, int row, int col)
+{
+    QWidget *cell = table ? table->cellWidget(row, col) : nullptr;
+    if (!cell) {
+        return nullptr;
+    }
+    if (auto *spin = qobject_cast<QSpinBox *>(cell)) {
+        return spin;
+    }
+    // 转速/调光电流/模组调光 单元格里放的是「＋ 数值 −」组合控件
+    return cell->findChild<QSpinBox *>(QString(), Qt::FindDirectChildrenOnly);
+}
+
+struct SpinStepperWidgets {
+    QWidget *container = nullptr;
+    QPushButton *plus = nullptr;    // 左侧 +：增加
+    QPushButton *minus = nullptr;   // 右侧 −：减少
+};
+
+/* 把 QSpinBox 包成「[+] 数值 [−]」的横向微调控件，
+   左右各一个按钮，替代原来挤在右侧的上下箭头。 */
+SpinStepperWidgets makeSpinStepper(QSpinBox *spin, QWidget *parent)
+{
+    SpinStepperWidgets stepper;
+    if (!spin) {
+        return stepper;
+    }
+
+    auto *container = new QWidget(parent);
+    container->setObjectName(QStringLiteral("dimmingSpinStepper"));
+    stepper.container = container;
+
+    auto *layout = new QHBoxLayout(container);
+    layout->setContentsMargins(6, 0, 6, 0);
+    layout->setSpacing(0);
+
+    const QString stepButtonStyle = QStringLiteral(
+        "QPushButton {"
+        "  background: #F2F7FC;"
+        "  color: #1F4E79;"
+        "  border: 1px solid #8FB4D6;"
+        "  font-family: 'Microsoft YaHei';"
+        "  font-size: 16px;"
+        "  font-weight: 700;"
+        "  padding: 0px;"
+        "}"
+        "QPushButton:hover { background: #E3EFFA; }"
+        "QPushButton:pressed { background: #D0E4F5; }");
+
+    stepper.plus = new QPushButton(QStringLiteral("+"), container);
+    stepper.plus->setStyleSheet(stepButtonStyle + QStringLiteral(
+        "QPushButton {"
+        "  border-top-left-radius: 4px;"
+        "  border-bottom-left-radius: 4px;"
+        "  border-right: 1px solid #D5E3F0;"
+        "}"));
+    stepper.plus->setFixedSize(26, 28);
+    stepper.plus->setFocusPolicy(Qt::NoFocus);
+    stepper.plus->setCursor(Qt::PointingHandCursor);
+    stepper.plus->setToolTip(QObject::tr("增加"));
+    stepper.plus->setAutoRepeat(true);
+    stepper.plus->setAutoRepeatDelay(400);
+    stepper.plus->setAutoRepeatInterval(60);
+    layout->addWidget(stepper.plus, 0, Qt::AlignVCenter);
+
+    spin->setParent(container);
+    spin->setButtonSymbols(QAbstractSpinBox::NoButtons);   // 去掉原生上下箭头
+    spin->setFixedHeight(28);
+    spin->setMinimumWidth(48);
+    spin->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    layout->addWidget(spin, 1, Qt::AlignVCenter);
+
+    stepper.minus = new QPushButton(QStringLiteral("-"), container);
+    stepper.minus->setStyleSheet(stepButtonStyle + QStringLiteral(
+        "QPushButton {"
+        "  border-top-right-radius: 4px;"
+        "  border-bottom-right-radius: 4px;"
+        "  border-left: 1px solid #D5E3F0;"
+        "}"));
+    stepper.minus->setFixedSize(26, 28);
+    stepper.minus->setFocusPolicy(Qt::NoFocus);
+    stepper.minus->setCursor(Qt::PointingHandCursor);
+    stepper.minus->setToolTip(QObject::tr("减少"));
+    stepper.minus->setAutoRepeat(true);
+    stepper.minus->setAutoRepeatDelay(400);
+    stepper.minus->setAutoRepeatInterval(60);
+    layout->addWidget(stepper.minus, 0, Qt::AlignVCenter);
+
+    return stepper;
+}
+}
+
 /////// 调整模组参数或者查看模组参数 数据   ///////////////////
 void MachineSetting::slotsendReminder(QString reminderstr,const int indexActive)
 {
@@ -3569,7 +3725,11 @@ void MachineSetting::slotsendReminder(QString reminderstr,const int indexActive)
     if(W_SAVEMODULESETTING ==  indexActive)
     {
         QLOG_DEBUG()<<"收到模组保存成功命令,并继续遍历模组"<<endl;
-        emit pauseConnectModule(false);//继续读模组和主板消息
+        if (m_modulePollPaused) {
+            m_modulePollPaused = false;
+            ++m_savePauseGeneration;   // 让 3 秒超时回调失效
+            emit pauseConnectModule(false);//继续读模组和主板消息
+        }
     }
     update();
 }
@@ -3610,25 +3770,28 @@ void MachineSetting::slotmoduleSpeedData(quint8 indexModule,int chnIData,int chn
        return;
    }
 
-   //批量更新表格数据 - 减少函数调用
-   static const QColor textColor = QApplication::palette().text().color();  // 适配主题
-   static const QFont tableFont("楷体", 14, QFont::Black);
    for (int i = 0; i < CHANNELS_PER_MODULE; ++i) {
        const int row = startRow + i;
-
-       // 8. 创建表格项并设置数据
-       QTableWidgetItem *speedItem = new QTableWidgetItem(QString::number(speedData[i]));
-       speedItem->setForeground(textColor);
-       speedItem->setFont(tableFont);
-       speedItem->setTextAlignment(Qt::AlignCenter);
-
-       // 9. 使用setItem替代自定义函数 - 标准化操作
-       ui->tableWidget_controlChn->setItem(row, 1, speedItem);
+       QSpinBox *spin = dimmingSpin(ui->tableWidget_controlChn, row, COL_SPEED);
+       if (!spin) {
+           continue;
+       }
+       const int reported = speedData[i];
+       const int shown = qBound(kSpeedMin, reported, kSpeedMax);
+       const QSignalBlocker blockSpin(spin);
+       spin->setValue(shown);
+       spin->setProperty("committed", shown);
+       if (reported < kSpeedMin || reported > kSpeedMax) {
+           spin->setToolTip(tr("回读 %1，超出 0–1028，表内显示为 %2").arg(reported).arg(shown));
+       } else if (reported == 1028) {
+           spin->setToolTip(tr("1028：电机停止。数值越大转得越慢，936 为正常转速。"));
+       } else {
+           spin->setToolTip(tr("转速 0–1028，数值越大越慢。936 正常，1028 停止。当前回读 %1").arg(reported));
+       }
    }
 
-   // 10. 使用tr()实现国际化支持
    ui->label_displayReminder->setText(
-       tr("读取模组%1转速成功!").arg(indexModule)
+       tr("已读回模组%1四路转速").arg(indexModule)
    );
 }
 
@@ -3655,151 +3818,399 @@ void MachineSetting::slotmoduleLedData(quint8 indexModule, int chnIData, int chn
             return; // 提前返回，避免无效操作
     }
 
-    // 阻塞QTableWidget信号并保存原始状态
-    bool oldState = ui->tableWidget_controlChn->blockSignals(true);
-    for (int i = ifrom; i <= iend; i++) {
-        // 直接计算数据索引，避免额外数组和变量
-        int dataIndex = i - ifrom;
-        int data = (dataIndex == 0) ? chnIData :
-                  (dataIndex == 1) ? chnIIData :
-                  (dataIndex == 2) ? chnIIIData : chnIVData;
-        insertDataItem(ui->tableWidget_controlChn, i, 2 /* LED数据显示列 */, QString::number(data), false);
-    }
-    ui->tableWidget_controlChn->blockSignals(oldState); // 恢复信号状态
+//    const int ledRead[4] = { chnIData, chnIIData, chnIIIData, chnIVData };
+//    for (int i = ifrom; i <= iend; ++i) {
+//        const int data = ledRead[i - ifrom];
+//        insertDataItem(ui->tableWidget_controlChn, i, COL_LED_READ, QString::number(data), true);
+//        if (QTableWidgetItem *item = ui->tableWidget_controlChn->item(i, COL_LED_READ)) {
+//            item->setBackground(kModuleBand[(i / kChannelsPerModule) % 3]);
+//            const bool inRange = data >= MODULE_LED_DIMMING_MIN && data <= MODULE_LED_DIMMING_MAX;
+//            item->setForeground(inRange ? QColor(QStringLiteral("#1B3A4B"))
+//                                        : QColor(QStringLiteral("#C62828")));
+//            item->setToolTip(inRange
+//                             ? tr("调光读回 %1，协议范围 2000–3300").arg(data)
+//                             : tr("调光读回 %1，超出 2000–3300").arg(data));
+//        }
+//    }
 
-    // 更新标签（不涉及QTableWidget信号，无需阻塞）
-    ui->label_displayReminder->setText(QString("读取模组%1LED成功!").arg(indexModule));
+
+    const int ledRead[4] = { chnIData, chnIIData, chnIIIData, chnIVData };
+    for (int i = ifrom; i <= iend; ++i) {
+        const int rawData = ledRead[i - ifrom];
+        // 0~600 是 LED 电流；个别旧固件可能回 2000~3300 的调光值，显示框要钳位
+        const int data = qBound(static_cast<int>(MIN_LEDDRIVECURRENT),
+                                rawData,
+                                static_cast<int>(MAX_LEDDRIVECURRENT));
+        auto *box = dimmingSpin(ui->tableWidget_controlChn, i, COL_LED_READ);
+        if (!box) {
+            QLOG_WARN() << "COL_LED_READ cellWidget missing at row" << i;
+            continue;
+        }
+
+        const QSignalBlocker blocker(box);
+        box->setValue(data);
+        box->setProperty("committed", data);   // ★ 同步基准，避免回读触发写回
+
+        const bool inRange = rawData >= MIN_LEDDRIVECURRENT && rawData <= MAX_LEDDRIVECURRENT;
+        box->setProperty("outOfRange", !inRange);
+        box->style()->unpolish(box);
+        box->style()->polish(box);
+        box->setToolTip(inRange
+                        ? tr("调光电流读回 %1，协议范围 0–600").arg(rawData)
+                        : tr("调光读回 %1，超出 0–600").arg(rawData));
+    }
+
+
+
+    const bool sameValue = chnIData == chnIIData && chnIIData == chnIIIData && chnIIIData == chnIVData;
+    // 只有明显超出电流范围（>600）的值才当作调光读回；0~600 是 LED 电流，
+    // 不能写进“模组调光”设定值/INI，否则会把调光值改成 300 之类。
+    const bool looksLikeDimming = chnIData > MAX_LEDDRIVECURRENT
+            && chnIData <= MODULE_LED_DIMMING_MAX;
+    QSpinBox *ledSet = dimmingSpin(ui->tableWidget_controlChn, ifrom, COL_LED_SET);
+    if (sameValue && looksLikeDimming && ledSet && !ledSet->hasFocus()) {
+        const QSignalBlocker blockLed(ledSet);
+        ledSet->setValue(chnIData);
+        ledSet->setProperty("committed", chnIData);
+        INI_File().setModuledimmingVal(indexModule, chnIData);
+    }
+
+    if (sameValue && looksLikeDimming) {
+        ui->label_displayReminder->setText(
+            tr("已读回模组%1调光 %2").arg(indexModule).arg(chnIData));
+    } else if (sameValue) {
+        ui->label_displayReminder->setText(
+            tr("已读回模组%1 LED电流 %2").arg(indexModule).arg(chnIData));
+    } else {
+        ui->label_displayReminder->setText(
+            tr("已读回模组%1四路电流/调光，数值不一致，请看「调光电流」列").arg(indexModule));
+    }
+}
+
+void MachineSetting::buildRealtimeValueColumn()
+{
+    QTableWidget *table = ui->tableWidget_controlChn;
+    if (!table) {
+        return;
+    }
+
+    m_realtimeItems.clear();
+    m_colRealtimeValue = -1;
+
+    // 1. 定位"实时值"列（按表头文字）
+    for (int c = 0; c < table->columnCount(); ++c) {
+        QTableWidgetItem *h = table->horizontalHeaderItem(c);
+        if (h && h->text() == tr("实时值")) {
+            m_colRealtimeValue = c;
+            break;
+        }
+    }
+
+    // 2. 没有就追加一列
+    if (m_colRealtimeValue < 0) {
+        m_colRealtimeValue = table->columnCount();
+        table->setColumnCount(m_colRealtimeValue + 1);
+        QTableWidgetItem *h = new QTableWidgetItem(tr("实时值"));
+        h->setTextAlignment(Qt::AlignCenter);
+        table->setHorizontalHeaderItem(m_colRealtimeValue, h);
+    }
+    table->setColumnWidth(m_colRealtimeValue, 80);
+
+    // 3. 定位"通道"列：按表头文字找 "通道"/"通道号"/"CH"
+    int colChannel = -1;
+    for (int c = 0; c < table->columnCount(); ++c) {
+        QTableWidgetItem *h = table->horizontalHeaderItem(c);
+        if (!h) continue;
+        const QString t = h->text();
+        if (t == tr("通道") || t == tr("通道号") || t == tr("CH")) {
+            colChannel = c;
+            break;
+        }
+    }
+
+    // 4. 建 通道号->item 缓存
+    for (int row = 0; row < table->rowCount(); ++row) {
+        int channelIndex = -1;
+        if (colChannel >= 0) {
+            QTableWidgetItem *chItem = table->item(row, colChannel);
+            if (!chItem) continue;
+            const int ch = QUIUtils::StringFindintnum(chItem->text());
+            if (ch <= 0) continue;
+            channelIndex = ch - 1;
+        } else {
+            channelIndex = row;   // 无通道列：行号即通道号
+        }
+
+        QTableWidgetItem *valItem = table->item(row, m_colRealtimeValue);
+        if (!valItem) {
+            valItem = new QTableWidgetItem(QStringLiteral("-"));
+            valItem->setTextAlignment(Qt::AlignCenter);
+            valItem->setFlags(valItem->flags() & ~Qt::ItemIsEditable);
+            table->setItem(row, m_colRealtimeValue, valItem);
+        }
+        m_realtimeItems.insert(channelIndex, valItem);
+    }
+
+    QLOG_DEBUG() << "buildRealtimeValueColumn: 列=" << m_colRealtimeValue
+                 << "缓存通道数=" << m_realtimeItems.size();
 }
 
 
 //通到数据调光表
 void MachineSetting::initDimmingTab(QTableWidget *pdimmingTable, const quint8 indexequipment)
 {
-
-    // 1. 定义列索引常量 - 提高可读性和可维护性
-    enum ColumnIndex {
-        COL_CHANNEL = 0,
-        COL_SPEED,
-        COL_LED_VALUE,
-        COL_SET_MODULE_LED,
-        COL_READ_SPEED,
-        COL_READ_LED,
-        COL_APPLY_TO_MODULE
-    };
-
-    // 2. 设备通道配置映射表 - 消除switch-case硬编码
     static const QMap<quint8, quint8> deviceChannelMap = {
         {KS800,  8},
         {KS1200, 12},
         {KS600,  4}
     };
+    const int totalChn = deviceChannelMap.value(indexequipment, 12);
 
-    // 3. 获取设备通道数
-    quint8 totalChn = deviceChannelMap.value(indexequipment, 12); // 默认12通道
-
-    // 4. 准备表头数据
     QStringList headers = {
-        "通道号", "转速", "LED值", "设置模组LED", "读转速", "读LED", "设置到模组"
+        tr("模组"), tr("通道"), tr("转速"), tr("调光电流"),
+        tr("实时值"), tr("模组调光"), tr("操作")
     };
-
     QStringList rowLabels;
-    rowLabels.reserve(totalChn);
     for (int i = 0; i < totalChn; ++i) {
-        rowLabels << QString("通道%1").arg(i + 1);
+        rowLabels << QString::number(i + 1);
     }
 
-
-    // 5. 信号阻塞保护 (RAII方式)
     QSignalBlocker blocker(pdimmingTable);
+    GlobalData::QTableWidgetinitSheet(pdimmingTable, tr("通道调光"), headers, rowLabels, true);
+    pdimmingTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    pdimmingTable->setSelectionMode(QAbstractItemView::NoSelection);
+    pdimmingTable->setFocusPolicy(Qt::NoFocus);
+    pdimmingTable->setShowGrid(true);
+    pdimmingTable->verticalHeader()->setDefaultSectionSize(42);
+    pdimmingTable->horizontalHeader()->setDefaultAlignment(Qt::AlignCenter);
+    pdimmingTable->horizontalHeader()->setMinimumHeight(36);
+    pdimmingTable->setStyleSheet(QStringLiteral(
+        "QTableWidget {"
+        "  background: #FFFFFF;"
+        "  gridline-color: #E3EAF1;"
+        "  font-family: 'Microsoft YaHei';"
+        "  font-size: 13px;"
+        "  border: 1px solid #D5E3F0;"
+        "  border-radius: 6px;"
+        "}"
+        "QHeaderView::section {"
+        "  background: #1F4E79;"
+        "  color: white;"
+        "  padding: 6px;"
+        "  border: none;"
+        "  font-family: 'Microsoft YaHei';"
+        "  font-size: 13px;"
+        "}"));
 
-    // 6. 初始化表格框架
-    GlobalData::QTableWidgetinitSheet(pdimmingTable, "调整通道参数", headers, rowLabels, true);
-
-    // 7. 设置列宽
-    pdimmingTable->horizontalHeader()->resizeSection(COL_SET_MODULE_LED, 200);
-    pdimmingTable->horizontalHeader()->resizeSection(COL_APPLY_TO_MODULE, 200);
-
-    // 8. 缓存样式表 (避免重复加载)
-    static QString customQss;
-    if (customQss.isEmpty()) {
-        QFile styleFile(":/Picture/SetPng/wholePushbutton.qss");
-        if (styleFile.open(QIODevice::ReadOnly)) {
-            customQss = QString::fromLatin1(styleFile.readAll());
+    const QString headerTips[] = {
+        tr("从机地址：模组1 / 模组2 / 模组3"),
+        tr("模组内第 1–4 路，对应协议通道数据的 4 个双字节"),
+        tr("电机转速 700–1028。数值越大越慢，936 正常，1028 停止。改完回车写入这一路"),
+        tr("读取 LED 调光后，这里显示 4 路各自的应答"),
+        tr("检测读数实时显示，每行对应上方通道"),
+        tr("调光 2000–3300。写入时这一模组的 4 路使用同一个值"),
+        tr("读转速、读调光，或把当前参数保存进模组并同步主板")
+    };
+    for (int col = 0; col < headers.size(); ++col) {
+        if (QTableWidgetItem *head = pdimmingTable->horizontalHeaderItem(col)) {
+            head->setToolTip(headerTips[col]);
         }
     }
 
-    // 9. 初始化表格内容
+    /* 数值框是「[+] 数值 [−]」三段式控件的中间一段：
+       左右边框由两侧按钮提供，避免出现双线。 */
+    const QString spinStyle = QStringLiteral(
+        "QSpinBox {"
+        "  border: 1px solid #8FB4D6;"
+        "  border-left: none;"
+        "  border-right: none;"
+        "  border-radius: 0px;"
+        "  padding: 2px 6px;"
+        "  background: #FFFFFF;"
+        "  color: #1F2D3D;"
+        "  font-family: 'Microsoft YaHei';"
+        "  font-size: 13px;"
+        "  selection-background-color: #2C7BBF;"
+        "  selection-color: #FFFFFF;"
+        "}"
+        "QSpinBox:hover { border-color: #2C7BBF; }"
+        "QSpinBox:focus {"
+        "  border-top-color: #2C7BBF;"
+        "  border-bottom-color: #2C7BBF;"
+        "  background: #F7FBFF;"
+        "}"
+        "QSpinBox:disabled {"
+        "  border-color: #E0E6ED;"
+        "  background: #F5F7FA;"
+        "  color: #A0AAB5;"
+        "}"
+        /* 超范围标红（读回调光电流超出 2000–3300 时由 setProperty("outOfRange", true) 触发） */
+        "QSpinBox[outOfRange=\"true\"] {"
+        "  color: #C62828;"
+        "  border-top-color: #C62828;"
+        "  border-bottom-color: #C62828;"
+        "  background: #FFF6F6;"
+        "}"
+        "QSpinBox[outOfRange=\"true\"]:focus {"
+        "  border-top-color: #C62828;"
+        "  border-bottom-color: #C62828;"
+        "  background: #FFF0F0;"
+        "}");
+
+    /* 给数值框接上左右 +/− 按钮：点按立即改值，停顿约 260ms 后再写模组，
+       避免连点或长按把协议命令刷满；回车/失焦仍然立即写入。 */
+    auto attachDimmingStepper = [this, pdimmingTable](QSpinBox *spin, int row, int col) -> QWidget * {
+        const SpinStepperWidgets stepper = makeSpinStepper(spin, pdimmingTable);
+
+        auto commit = [this, spin, row, col]() {
+            const int val = spin->value();
+            if (val == spin->property("committed").toInt()) {
+                return;
+            }
+            spin->setProperty("committed", val);
+            itemChangeValue(row, col, val);
+        };
+
+        auto *writeTimer = new QTimer(spin);
+        writeTimer->setSingleShot(true);
+        writeTimer->setInterval(260);
+        QObject::connect(writeTimer, &QTimer::timeout, this, commit);
+
+        QObject::connect(spin, &QSpinBox::editingFinished, this, [commit, writeTimer]() {
+            writeTimer->stop();
+            commit();
+        });
+        QObject::connect(stepper.plus, &QPushButton::clicked, this, [spin, writeTimer]() {
+            spin->setValue(spin->value() + spin->singleStep());
+            writeTimer->start();
+        });
+        QObject::connect(stepper.minus, &QPushButton::clicked, this, [spin, writeTimer]() {
+            spin->setValue(spin->value() - spin->singleStep());
+            writeTimer->start();
+        });
+
+        return stepper.container;
+    };
+
     for (int i = 0; i < totalChn; ++i) {
-        // 第一列：通道号
-        insertDataItem(pdimmingTable, i, COL_CHANNEL, rowLabels[i], false);
+        const int band = (i / kChannelsPerModule) % 3;
+        const QColor bandColor = kModuleBand[band];
+        insertDataItem(pdimmingTable, i, DimmingCol::COL_CHANNEL,
+                       tr("通道 %1").arg(i + 1), true);
+        if (QTableWidgetItem *channelItem = pdimmingTable->item(i, DimmingCol::COL_CHANNEL)) {
+            channelItem->setBackground(bandColor);
+        }
 
-        // 第二列：转速状态
-        insertDataItem(pdimmingTable, i, COL_SPEED, "未读取", true);
 
-        // 第三列：LED状态
-        insertDataItem(pdimmingTable, i, COL_LED_VALUE, "未读取", false);
+
+//        insertDataItem(pdimmingTable, i, COL_LED_READ, tr("—"), true);
+//        if (QTableWidgetItem *ledItem = pdimmingTable->item(i, COL_LED_READ)) {
+//            ledItem->setBackground(bandColor);
+//            ledItem->setForeground(QColor(QStringLiteral("#8AA0B2")));
+//        }
+
+        // 锚点 item：仅背景，不可编辑（不要加 ItemIsEditable）
+        if (QTableWidgetItem *anchor = new QTableWidgetItem()) {
+            anchor->setFlags(Qt::ItemIsEnabled);
+            anchor->setBackground(bandColor);
+            pdimmingTable->setItem(i, COL_LED_READ, anchor);
+        }
+
+        auto *ledRead = new QSpinBox(pdimmingTable);
+        ledRead->setRange(MIN_LEDDRIVECURRENT, MAX_LEDDRIVECURRENT);
+        ledRead->setValue(MIN_LEDDRIVECURRENT);   // 占位，读回后覆盖
+        ledRead->setAlignment(Qt::AlignCenter);
+        ledRead->setStyleSheet(spinStyle);
+        ledRead->setFocusPolicy(Qt::StrongFocus);
+        ledRead->setKeyboardTracking(false);
+        ledRead->setProperty("committed", MIN_LEDDRIVECURRENT);
+        ledRead->setProperty("outOfRange", false);
+        ledRead->setToolTip(tr("调光电流 0–600。读调光后显示这一路的应答；点 + / − 调整或回车后写入这一路。"));
+        ledRead->installEventFilter(this);
+        pdimmingTable->setCellWidget(
+                    i, COL_LED_READ, attachDimmingStepper(ledRead, i, COL_LED_READ));
+
+
+
+        auto *speed = new QSpinBox(pdimmingTable);
+        speed->setRange(kSpeedMin, kSpeedMax);
+        speed->setValue(kSpeedNormal);
+        speed->setAlignment(Qt::AlignCenter);
+        speed->setStyleSheet(spinStyle);
+        speed->setProperty("committed", kSpeedNormal);
+        speed->setToolTip(tr("转速 0–1028，数值越大越慢。936 正常，1028 停止。点 + / − 调整或回车后写入这一路。"));
+        speed->installEventFilter(this);
+        pdimmingTable->setCellWidget(
+                    i, COL_SPEED, attachDimmingStepper(speed, i, COL_SPEED));
     }
 
-    // 10. 分组设置按钮 (每4个通道一组)
-    const int groupSize = 4;
-    const int groupCount = qCeil(static_cast<qreal>(totalChn) / groupSize);
-
+    const int groupCount = (totalChn + kChannelsPerModule - 1) / kChannelsPerModule;
     for (int groupIdx = 0; groupIdx < groupCount; ++groupIdx) {
-        const int firstRow = groupIdx * groupSize;
-        const int rowSpan = qMin(groupSize, totalChn - firstRow);
+        const int firstRow = groupIdx * kChannelsPerModule;
+        const int rowSpan = qMin(kChannelsPerModule, totalChn - firstRow);
+        const QColor bandColor = kModuleBand[groupIdx % 3];
 
-        // 设置模组LED值
-        pdimmingTable->setSpan(firstRow, COL_SET_MODULE_LED, rowSpan, 1);
-        int dimmingVal = INI_File().getModuledimmingVal(groupIdx + 1);
-        insertDataItem(pdimmingTable, firstRow, COL_SET_MODULE_LED,
-                       QString::number(dimmingVal), true);
+        auto *moduleLabel = new QLabel(tr("模组 %1").arg(groupIdx + 1), pdimmingTable);
+        moduleLabel->setAlignment(Qt::AlignCenter);
+        moduleLabel->setStyleSheet(QStringLiteral(
+            "QLabel {"
+            "  background: %1;"
+            "  color: #1F4E79;"
+            "  font-family: 'Microsoft YaHei';"
+            "  font-size: 15px;"
+            "  font-weight: 600;"
+            "}").arg(bandColor.name()));
+        pdimmingTable->setSpan(firstRow, COL_MODULE, rowSpan, 1);
+        pdimmingTable->setCellWidget(firstRow, COL_MODULE, moduleLabel);
+        if (QTableWidgetItem *anchor = new QTableWidgetItem()) {
+            anchor->setFlags(Qt::ItemIsEnabled);
+            anchor->setBackground(bandColor);
+            pdimmingTable->setItem(firstRow, COL_MODULE, anchor);
+        }
 
-        // 读转速按钮
-        pdimmingTable->setSpan(firstRow, COL_READ_SPEED, rowSpan, 1);
-        tableinsertBtn(pdimmingTable, firstRow, COL_READ_SPEED, customQss);
+        const int dimmingVal = qBound(MODULE_LED_DIMMING_MIN,
+                                      INI_File().getModuledimmingVal(static_cast<quint8>(groupIdx + 1)),
+                                      MODULE_LED_DIMMING_MAX);
+        auto *led = new QSpinBox(pdimmingTable);
+        led->setRange(MODULE_LED_DIMMING_MIN, MODULE_LED_DIMMING_MAX);
+        led->setValue(dimmingVal);
+        led->setAlignment(Qt::AlignCenter);
+        led->setStyleSheet(spinStyle);
+        led->setProperty("committed", dimmingVal);
+        led->setToolTip(tr("调光 0–4095。点 + / − 调整或回车后写入这一模组的 4 路。"));
+        led->installEventFilter(this);
+        pdimmingTable->setSpan(firstRow, COL_LED_SET, rowSpan, 1);
+        pdimmingTable->setCellWidget(
+                    firstRow, COL_LED_SET, attachDimmingStepper(led, firstRow, COL_LED_SET));
 
-        // 读LED按钮
-        pdimmingTable->setSpan(firstRow, COL_READ_LED, rowSpan, 1);
-        tableinsertBtn(pdimmingTable, firstRow, COL_READ_LED, customQss);
-
-        // 应用到模组按钮
-        pdimmingTable->setSpan(firstRow, COL_APPLY_TO_MODULE, rowSpan, 1);
-        tableinsertBtn(pdimmingTable, firstRow, COL_APPLY_TO_MODULE, customQss);
+        pdimmingTable->setSpan(firstRow, COL_ACTIONS, rowSpan, 1);
+        installDimmingActionBar(pdimmingTable, firstRow, groupIdx);
     }
 
-    // 11. 连接信号 (确保只连接一次)
-   static bool signalConnected = false;
-   if (!signalConnected) {
-       connect(pdimmingTable, &QTableWidget::itemChanged, [=](QTableWidgetItem* item) {
-           if (!item) return;
-           itemChangeValue(item->row(), item->column(), item->text().toInt());
-           // 提交后清掉当前格，避免还要点别处才能再改同一格
-           QTimer::singleShot(0, pdimmingTable, [pdimmingTable]() {
-               if (!pdimmingTable)
-                   return;
-               pdimmingTable->clearSelection();
-               pdimmingTable->setCurrentItem(nullptr);
-           });
-       });
-       signalConnected = true;
-   }
-
-   m_initedDimmingTable = true;
+    pdimmingTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    pdimmingTable->horizontalHeader()->setSectionResizeMode(COL_MODULE, QHeaderView::ResizeToContents);
+    pdimmingTable->horizontalHeader()->setSectionResizeMode(COL_ACTIONS, QHeaderView::ResizeToContents);
+    m_initedDimmingTable = true;
 }
 
 
 void MachineSetting::itemChangeValue(const int row, const int cols, const int val) {
-    // 定义列常量，避免魔术数字
-    const int SPEED_COLUMN = 1;
-    const int LED_COLUMN = 3;
+    const int SPEED_COLUMN = COL_SPEED;
+    const int LED_COLUMN = COL_LED_SET;
+    const int LED_READ_COLUMN = COL_LED_READ;
 
-    // 公共计算：模块索引（每个模块4个通道）
-    quint8 indexmodule = row / 4 + 1;
+    // 公共计算：模块索引（每个模块 4 个通道），从 1 开始
+    const quint8 indexmodule = static_cast<quint8>(row / 4 + 1);
+    // 通道索引从 1 开始
+    const quint8 indexchn = static_cast<quint8>(row + 1);
+
+
+
 
     switch (cols) {
         case SPEED_COLUMN: {
-            quint16 setspeed = static_cast<quint16>(val);
-            quint8 indexchn = row + 1;  // 通道索引从1开始
+            const int bounded = qBound(kSpeedMin, val, kSpeedMax);
+            quint16 setspeed = static_cast<quint16>(bounded);
 
             // 构建设置转速的命令
             QByteArray writeSpeedArry = GlobalData::ConfigEachChannelSpeed(indexmodule, indexchn, setspeed);
@@ -3811,7 +4222,8 @@ void MachineSetting::itemChangeValue(const int row, const int cols, const int va
             break;
         }
         case LED_COLUMN: {
-            quint16 dataled = static_cast<quint16>(val);
+            const int bounded = qBound(MODULE_LED_DIMMING_MIN, val, MODULE_LED_DIMMING_MAX);
+            quint16 dataled = static_cast<quint16>(bounded);
 
             // 保存LED值到INI文件
             INI_File().setModuledimmingVal(indexmodule, dataled);
@@ -3820,6 +4232,30 @@ void MachineSetting::itemChangeValue(const int row, const int cols, const int va
             QByteArray senddata = GlobalData::WriteModuleLedData(indexmodule, W_MODULE_LED, dataled);
             QString commandDescription = tr("写模组%1LED值").arg(indexmodule);
             emit WriteArryCommand(senddata, commandDescription);
+            break;
+        }
+
+        case LED_READ_COLUMN: {
+            // LED 电流：0–600，逐通道
+            const int bounded = qBound(MIN_LEDDRIVECURRENT, val, MAX_LEDDRIVECURRENT);
+            quint16 dataLed = static_cast<quint16>(bounded);
+
+            // 若协议支持逐通道写 LED 电流，用通道级命令；
+            QByteArray senddata =
+                    GlobalData::ConfigEachChannelLedCurrent(indexmodule, indexchn, dataLed);
+
+            QString commandDescription = tr("写模组%1通道%2 LED电流%3")
+                                            .arg(indexmodule)
+                                            .arg(indexchn)
+                                            .arg(dataLed);
+            emit WriteArryCommand(senddata, commandDescription);
+
+            // 夹取后回显，并同步 committed，避免重复提交
+            if (auto *box = dimmingSpin(ui->tableWidget_controlChn, row, COL_LED_READ)) {
+                const QSignalBlocker blocker(box);
+                box->setValue(bounded);
+                box->setProperty("committed", bounded);
+            }
             break;
         }
         default:
@@ -3845,60 +4281,65 @@ void MachineSetting::insertDataItem(QTableWidget* pdimmingTable,
 
     // 3. 使用样式常量 - 提高可维护性
     static const QColor textColor = QApplication::palette().text().color();  // 适配主题
-    static const QFont tableFont("楷体", 14, QFont::Black);
+    static const QFont tableFont(QStringLiteral("Microsoft YaHei"), 12);
 
     item->setForeground(textColor);
     item->setFont(tableFont);
-    item->setTextAlignment(Qt::AlignCenter);  // 合并水平和垂直居中
-
-    // 4. 设置编辑权限
-    //item->setFlags(readOnly ? item->flags() & \~Qt::ItemIsEditable : item->flags() | Qt::ItemIsEditable);
-	if(!readOnly)
-		item->setFlags(Qt::ItemIsEnabled);
-	
-    // 5. 单次设置表项
+    item->setTextAlignment(Qt::AlignCenter);
+    Q_UNUSED(readOnly);
+    item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
     pdimmingTable->setItem(row, col, item);
 }
 
 
-void MachineSetting::tableinsertBtn(QTableWidget *pdimmingTable,int row,int col,const QString& customQss)
+void MachineSetting::installDimmingActionBar(QTableWidget *pdimmingTable, int row, int moduleIndex)
 {
+    auto *panel = new QWidget(pdimmingTable);
+    const QColor bandColor = kModuleBand[(row / kChannelsPerModule) % 3];
+    panel->setStyleSheet(QStringLiteral("background: %1;").arg(bandColor.name()));
+    auto *layout = new QVBoxLayout(panel);
+    layout->setContentsMargins(8, 8, 8, 8);
+    layout->setSpacing(8);
+    layout->setAlignment(Qt::AlignCenter);
 
-    //减少重复计算 - 提取公共表达式
-    const int moduleIndex = row / 4 + 1;
+    const QString btnStyle = QStringLiteral(
+        "QPushButton {"
+        "  background: #FFFFFF;"
+        "  color: #1F4E79;"
+        "  border: 1px solid #8FB4D6;"
+        "  border-radius: 4px;"
+        "  padding: 4px 12px;"
+        "  min-width: 72px;"
+        "  min-height: 28px;"
+        "  font-family: 'Microsoft YaHei';"
+        "  font-size: 12px;"
+        "}"
+        "QPushButton:hover { background: #E7F1FA; }"
+        "QPushButton:pressed { background: #D0E4F5; }");
 
-    //使用映射表替代switch-case - 提高可读性和可维护性
-    static const QHash<int, QString> buttonTextMap = {
-        {4, "模组%1转速"},
-        {5, "模组%1LED"},
-        {6, "保存模组%1"}
+    const struct {
+        const char *text;
+        int actionColumn;
+        const char *tip;
+    } actions[] = {
+        { "读转速", 4, "读取这一模组 4 路转速（协议：设置电机转速，读）" },
+        { "读调光", 5, "读取这一模组 4 路调光（协议：设置 LED 调光，读）" },
+        { "保存", 6, "保存模组参数，并把调光值写入主板" }
     };
-
-    // 3. 创建按钮并配置
-    QPushButton* btnSave = new QPushButton();
-    btnSave->setMinimumHeight(35 * 4);
-    btnSave->setStyleSheet(customQss);
-
-    //设置按钮文本 - 使用映射表
-    QString buttonText = buttonTextMap.value(col, "未知操作");
-    btnSave->setText(buttonText.arg(moduleIndex));
-
-    //优化信号连接 - 使用新式语法并传递上下文信息
-    connect(btnSave, &QPushButton::clicked, this, [this, row, col]() {
-        handleButtonClick(row, col);  // 新增处理函数
-    });
-
-    //简化布局创建 - 直接使用按钮作为单元格控件
-    pdimmingTable->setCellWidget(row, col, btnSave);
+    for (const auto &action : actions) {
+        auto *button = new QPushButton(tr(action.text), panel);
+        button->setStyleSheet(btnStyle);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setToolTip(tr(action.tip));
+        const int actionColumn = action.actionColumn;
+        connect(button, &QPushButton::clicked, this, [this, moduleIndex, actionColumn]() {
+            handleButtonAction(moduleIndex, actionColumn);
+        });
+        layout->addWidget(button);
+    }
+    pdimmingTable->setCellWidget(row, COL_ACTIONS, panel);
 }
 
-
-void MachineSetting::handleButtonClick(int row,int col)
-{
-    // 直接计算模组索引（无需通过控件位置）
-    const int moduleIndex = row / 4;
-    handleButtonAction(moduleIndex, col);
-}
 
 void MachineSetting::handleButtonAction(int moduleIndex, int column)
 {
@@ -3961,7 +4402,18 @@ void MachineSetting::handleButtonAction(int moduleIndex, int column)
     // 4. 非阻塞式延时处理
     auto executeAction = [this, action] {
         if (action.requiresPause) {
+            m_modulePollPaused = true;
+            const int generation = ++m_savePauseGeneration;
             emit pauseConnectModule(true);
+            // 模组不回保存应答时也必须恢复轮询，否则 AD 显示永久停住
+            QTimer::singleShot(3000, this, [this, generation]() {
+                if (!m_modulePollPaused || generation != m_savePauseGeneration) {
+                    return;
+                }
+                m_modulePollPaused = false;
+                emit pauseConnectModule(false);
+                QLOG_WARN() << "保存模组应答超时(3s)，强制恢复模组/主板轮询";
+            });
         }
 
         // 5. 异常安全的数据获取

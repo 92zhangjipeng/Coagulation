@@ -3071,6 +3071,120 @@ bool CustomCreatSql::updateTestResultTable(QString id,QString updateKey,QString 
     return true;
 }
 
+bool CustomCreatSql::mergeFollowUpFromBase(const QString &followUpId)
+{
+    // 仅处理复查号（以 F 结尾）
+    if (!followUpId.endsWith(QLatin1Char('F')) || followUpId.size() <= 1)
+        return false;
+
+    const QString baseId = followUpId.left(followUpId.size() - 1);
+    if (!connectMyDB(m_database, SQL_PATH))
+        return false;
+
+    bool changed = false;
+
+    // ---- 1. 合并结果 ResultData：把复查号中为空/null 的试剂用基础号回填 ----
+    {
+        QSqlQuery query(m_database);
+        auto loadRow = [&](const QString &id, QString &aa, QString &adp,
+                           QString &epi, QString &col, QString &ris) -> bool {
+            query.prepare("SELECT AA,ADP,EPI,COL,RIS FROM ResultData WHERE 样本号 = :id");
+            query.bindValue(":id", id);
+            if (!query.exec() || !query.next())
+                return false;
+            aa = query.value(0).toString();
+            adp = query.value(1).toString();
+            epi = query.value(2).toString();
+            col = query.value(3).toString();
+            ris = query.value(4).toString();
+            return true;
+        };
+
+        QString bAA, bADP, bEPI, bCOL, bRIS;       // 基础号 N
+        QString fAA, fADP, fEPI, fCOL, fRIS;       // 复查号 NF
+        if (!loadRow(baseId, bAA, bADP, bEPI, bCOL, bRIS))
+            return false;
+        if (!loadRow(followUpId, fAA, fADP, fEPI, fCOL, fRIS))
+            return false;
+
+        auto isEmptyVal = [](const QString &v) {
+            QString s = v.trimmed();
+            return s.isEmpty()
+                || s == QLatin1String("null")
+                || s == QLatin1String("NULL")
+                || s == QLatin1String("0")
+                || s == QLatin1String("-")
+                || s == QLatin1String("等待测试");
+        };
+
+        auto copyIfEmpty = [&](QString &dst, const QString &src, const QString &fcol) {
+            if (isEmptyVal(dst) && !isEmptyVal(src)) {
+                QSqlQuery up(m_database);
+                up.prepare(QString("UPDATE ResultData SET %1 = ? WHERE 样本号 = ?").arg(fcol));
+                up.addBindValue(src);
+                up.addBindValue(followUpId);
+                if (up.exec()) {
+                    dst = src;
+                    changed = true;
+                }
+            }
+        };
+
+        copyIfEmpty(fAA, bAA, "AA");
+        copyIfEmpty(fADP, bADP, "ADP");
+        copyIfEmpty(fEPI, bEPI, "EPI");
+        copyIfEmpty(fCOL, bCOL, "COL");
+        copyIfEmpty(fRIS, bRIS, "RIS");
+    }
+
+    // ---- 2. 合并曲线 CurveData：把复查号中为空的曲线用基础号回填 ----
+    {
+        QSqlQuery query(m_database);
+        auto loadCurve = [&](const QString &id, QString &aa, QString &adp,
+                             QString &epi, QString &col, QString &ris) -> bool {
+            query.prepare("SELECT AA,ADP,EPI,COL,RIS FROM CurveData WHERE 样本号 = :id");
+            query.bindValue(":id", id);
+            if (!query.exec() || !query.next())
+                return false;
+            aa = query.value(0).toString();
+            adp = query.value(1).toString();
+            epi = query.value(2).toString();
+            col = query.value(3).toString();
+            ris = query.value(4).toString();
+            return true;
+        };
+
+        QString bAA, bADP, bEPI, bCOL, bRIS;
+        QString fAA, fADP, fEPI, fCOL, fRIS;
+        const bool baseOk   = loadCurve(baseId, bAA, bADP, bEPI, bCOL, bRIS);
+        const bool followOk = loadCurve(followUpId, fAA, fADP, fEPI, fCOL, fRIS);
+        if (baseOk && followOk) {
+            auto isEmptyCurve = [](const QString &v) {
+                return v.trimmed().isEmpty() || v.trimmed() == QLatin1String("null");
+            };
+            auto copyIfEmpty = [&](QString &dst, const QString &src, const QString &fcol) {
+                if (isEmptyCurve(dst) && !isEmptyCurve(src)) {
+                    QSqlQuery up(m_database);
+                    up.prepare(QString("UPDATE CurveData SET %1 = ? WHERE 样本号 = ?").arg(fcol));
+                    up.addBindValue(src);
+                    up.addBindValue(followUpId);
+                    if (up.exec()) {
+                        dst = src;
+                        changed = true;
+                    }
+                }
+            };
+            copyIfEmpty(fAA, bAA, "AA");
+            copyIfEmpty(fADP, bADP, "ADP");
+            copyIfEmpty(fEPI, bEPI, "EPI");
+            copyIfEmpty(fCOL, bCOL, "COL");
+            copyIfEmpty(fRIS, bRIS, "RIS");
+        }
+    }
+
+    return changed;
+}
+
 
 
 

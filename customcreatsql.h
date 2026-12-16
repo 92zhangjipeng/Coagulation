@@ -295,6 +295,15 @@ public:
                                const double TMA, const double Lag,
                                const double Adhesionrate);
 
+    /**
+     * @brief 复查合并：把复查号(N+F)中仍为空的试剂结果与曲线，
+     *        用基础号(N)的原始结果回填，使复查样本成为完整报告。
+     *        仅在存在对应基础号且该试剂尚未出结果时写入，不影响 N 原记录。
+     * @param followUpId 复查样本号，通常以 'F' 结尾
+     * @return 是否有任何字段被回填
+     */
+    bool mergeFollowUpFromBase(const QString &followUpId);
+
     /**  遍历找当天的最大号样本
      * @brief getMaxSampleID
      * @param datetoday

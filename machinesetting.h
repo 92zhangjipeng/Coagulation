@@ -123,6 +123,7 @@ signals:
     void Synchronizeupdates();
     void ModifyUsername(QString);
     void config_modul_temp(quint8 indexmodul, double modultemp);
+    void hitTestEnabledChanged(bool enabled);
 
 public slots:
     void SetUserName(const QString user, const QString, bool vip);
@@ -146,7 +147,6 @@ private slots:
     void on_comboBox_Category_currentIndexChanged(int index);
     void on_lineEdit_Name_textChanged(const QString);
     void on_lineEdit_Abbreviation_textChanged(const QString);
-    void handleButtonClick(int row, int col);
     void handleButtonClicked(QAbstractButton *button);
     void onMaintenanceButtonClicked();
     void on_toolButton_Cancel_clicked();
@@ -187,8 +187,7 @@ private:
     void initDimmingTab(QTableWidget *pdimmingTable, const quint8 indexequipment);
     void insertDataItem(QTableWidget *pdimmingTable, int row, int col,
                         const QString &text, bool readOnly);
-    void tableinsertBtn(QTableWidget *pdimmingTable, int row, int col,
-                        const QString &customQss);
+    void installDimmingActionBar(QTableWidget *pdimmingTable, int firstRow, int moduleIndex);
     void itemChangeValue(const int row, const int cols, const int val);
     void handleButtonAction(const int moduleIndex, int col);
     void configWriteDimming2Board();
@@ -362,6 +361,9 @@ private:
     QTimer *m_gripperAirOriginAckFallbackTimer = nullptr;
     bool m_gripperAirPollHold = false;
     bool m_gripperAirAwaitingMotion = false;
+    // 保存模组参数时暂停轮询，最多 3 秒后强制恢复
+    bool m_modulePollPaused = false;
+    int m_savePauseGeneration = 0;
     int m_gripperAirMotionKind = 0;
     QLabel *m_gripperAirStepLabel = nullptr;
     QLabel *m_gripperThrowDelayLabel = nullptr;
@@ -371,6 +373,11 @@ private:
     QLabel *m_bloodTubeMouthLabel = nullptr;
     QSpinBox *m_bloodTubeMouthSpin = nullptr;
     QPushButton *m_gripperAutoApplyBtn = nullptr;
+
+
+    int m_colRealtimeValue = -1;                    // 实时值列索引
+    QHash<int, QTableWidgetItem*> m_realtimeItems;  // 通道号(0-based) -> 实时值item
+    void buildRealtimeValueColumn();                // 建列+缓存item
 };
 
 #endif // MACHINESETTING_H
