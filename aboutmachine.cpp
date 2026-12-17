@@ -1,7 +1,9 @@
 ﻿#include "aboutmachine.h"
+#include "mainboardupgradedialog.h"
 #include "ui_aboutmachine.h"
 #include <QCryptographicHash>
 #include <QFile>
+#include <QHBoxLayout>
 #include <QApplication>
 #include <QDesktopWidget>
 
@@ -37,6 +39,7 @@ AboutMachine::AboutMachine(QWidget *parent) :
     m_connectionLabel(nullptr),
     m_moduleLabel(nullptr),
     m_hashLabel(nullptr),
+    m_upgradeBtn(nullptr),
     m_confirmBtn(nullptr)
 {
     ui->setupUi(this);
@@ -121,6 +124,12 @@ void AboutMachine::initUI()
     m_hashLabel->setWordWrap(true);
     m_hashLabel->setMinimumHeight(50);
 
+    // 升级主板按钮
+    m_upgradeBtn = new QPushButton(tr("升级主板"), m_centerWidget);
+    m_upgradeBtn->setObjectName("upgradeBtn");
+    m_upgradeBtn->setFixedSize(100, 34);
+    m_upgradeBtn->setCursor(Qt::PointingHandCursor);
+
     // 确认按钮
     m_confirmBtn = new QPushButton(tr("确定"), m_centerWidget);
     m_confirmBtn->setObjectName("confirmBtn");
@@ -137,7 +146,14 @@ void AboutMachine::initUI()
     m_centerLayout->addWidget(m_moduleLabel);
     m_centerLayout->addWidget(m_hashLabel);
     m_centerLayout->addStretch();
-    m_centerLayout->addWidget(m_confirmBtn, 0, Qt::AlignCenter);
+
+    QHBoxLayout *buttonRow = new QHBoxLayout();
+    buttonRow->setSpacing(12);
+    buttonRow->addStretch();
+    buttonRow->addWidget(m_upgradeBtn);
+    buttonRow->addWidget(m_confirmBtn);
+    buttonRow->addStretch();
+    m_centerLayout->addLayout(buttonRow);
 
     m_mainLayout->addWidget(m_centerWidget);
 
@@ -149,6 +165,7 @@ void AboutMachine::initUI()
     }
 
     connect(m_confirmBtn, &QPushButton::clicked, this, &AboutMachine::onConfirmClicked);
+    connect(m_upgradeBtn, &QPushButton::clicked, this, &AboutMachine::onUpgradeClicked);
 }
 
 void AboutMachine::initStyle()
@@ -209,6 +226,24 @@ void AboutMachine::initStyle()
             font-size: 14px;
             font-weight: 500;
             font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC';
+        }
+
+        QPushButton#upgradeBtn {
+            background-color: transparent;
+            color: %6;
+            border: 1px solid %6;
+            border-radius: 17px;
+            font-size: 14px;
+            font-weight: 500;
+            font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC';
+        }
+
+        QPushButton#upgradeBtn:hover {
+            background-color: %1;
+        }
+
+        QPushButton#upgradeBtn:pressed {
+            background-color: #D4EAF5;
         }
 
         QPushButton#confirmBtn:hover {
@@ -305,6 +340,12 @@ void AboutMachine::onMaximizeRequested()
 void AboutMachine::onCloseRequested()
 {
     close();
+}
+
+void AboutMachine::onUpgradeClicked()
+{
+    MainBoardUpgradeDialog dialog(this);
+    dialog.exec();
 }
 
 void AboutMachine::onConfirmClicked()

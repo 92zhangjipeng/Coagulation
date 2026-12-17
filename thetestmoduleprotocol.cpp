@@ -167,8 +167,24 @@ void theTestModuleProtocol::handleSaveModuleSettingDimming(int slaveAddr)
     });
 }
 
+void theTestModuleProtocol::pauseCommunicationForUpgrade()
+{
+    m_upgradePaused = true;
+    m_pendingDimmingSave.clear();
+    QLOG_INFO() << "主板升级：模组通讯已暂停";
+}
+
+void theTestModuleProtocol::resumeCommunicationAfterUpgrade()
+{
+    m_upgradePaused = false;
+    QLOG_INFO() << "主板升级：模组通讯已恢复";
+}
+
 void theTestModuleProtocol::recrModuleprotocolData(const int slaveAddr, const QStringList moduleData)
 {
+    if (m_upgradePaused) {
+        return; // 主板升级期间丢弃模组回包
+    }
     // 参数验证
    if (moduleData.size() < 15) {
        QLOG_WARN() << "Module data size insufficient:" << moduleData.size();

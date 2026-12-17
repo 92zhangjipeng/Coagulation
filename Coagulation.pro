@@ -198,6 +198,7 @@ SOURCES += \
     testing.cpp \
     delegate.cpp \
     aboutmachine.cpp \
+    mainboardupgradedialog.cpp \
     machinesetting.cpp \
     machinesetting_gripperair.cpp \
     json.cpp \
@@ -358,6 +359,7 @@ HEADERS += \
     testing.h \
     delegate.h \
     aboutmachine.h \
+    mainboardupgradedialog.h \
     machinesetting.h \
     json.h \
     analyticaljson.h \

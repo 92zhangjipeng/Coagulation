@@ -141,6 +141,10 @@ public:
      */
     void pauseObtainmodulecommand(const QString &info, bool pauseRequested); //暂停读模组数据
     void releaseManualMotionBus(); //手动清洗/复位结束后恢复模组轮询
+
+    /** 主板升级前/后：停掉全部轮询通讯（模组+主板+应用口串口），升级完再恢复 */
+    bool beginMainBoardUpgrade(QString *reason = nullptr);
+    void endMainBoardUpgrade(bool success = true);
     void displayHandoffUser(); //显示切换用户界面
     void machineReposition();//复位
     void dimmingprogress(bool isDimmingInProgress); //调光中
@@ -593,6 +597,7 @@ private:
     bool m_rechargePollPaused = false;
     int m_rechargePollGeneration = 0;
     bool m_manualMotionOwnsBus = false;
+    bool m_upgradeOwnsBus = false;
 
 
     bool m_warmwasteliquor = false;     //提示闪烁废液

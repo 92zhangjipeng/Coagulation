@@ -49,8 +49,10 @@ signals:
 
 
 public slots:
-	
+
     void recrModuleprotocolData(const int slaveAddr, const QStringList moduleData);
+    void pauseCommunicationForUpgrade();   // 主板升级前暂停模组通讯
+    void resumeCommunicationAfterUpgrade();// 主板升级后恢复模组通讯
 private:
     /** 解析收到的模组数据 温度&&数据
      * @brief Test_module_data
@@ -97,6 +99,7 @@ private:
 
     PassparameterInterface *m_parameterInterface = nullptr;
     QSet<quint8> m_pendingDimmingSave; // 调光后等待保存应答的模组
+    bool m_upgradePaused = false;
 };
 
 #endif // THETESTMODULEPROTOCOL_H

@@ -36,6 +36,7 @@ private slots:
     void onMaximizeRequested();
     void onCloseRequested();
     void onConfirmClicked();
+    void onUpgradeClicked();
 
 private:
     void initUI();
@@ -55,6 +56,7 @@ private:
     QLabel *m_connectionLabel;
     QLabel *m_moduleLabel;
     QLabel *m_hashLabel;
+    QPushButton *m_upgradeBtn;
     QPushButton *m_confirmBtn;
 
     QString m_Version;

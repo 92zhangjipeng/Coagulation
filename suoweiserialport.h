@@ -55,6 +55,8 @@ public slots:
     void writedataToEquipment(const QByteArray arry, QString kindCommad);
     void abortPendingWrites();
     void prepareForManualMotion();                     ///< 清掉未发出的轮询，给手动动作让路
+    void suspendForUpgrade();                          ///< 主板升级前：清队列、收缓冲并关闭应用口串口
+    void resumeAfterUpgrade();                         ///< 主板升级后：重新打开应用口串口并恢复轮询
     int pendingWriteCount();
     void processWriteQueue();
     void Recv_TrayMoveTest(const QByteArrayList, const bool, const quint8);
@@ -129,6 +131,7 @@ private:
     QMutex m_serialMutex;
     QReadWriteLock m_bufferLock;
     std::atomic<bool> m_portOpen{ false };
+    std::atomic<bool> m_upgradeSuspended{ false };
     std::atomic<bool> m_closing{ false };
     QSerialPort *mserialPort = nullptr;
     QByteArray m_buffer;

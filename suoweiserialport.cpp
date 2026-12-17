@@ -278,6 +278,10 @@ void SuoweiSerialPort::writedataToEquipment(const QByteArray arry, QString kindC
         return;
     }
 
+    if (m_upgradeSuspended.load()) {
+        return; // 主板升级期间不再发送任何应用协议数据
+    }
+
     QMutexLocker locker(&m_writeMutex);
     m_writeQueue.enqueue(qMakePair(arry, kindCommad));
 
@@ -615,6 +619,11 @@ QStringList SuoweiSerialPort::instrumentPortNames() const
         if (info.hasVendorIdentifier() && info.hasProductIdentifier()
                 && info.vendorIdentifier() == VID_NUM
                 && info.productIdentifier() == PID_NUM) {
+            // 主板处于 Boot 模式（USB 名 MainBoard-Boot）时不应被当成应用口打开
+            if (info.description().contains(QStringLiteral("MainBoard-Boot"), Qt::CaseInsensitive)
+                    || info.portName().compare(QStringLiteral("MainBoard-Boot"), Qt::CaseInsensitive) == 0) {
+                continue;
+            }
             names.append(info.portName());
         }
     }
@@ -724,6 +733,67 @@ void SuoweiSerialPort::prepareForManualMotion()
     clearWriteQueue();
     clearReceiveBuffer();
     QLOG_INFO() << QString::fromUtf8("手动动作前清空未发出的轮询");
+}
+
+void SuoweiSerialPort::suspendForUpgrade()
+{
+    if (QThread::currentThread() != &m_thread) {
+        QMetaObject::invokeMethod(this, "suspendForUpgrade", Qt::QueuedConnection);
+        return;
+    }
+    m_upgradeSuspended = true;
+    QLOG_INFO() << "主板升级：suspendForUpgrade 开始，待发队列" << pendingWriteCount()
+                << "端口打开=" << m_portOpen.load() << "端口名=" << cglobal::gserialPortName;
+    clearWriteQueue();
+    clearReceiveBuffer();
+    {
+        QMutexLocker locker(&m_serialMutex);
+        if (mserialPort) {
+            disconnect(mserialPort, nullptr, this, nullptr);
+            if (mserialPort->isOpen()) {
+                mserialPort->clear();
+                mserialPort->close();
+            }
+            delete mserialPort;
+            mserialPort = nullptr;
+        }
+        m_errorSignalConnected = false;
+        m_portOpen = false;
+    }
+    updateGlobalConnectionStatus(false);
+    emit connectionStateChanged(false);
+    QLOG_INFO() << "主板升级：已清空写队列/接收缓冲并关闭应用口串口";
+}
+
+void SuoweiSerialPort::resumeAfterUpgrade()
+{
+    if (QThread::currentThread() != &m_thread) {
+        QMetaObject::invokeMethod(this, "resumeAfterUpgrade", Qt::QueuedConnection);
+        return;
+    }
+    m_upgradeSuspended = false;
+    QLOG_INFO() << "主板升级后开始恢复应用口串口（最多" << 20 << "次 × 400ms）";
+    bool opened = false;
+    const int maxAttempts = 20;
+    for (int attempt = 1; attempt <= maxAttempts && !opened; ++attempt) {
+        if (attempt > 1) {
+            QEventLoop loop;
+            QTimer::singleShot(400, &loop, &QEventLoop::quit);
+            loop.exec();
+        }
+        opened = InstancingSerialandOpen(false, false);
+        if (opened) {
+            QLOG_INFO() << "主板升级后应用口串口恢复成功，第" << attempt << "次，端口="
+                        << cglobal::gserialPortName;
+        } else if (attempt == 1 || attempt == maxAttempts || (attempt % 5) == 0) {
+            QLOG_WARN() << "主板升级后应用口串口恢复未成功，第" << attempt << "次";
+        }
+    }
+    if (!opened) {
+        QLOG_WARN() << "主板升级后未能重新打开应用口串口（主板可能仍在 Boot）";
+        updateGlobalConnectionStatus(false);
+        emit connectionStateChanged(false);
+    }
 }
 
 void SuoweiSerialPort::clearWriteQueue()

@@ -27,6 +27,8 @@
 #include <suoweiFileManager/filemanager.h>
 
 #include "CalibratCoordinateLoc/coordinatepposit.h"
+#include "Custommovements/performanceverification.h"
+#include "custom_style/custommessagebox.h"
 
 
 #if defined(_MSC_VER) && (_MSC_VER >= 1900)
@@ -1326,11 +1328,154 @@ void MainWindow::initTestTaskThread()
 
 void MainWindow::releaseManualMotionBus()
 {
+    if (m_upgradeOwnsBus) {
+        return; // 主板升级期间总线归升级流程所有，不被残留的完成信号提前释放
+    }
     if (!m_manualMotionOwnsBus) {
         return;
     }
     m_manualMotionOwnsBus = false;
     pauseObtainmodulecommand(tr("手动动作结束"), false);
+}
+
+bool MainWindow::beginMainBoardUpgrade(QString *reason)
+{
+    auto reject = [reason](const QString &msg) {
+        if (reason)
+            *reason = msg;
+        QLOG_WARN() << "主板升级被拒绝:" << msg;
+        return false;
+    };
+
+    if (m_upgradeOwnsBus)
+        return reject(tr("主板升级正在进行中"));
+    if (cglobal::g_StartTesting.load())
+        return reject(tr("仪器正在测试中，不能升级"));
+    if (cglobal::g_hitTesting.load() || cglobal::g_quality_start.load())
+        return reject(tr("其它测试还在进行，不能升级"));
+    if (Performanceverification::instance()
+            && Performanceverification::instance()->returnPerformanceTestFlag())
+        return reject(tr("性能验证进行中，不能升级"));
+    if (m_manualMotionOwnsBus)
+        return reject(tr("手动清洗/复位进行中，不能升级"));
+    if (!cglobal::gserialConnecStatus.load())
+        return reject(tr("仪器未连接，不能升级"));
+    if (!mlocalSerial)
+        return reject(tr("串口对象未初始化，不能升级"));
+
+    QLOG_INFO() << "主板升级：开始停止全部通讯（模组轮询 + 主板轮询 + 应用口串口）";
+    m_upgradeOwnsBus = true;
+    m_manualMotionOwnsBus = true;   // 复用手动总线占用标志，阻止手动动作/轮询插入
+    if (ui && ui->label_connectstate) {
+        updateConnectionUI(true);
+        ui->label_connectstate->setText(tr("升级中"));
+    }
+
+    // 1. 停止模组轮询与主板轮询（阻塞到工作线程确认已停）
+    const bool moduleThreadRunning = m_moduletimerThread && m_threadModule.isRunning();
+    const bool boardThreadRunning = m_boardData && m_boardThread.isRunning();
+    const bool actionThreadRunning = []() {
+        USB_InitConnect *act = FullyAutomatedPlatelets::pinstanceSingleactive();
+        return act && act->thread() && act->thread()->isRunning();
+    }();
+    const bool protoExists = !mtestmoduleprotocol.isNull();
+    const bool serialThreadRunning = mlocalSerial && mlocalSerial->thread() && mlocalSerial->thread()->isRunning();
+    QLOG_INFO() << "主板升级：停止通讯前状态: 模组线程=" << moduleThreadRunning
+                << " 主板线程=" << boardThreadRunning
+                << " 动作线程=" << actionThreadRunning
+                << " 模组协议=" << protoExists
+                << " 串口线程=" << serialThreadRunning
+                << " 应用口=" << cglobal::gserialPortName;
+
+    emit stopObatinMachineInfo();
+    if (moduleThreadRunning) {
+        QMetaObject::invokeMethod(m_moduletimerThread, "stopAll", Qt::BlockingQueuedConnection);
+        QLOG_INFO() << "主板升级：模组轮询已 stopAll";
+    } else {
+        QLOG_WARN() << "主板升级：模组轮询线程未运行，跳过 stopAll";
+    }
+    if (boardThreadRunning) {
+        QMetaObject::invokeMethod(m_boardData, "pause", Qt::BlockingQueuedConnection);
+        QLOG_INFO() << "主板升级：主板轮询已 pause";
+    } else {
+        QLOG_WARN() << "主板升级：主板轮询线程未运行，跳过 pause";
+    }
+
+    // 2. 中止单步动作队列（复位/清洗/调光保存等）
+    if (actionThreadRunning) {
+        if (USB_InitConnect *act = FullyAutomatedPlatelets::pinstanceSingleactive()) {
+            QMetaObject::invokeMethod(act, "abortPendingActions", Qt::BlockingQueuedConnection);
+            QLOG_INFO() << "主板升级：单步动作队列已 abortPendingActions";
+        }
+    } else {
+        QLOG_WARN() << "主板升级：单步动作线程未运行，跳过 abortPendingActions";
+    }
+
+    // 3. 模组协议线程暂停communication（调光保存等内部延时定时器不再发指令）
+    if (protoExists) {
+        QMetaObject::invokeMethod(mtestmoduleprotocol.data(),
+                                  "pauseCommunicationForUpgrade", Qt::QueuedConnection);
+        QLOG_INFO() << "主板升级：已投递模组协议暂停";
+    } else {
+        QLOG_WARN() << "主板升级：模组协议对象为空，跳过暂停";
+    }
+
+    // 4. 停止收尾：清空串口写队列/接收缓冲，并关闭应用口（UPGRADE 之后板子复位进 Boot，应用口失效）
+    if (serialThreadRunning) {
+        QMetaObject::invokeMethod(mlocalSerial, "suspendForUpgrade",
+                                  QThread::currentThread() == mlocalSerial->thread()
+                                      ? Qt::DirectConnection : Qt::BlockingQueuedConnection);
+        QLOG_INFO() << "主板升级：应用口串口已 suspendForUpgrade（清队列/关串口）";
+    } else {
+        QLOG_WARN() << "主板升级：串口线程未运行，跳过 suspendForUpgrade";
+    }
+
+    QLOG_INFO() << "主板升级：全部通讯已停止，可以开始升级";
+    return true;
+}
+
+void MainWindow::endMainBoardUpgrade(bool success)
+{
+    if (!m_upgradeOwnsBus)
+        return;
+    QLOG_INFO() << "主板升级结束，success=" << success << "，恢复通讯，当前连接状态="
+                << cglobal::gserialConnecStatus.load();
+    QElapsedTimer endTimer;
+    endTimer.start();
+
+    // 1. 恢复模组协议线程
+    if (mtestmoduleprotocol) {
+        QMetaObject::invokeMethod(mtestmoduleprotocol.data(),
+                                  "resumeCommunicationAfterUpgrade", Qt::QueuedConnection);
+        QLOG_INFO() << "主板升级结束：已投递模组协议恢复";
+    } else {
+        QLOG_WARN() << "主板升级结束：模组协议对象为空，无法恢复";
+    }
+
+    // 2. 重新打开应用口串口（升级后主板跳回 App，USB 重新枚举）
+    if (mlocalSerial) {
+        QMetaObject::invokeMethod(mlocalSerial, "resumeAfterUpgrade",
+                                  QThread::currentThread() == mlocalSerial->thread()
+                                      ? Qt::DirectConnection : Qt::QueuedConnection);
+        QLOG_INFO() << "主板升级结束：已投递应用口串口恢复";
+    } else {
+        QLOG_WARN() << "主板升级结束：串口对象为空，无法恢复";
+    }
+
+    // 3. 恢复模组轮询与主板轮询
+    m_manualMotionOwnsBus = false;
+    m_upgradeOwnsBus = false;
+    if (ui && ui->label_connectstate) {
+        const bool connected = cglobal::gserialConnecStatus.load();
+        updateConnectionUI(connected);
+        if (!connected)
+            ui->label_connectstate->setText(tr("重连中"));
+    }
+    emit aNewconnectMachine();
+    if (m_boardData) {
+        QMetaObject::invokeMethod(m_boardData, "resume", Qt::QueuedConnection);
+    }
+    QLOG_INFO() << "主板升级结束：已恢复模组/主板轮询，耗时" << endTimer.elapsed() << "ms";
 }
 
 void MainWindow::pauseObtainmodulecommand(const QString& info, bool pauseRequested)
@@ -1416,6 +1561,11 @@ void MainWindow::stopListenToUsb()
 void MainWindow::onDeviceConnected(usbDevice dev)
 {
     QLOG_DEBUG()<<"仪器重连类型:"<<dev.type;
+    if (m_upgradeOwnsBus) {
+        // 主板升级期间（板子进 Boot / 回 App 重新枚举）不触发应用口重连，由升级流程统一恢复
+        QLOG_INFO() << "主板升级期间忽略 USB 连接事件:" << dev.type;
+        return;
+    }
     if (QTimer *debounce = usbUnplugDebounceTimer(this)) {
         debounce->stop();
         debounce->disconnect(this);
@@ -1426,12 +1576,19 @@ void MainWindow::onDeviceConnected(usbDevice dev)
 
 }
 void MainWindow::recvprepareReconnectGetData() {
+    if (m_upgradeOwnsBus)
+        return;
     pauseObtainmodulecommand("USB仪器设备连接", false);
 }
 
 void MainWindow::onDeviceDisconnected(usbDevice dev)
 {
     QLOG_DEBUG()<<"仪器掉线类型:"<<dev.type;
+    if (m_upgradeOwnsBus) {
+        // 主板复位进 Boot 时应用口会掉线，属正常现象，不弹掉线提示、不触发重连
+        QLOG_INFO() << "主板升级期间忽略 USB 掉线事件:" << dev.type;
+        return;
+    }
     QTimer *debounce = usbUnplugDebounceTimer(this);
     debounce->disconnect(this);
     connect(debounce, &QTimer::timeout, this, [this, dev]() {
@@ -2072,8 +2229,20 @@ void  MainWindow::slotconnectionStateChanged(bool connected)
     const bool wasConnected = cglobal::gserialConnecStatus.load();
     cglobal::gserialConnecStatus = connected;
 
-    // 更新UI元素
-    updateConnectionUI(connected);
+    // 更新UI元素：升级期间显示绿点+“升级中”，不把应用口关闭显示成掉线
+    if (m_upgradeOwnsBus) {
+        updateConnectionUI(true);
+        if (ui && ui->label_connectstate)
+            ui->label_connectstate->setText(tr("升级中"));
+    } else {
+        updateConnectionUI(connected);
+    }
+
+    if (m_upgradeOwnsBus) {
+        // 主板升级期间应用口关闭/重新枚举属正常现象，不报警、不触发掉线业务
+        QLOG_INFO() << "主板升级期间连接状态变化，忽略业务提醒:" << connected;
+        return;
+    }
 
     // 触发声音提醒
     emit AlarmReminderSound(!connected);
@@ -3227,6 +3396,10 @@ void MainWindow::on_sStatusInfo_clicked()
 //按钮==清洗
 void MainWindow::on_toolButton_quality_cleaning_clicked()
 {
+    if (m_upgradeOwnsBus) {
+        CustomMessageBox::warning(this, tr("操作禁止"), tr("主板升级进行中，不能清洗。"));
+        return;
+    }
     if (!cglobal::gserialConnecStatus.load()) {
         CustomMessageBox::warning(this, tr("无法清洗"), tr("仪器未连接。"));
         return;
@@ -3275,6 +3448,10 @@ void MainWindow::on_toolButton_quality_cleaning_clicked()
 //复位
 void MainWindow::on_toolButton_quality_reset_clicked()
 {
+    if (m_upgradeOwnsBus) {
+        CustomMessageBox::warning(this, tr("操作禁止"), tr("主板升级进行中，不能复位。"));
+        return;
+    }
     if(!cglobal::gserialConnecStatus) return;
     if (cglobal::g_StartTesting) {
         CustomMessageBox::warning(this, tr("操作禁止"),
@@ -3563,6 +3740,10 @@ void MainWindow::testingchnEnough(bool &benoughChn){
 
 void MainWindow::begingTesting()
 {
+    if (m_upgradeOwnsBus) {
+        CustomMessageBox::warning(this, tr("开始失败"), tr("主板升级进行中，请稍后再开始!"));
+        return;
+    }
     if (cglobal::g_StartTesting.load()) {
         CustomMessageBox::information(this, tr("开始无效"), tr("测试已在进行中，请勿重复开始。"));
         return;
