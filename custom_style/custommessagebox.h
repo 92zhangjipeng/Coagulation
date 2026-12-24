@@ -55,6 +55,7 @@ public:
 	static QMessageBox::StandardButton question(QWidget *parent, const QString &title, const QString &text,
 		QMessageBox::StandardButtons buttons = QMessageBox::Yes | QMessageBox::No);
 
+
 	void armAutoAccept(int seconds);
 
 private:

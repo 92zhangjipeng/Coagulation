@@ -1,3 +1,6 @@
+#pragma warning(disable: 4819)
+#pragma execution_character_set("utf-8")
+
 #include "hittestrunner.h"
 
 #include "cglobal.h"
@@ -66,6 +69,21 @@ bool HitTestRunner::paused() const
     return m_paused;
 }
 
+bool HitTestRunner::offlineHeld() const
+{
+    return m_offlineHeld;
+}
+
+bool HitTestRunner::linkDown() const
+{
+    return m_linkDown;
+}
+
+void HitTestRunner::setRemeasureNegative(bool remeasure)
+{
+    m_remeasureNegative = remeasure;
+}
+
 void HitTestRunner::setPaused(bool paused)
 {
     if (m_paused == paused)
@@ -73,7 +91,7 @@ void HitTestRunner::setPaused(bool paused)
     m_paused = paused;
     if (!m_lastAction.isEmpty())
         showMotionFor(m_lastActionJob, m_lastAction);
-    if (paused || !m_running)
+    if (paused || !m_running || m_offlineHeld || m_linkDown)
         return;
     if (m_holdAdvance) {
         m_holdAdvance = false;
@@ -89,6 +107,203 @@ void HitTestRunner::setPaused(bool paused)
     pump();
 }
 
+void HitTestRunner::onConnectionStateChanged(bool connected)
+{
+    updateLinkState(connected);
+    if (!connected) {
+        if (m_running && !m_stopped)
+            holdForOffline();
+        return;
+    }
+    // 重连后不自动续跑：等用户确认后点「续测」，由 resumeAfterOffline 全轴复位再接着当前步骤。
+    emit offlineStateChanged(false, m_offlineHeld && m_running);
+}
+
+void HitTestRunner::updateLinkState(bool connected)
+{
+    m_linkDown = !connected;
+}
+
+void HitTestRunner::holdForOffline()
+{
+    if (!m_running || m_stopped || m_offlineHeld)
+        return;
+    m_offlineHeld = true;
+    m_linkDown = true;
+    ++m_batchEpoch;
+    m_offlineAtMs = (m_clock && m_clock->isValid()) ? m_clock->elapsed() : 0;
+
+    m_resumePendingStage = StageIdle;
+    m_resumePendingLane = -1;
+    m_resumeTimerMode = m_timer->isActive() ? m_timerMode : TimerNone;
+    m_resumeTimerStage = m_stage;
+    m_resumeTimerLane = m_motionLane;
+
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
+        captureMotionLane();
+        HitLane &lane = m_lanes[m_motionLane];
+        const bool midMotion = (m_phase == PhaseAck || m_phase == PhaseWait
+                                || m_promptingGrab || m_homeGripBeforePrompt);
+        if (midMotion && m_stage != StageIdle && m_stage != StageRead0) {
+            lane.needsMotion = true;
+            lane.stage = m_stage;
+            m_resumePendingStage = m_stage;
+            m_resumePendingLane = m_motionLane;
+        }
+    } else if (m_phase == PhaseAck || m_phase == PhaseWait) {
+        if (m_stage == StageHome || m_stage == StageAbortHome
+                || m_stage == StageAbortThrow) {
+            m_resumePendingStage = m_stage;
+        }
+    }
+
+    m_timer->stop();
+    if (m_service)
+        m_service->stop();
+    m_timerMode = TimerNone;
+    m_phase = PhaseIdle;
+    m_pos = -1;
+    m_batch.clear();
+    m_holdAdvance = false;
+    m_holdPos = -1;
+    m_motionLane = -1;
+    m_deepen = 0;
+    stopAllStir();
+    showMotionFor(m_lastActionJob,
+                  m_lastAction.isEmpty() ? QString::fromUtf8("\xe6\x8e\x89\xe7\xba\xbf")
+                                         : m_lastAction);
+    QLOG_WARN() << "HIT offline hold, stage" << m_resumePendingStage
+                << "lane" << m_resumePendingLane << "timer" << m_resumeTimerMode;
+    emit offlineStateChanged(true, true);
+}
+
+void HitTestRunner::restoreStirAll()
+{
+    Monitor_TrayTest *monitor = FullyAutomatedPlatelets::pinstanceobtainModuledata();
+    if (!monitor)
+        return;
+    for (int i = 0; i < m_lanes.size(); ++i) {
+        const HitLane &lane = m_lanes.at(i);
+        if (!lane.started || lane.finished || !lane.cupInChannel)
+            continue;
+        const int ch0 = lane.channel - 1;
+        if (ch0 < 0 || ch0 >= 12)
+            continue;
+        monitor->controlChnMotorRotating(static_cast<quint8>(ch0), true);
+    }
+}
+
+void HitTestRunner::finishResumeAfterOffline()
+{
+    const qint64 now = (m_clock && m_clock->isValid()) ? m_clock->elapsed() : 0;
+    qint64 frozen = (m_offlineAtMs > 0 && now > m_offlineAtMs) ? (now - m_offlineAtMs) : 0;
+    if (frozen > 0) {
+        for (int i = 0; i < m_lanes.size(); ++i) {
+            HitLane &lane = m_lanes[i];
+            if (lane.deadlineMs > 0)
+                lane.deadlineMs += frozen;
+            if (lane.nextRecordMs > 0)
+                lane.nextRecordMs += frozen;
+            if (lane.recordOriginMs > 0)
+                lane.recordOriginMs += frozen;
+            if (lane.stepTotalMs > 0)
+                lane.stepOriginMs += frozen;
+            if (lane.addStartMs >= 0)
+                lane.addStartMs += frozen;
+        }
+    }
+    m_offlineAtMs = 0;
+    restoreStirAll();
+
+    const int pendingStage = m_resumePendingStage;
+    const int pendingLane = m_resumePendingLane;
+    const int timerMode = m_resumeTimerMode;
+    const int timerLane = m_resumeTimerLane;
+    m_resumePendingStage = StageIdle;
+    m_resumePendingLane = -1;
+    m_resumeTimerMode = TimerNone;
+    m_resumeTimerStage = StageIdle;
+    m_resumeTimerLane = -1;
+
+    m_stage = StageIdle;
+    m_phase = PhaseIdle;
+    m_motionLane = -1;
+    m_batch.clear();
+    m_pos = -1;
+    m_timerMode = TimerNone;
+
+    if (m_service)
+        m_service->start(200);
+
+    if ((timerMode == TimerPppWait || timerMode == TimerPppRetry)
+            && timerLane >= 0 && timerLane < m_lanes.size()) {
+        restoreMotionLane(timerLane);
+        m_lanes[timerLane].needsMotion = false;
+        m_lanes[timerLane].waitKind = TimerNone;
+        m_stage = StageGripPpp;
+        m_readRetry = 0;
+        m_phase = PhaseIdle;
+        QLOG_INFO() << "HIT resume read PPP channel" << channel1();
+        readPpp();
+        return;
+    }
+    if (timerMode == TimerRead0Retry && timerLane >= 0 && timerLane < m_lanes.size()) {
+        restoreMotionLane(timerLane);
+        m_lanes[timerLane].needsMotion = false;
+        m_lanes[timerLane].waitKind = TimerNone;
+        m_stage = StageRead0;
+        m_phase = PhaseIdle;
+        QLOG_INFO() << "HIT resume read PRP0 channel" << channel1();
+        readPrp0();
+        return;
+    }
+    if (pendingStage != StageIdle && pendingLane >= 0 && pendingLane < m_lanes.size()) {
+        restoreMotionLane(pendingLane);
+        m_lanes[pendingLane].needsMotion = false;
+        m_stage = pendingStage;
+        m_phase = PhaseIdle;
+        QLOG_INFO() << "HIT resume stage" << pendingStage << "channel" << channel1();
+        enter(pendingStage);
+        return;
+    }
+    if (pendingStage == StageHome || pendingStage == StageAbortHome
+            || pendingStage == StageAbortThrow) {
+        m_stage = pendingStage;
+        m_phase = PhaseIdle;
+        enter(pendingStage);
+        return;
+    }
+    QLOG_INFO() << "HIT resume pump";
+    pump();
+}
+
+bool HitTestRunner::resumeAfterOffline(QString *reason)
+{
+    if (!m_running || m_stopped) {
+        if (reason)
+            *reason = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe6\xad\xa3\xe5\x9c\xa8\xe6\xb5\x8b\xe8\xaf\x95\xe7\x9a\x84HIT\xe4\xbb\xbb\xe5\x8a\xa1");
+        return false;
+    }
+    if (m_linkDown || !cglobal::gserialConnecStatus.load()) {
+        if (reason)
+            *reason = u8("\xe4\xbb\xaa\xe5\x99\xa8\xe8\xbf\x98\xe6\x9c\xaa\xe9\x87\x8d\xe6\x96\xb0\xe8\xbf\x9e\xe6\x8e\xa5");
+        return false;
+    }
+    if (!m_offlineHeld)
+        return true;
+    m_offlineHeld = false;
+    m_paused = false;
+    ++m_batchEpoch;
+    m_phase = PhaseIdle;
+    m_pos = -1;
+    m_batch.clear();
+    m_stage = StageResumeHome;
+    QLOG_INFO() << "HIT resume after offline: home then continue";
+    enter(StageResumeHome);
+    emit offlineStateChanged(false, false);
+    return true;
+}
+
 QString HitTestRunner::u8(const char *text) const
 {
     return QString::fromUtf8(text);
@@ -101,9 +316,11 @@ QString HitTestRunner::nowText() const
 
 int HitTestRunner::channel1() const
 {
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size())
+        return m_lanes.at(m_motionLane).channel;
     if (m_sampleIndex < 0 || m_sampleIndex >= m_jobs.size())
         return 0;
-    return m_jobs.at(m_sampleIndex).channel;
+    return 0;
 }
 
 const HitMixSpec *HitTestRunner::currentMix() const
@@ -137,6 +354,8 @@ QString HitTestRunner::stageAction(int stage) const
         return QString::fromUtf8("\xe5\xa4\xb9PPP\xe5\x88\xb0\xe9\x80\x9a\xe9\x81\x93");
     case StageThrowPpp:
         return QString::fromUtf8("\xe5\xbc\x83PPP\xe6\x9d\xaf");
+    case StageReturnPpp:
+        return QString::fromUtf8("\xe6\x94\xbe\xe5\x9b\x9ePPP\xe6\x9d\xaf");
     case StageTakeMix:
     case StageSuckSerum:
         return mixAction(QString::fromUtf8("\xe5\x90\xb8\xe8\xa1\x80\xe6\xb8\x85"));
@@ -154,6 +373,7 @@ QString HitTestRunner::stageAction(int stage) const
         return mixAction(QString::fromUtf8("\xe5\xbc\x83\xe6\x9d\xaf"));
     case StageHome:
     case StageAbortHome:
+    case StageResumeHome:
         return QString::fromUtf8("\xe5\x9b\x9e\xe5\x8e\x9f\xe7\x82\xb9");
     default:
         return QString();
@@ -177,6 +397,8 @@ void HitTestRunner::showMotionFor(int jobIndex, const QString &action)
     }
     if (m_paused)
         text += QString::fromUtf8("  \xef\xbc\x88\xe5\xb7\xb2\xe6\x9a\x82\xe5\x81\x9c\xef\xbc\x89");
+    if (m_offlineHeld)
+        text += QString::fromUtf8("  \xef\xbc\x88\xe6\x8e\x89\xe7\xba\xbf\xe6\x9a\x82\xe5\x81\x9c\xef\xbc\x89");
     mw->showHitMotionStatus(text);
 }
 
@@ -198,6 +420,12 @@ void HitTestRunner::ensureWired()
     connect(serial, &SuoweiSerialPort::serialHitData,
             this, &HitTestRunner::onSerial,
             Qt::QueuedConnection);
+    if (MainWindow *mw = FullyAutomatedPlatelets::mainWindow()) {
+        connect(mw, &MainWindow::instrumentWentOffline, this,
+                [this]() { onConnectionStateChanged(false); }, Qt::QueuedConnection);
+        connect(mw, &MainWindow::instrumentCameOnline, this,
+                [this]() { onConnectionStateChanged(true); }, Qt::QueuedConnection);
+    }
     m_wired = true;
 }
 
@@ -286,6 +514,159 @@ void HitTestRunner::loadSettings()
     m_mix << spontaneous << low << high << negative;
 }
 
+QVector<int> HitTestRunner::reservedPppHoles() const
+{
+    QVector<int> holes;
+    if (!m_running)
+        return holes;
+    for (int jobIndex = 0; jobIndex < m_jobs.size(); ++jobIndex) {
+        bool needBlood = false;
+        for (int i = 0; i < m_lanes.size(); ++i) {
+            const HitLane &lane = m_lanes.at(i);
+            if (lane.jobIndex != jobIndex)
+                continue;
+            if (!lane.sampleLoaded && !lane.finished) {
+                needBlood = true;
+                break;
+            }
+        }
+        if (needBlood)
+            holes.append(m_jobs.at(jobIndex).pppHole);
+    }
+    return holes;
+}
+
+void HitTestRunner::markSampleLoaded()
+{
+    if (m_motionLane < 0 || m_motionLane >= m_lanes.size())
+        return;
+    HitLane &lane = m_lanes[m_motionLane];
+    if (lane.sampleLoaded)
+        return;
+    lane.sampleLoaded = true;
+    const int jobIndex = lane.jobIndex;
+    if (jobIndex < 0 || jobIndex >= m_jobs.size())
+        return;
+    for (int i = 0; i < m_lanes.size(); ++i) {
+        const HitLane &sibling = m_lanes.at(i);
+        if (sibling.jobIndex == jobIndex && !sibling.sampleLoaded && !sibling.finished)
+            return;
+    }
+    const int pppHole = m_jobs.at(jobIndex).pppHole;
+    if (pppHole > 0)
+        emit bloodHoleReleased(pppHole);
+}
+
+bool HitTestRunner::addJobs(const QVector<HitSampleJob> &jobs, QString *reason)
+{
+    if (!m_running || m_failed || m_stopped) {
+        if (reason)
+            *reason = u8("HIT\xe6\xb5\x8b\xe8\xaf\x95\xe5\xb7\xb2\xe7\xbb\x93\xe6\x9d\x9f");
+        return false;
+    }
+    if (jobs.isEmpty()) {
+        if (reason)
+            *reason = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe5\xbe\x85\xe5\x8a\xa0\xe6\xa0\xb7\xe6\x9c\xac");
+        return false;
+    }
+
+    int addLaneCount = 0;
+    for (int i = 0; i < jobs.size(); ++i)
+        addLaneCount += jobs.at(i).negativeControl ? 4 : 3;
+    const int addNeed = jobs.size() + addLaneCount;
+    CustomCreatSql *sql = FullyAutomatedPlatelets::pinstancesqlData();
+    quint8 freeLoc = 0;
+    const int freeCount = sql ? sql->inquire_test_free_tube_status(freeLoc) : 0;
+    if (!sql || freeCount < addNeed) {
+        if (reason)
+            *reason = u8("\xe7\xa9\xba\xe8\xaf\x95\xe7\xae\xa1\xe4\xb8\x8d\xe8\xb6\xb3\xef\xbc\x8c\xe5\xbd\x93\xe5\x89\x8d\xe7\xa9\xba\xe9\x97\xb2%1\xe4\xb8\xaa\xef\xbc\x8c\xe6\x9c\xac\xe6\xac\xa1\xe9\x9c\x80\xe8\xa6\x81%2\xe4\xb8\xaa\xef\xbc\x88\xe6\xaf\x8f\xe4\xb8\xaa\xe6\xa0\xb7\xe6\x9c\xac" "1" "\xe4\xb8\xaaPPP\xe6\x9d\xaf\xe5\x8a\xa0\xe6\xaf\x8f\xe4\xb8\xaa\xe9\xa1\xb9\xe7\x9b\xae" "1" "\xe4\xb8\xaa\xe5\x8f\x8d\xe5\xba\x94\xe6\x9d\xaf\xef\xbc\x89")
+                    .arg(freeCount).arg(addNeed);
+        return false;
+    }
+
+    const int baseJobIndex = m_jobs.size();
+    m_jobs.append(jobs);
+    for (int i = 0; i < jobs.size(); ++i) {
+        for (int mixIndex = 0; mixIndex < 3; ++mixIndex) {
+            HitLane lane;
+            lane.jobIndex = baseJobIndex + i;
+            lane.mixIndex = mixIndex;
+            lane.channel = 0;
+            lane.stage = StageTakePpp;
+            lane.needsMotion = true;
+            m_lanes.append(lane);
+        }
+        if (jobs.at(i).negativeControl) {
+            HitLane lane;
+            lane.jobIndex = baseJobIndex + i;
+            lane.mixIndex = 3;
+            lane.channel = 0;
+            lane.stage = StageTakePpp;
+            lane.needsMotion = true;
+            m_lanes.append(lane);
+        }
+    }
+    logHitSchedule(u8("\xe6\xb5\x8b\xe8\xaf\x95\xe4\xb8\xad\xe5\x8a\xa0\xe6\xa0\xb7")
+                   + QStringLiteral(" %1").arg(jobs.size()));
+    ensureDb();
+    if (m_dbReady) {
+        bool hasShared = false;
+        for (int i = 0; i < m_jobs.size(); ++i) {
+            if (m_jobs.at(i).negativeControl && m_jobs.at(i).negativeShared) {
+                hasShared = true;
+                break;
+            }
+        }
+        if (!hasShared) {
+            QSqlQuery existing(hitDb());
+            existing.prepare(QStringLiteral(
+                "SELECT 1 FROM HitNegative WHERE test_date=? AND status=? LIMIT 1"));
+            existing.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
+            existing.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
+            if (!(existing.exec() && existing.next())) {
+                for (int i = baseJobIndex; i < m_jobs.size(); ++i) {
+                    if (m_jobs.at(i).negativeControl) {
+                        m_jobs[i].negativeShared = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    for (int i = 0; i < jobs.size(); ++i) {
+        if (jobs.at(i).negativeControl)
+            continue;
+        const int jobIndex = baseJobIndex + i;
+        QSqlQuery negativeQuery(hitDb());
+        negativeQuery.prepare(QStringLiteral(
+            "SELECT id, percent FROM HitNegative "
+            "WHERE test_date=? AND status=? "
+            "ORDER BY shared DESC, id ASC LIMIT 1"));
+        negativeQuery.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
+        negativeQuery.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
+        if (!negativeQuery.exec() || !negativeQuery.next())
+            continue;
+        const qlonglong refId = negativeQuery.value(0).toLongLong();
+        const double percent = negativeQuery.value(1).toDouble();
+        for (int laneIndex = 0; laneIndex < m_lanes.size(); ++laneIndex) {
+            HitLane &lane = m_lanes[laneIndex];
+            if (lane.jobIndex != jobIndex)
+                continue;
+            if (lane.mixIndex == 0) {
+                QSqlQuery updateQuery(hitDb());
+                updateQuery.prepare(QStringLiteral(
+                    "UPDATE HitRun SET negative_percent=?, negative_ref_id=? WHERE id=?"));
+                updateQuery.addBindValue(percent);
+                updateQuery.addBindValue(refId);
+                updateQuery.addBindValue(lane.runId);
+                updateQuery.exec();
+            }
+        }
+    }
+    pump();
+    return true;
+}
+
 bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
 {
     if (m_running) {
@@ -321,14 +702,47 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
 
     loadSettings();
     m_jobs = jobs;
-    m_lanes.clear();
-    m_lanes.reserve(jobs.size());
+    quint8 equipmentKind = KS1200;
+    SingletonAxis::GetInstance()->equipmentKind(READ_OPERRAT, equipmentKind);
+    int channelCountMax = 12;
+    if (equipmentKind == KS600)
+        channelCountMax = 4;
+    else if (equipmentKind == KS800)
+        channelCountMax = 8;
+    int laneCount = jobs.size() * 3;
     for (int i = 0; i < jobs.size(); ++i) {
-        HitLane lane;
-        lane.jobIndex = i;
-        lane.stage = StageTakePpp;
-        lane.needsMotion = true;
-        m_lanes.append(lane);
+        if (jobs.at(i).negativeControl)
+            ++laneCount;
+    }
+    if (laneCount > channelCountMax) {
+        if (reason)
+            *reason = u8("\xe5\xbd\x93\xe5\x89\x8d\xe9\x80\x9a\xe9\x81\x93\xe6\x95\xb0\xe4\xb8\x8d\xe8\xb6\xb3")
+                    + QStringLiteral("，本批需要%1个通道").arg(laneCount);
+        m_jobs.clear();
+        return false;
+    }
+    m_lanes.clear();
+    m_lanes.reserve(laneCount);
+    int nextChannel = 1;
+    for (int i = 0; i < jobs.size(); ++i) {
+        for (int mixIndex = 0; mixIndex < 3; ++mixIndex) {
+            HitLane lane;
+            lane.jobIndex = i;
+            lane.mixIndex = mixIndex;
+            lane.channel = nextChannel++;
+            lane.stage = StageTakePpp;
+            lane.needsMotion = true;
+            m_lanes.append(lane);
+        }
+        if (jobs.at(i).negativeControl) {
+            HitLane lane;
+            lane.jobIndex = i;
+            lane.mixIndex = 3;
+            lane.channel = nextChannel++;
+            lane.stage = StageTakePpp;
+            lane.needsMotion = true;
+            m_lanes.append(lane);
+        }
     }
     QString cupReason;
     if (!planCups(&cupReason)) {
@@ -337,6 +751,69 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
         if (reason)
             *reason = cupReason;
         return false;
+    }
+    ensureDb();
+    if (m_dbReady) {
+        bool hasShared = false;
+        for (int i = 0; i < m_jobs.size(); ++i) {
+            if (m_jobs.at(i).negativeControl && m_jobs.at(i).negativeShared) {
+                hasShared = true;
+                break;
+            }
+        }
+        if (!hasShared) {
+            QSqlQuery existing(hitDb());
+            existing.prepare(QStringLiteral(
+                "SELECT 1 FROM HitNegative WHERE test_date=? AND status=? LIMIT 1"));
+            existing.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
+            existing.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
+            if (!(existing.exec() && existing.next())) {
+                for (int i = 0; i < m_jobs.size(); ++i) {
+                    if (m_jobs.at(i).negativeControl) {
+                        m_jobs[i].negativeShared = true;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    for (int i = 0; i < m_jobs.size(); ++i) {
+        m_sampleIndex = i;
+        m_startText = nowText();
+        m_runId = -1;
+        insertRun();
+        const qint64 runId = m_runId;
+        for (int laneIndex = 0; laneIndex < m_lanes.size(); ++laneIndex) {
+            HitLane &lane = m_lanes[laneIndex];
+            if (lane.jobIndex == i) {
+                lane.runId = runId;
+                lane.startText = m_startText;
+            }
+        }
+        if (!m_jobs.at(i).negativeControl && runId > 0) {
+            QSqlQuery negativeQuery(hitDb());
+            negativeQuery.prepare(QStringLiteral(
+                "SELECT id, percent FROM HitNegative "
+                "WHERE test_date=? AND status=? "
+                "ORDER BY shared DESC, id ASC LIMIT 1"));
+            negativeQuery.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
+            negativeQuery.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
+            if (negativeQuery.exec() && negativeQuery.next()) {
+                const qlonglong refId = negativeQuery.value(0).toLongLong();
+                const double percent = negativeQuery.value(1).toDouble();
+                QSqlQuery updateQuery(hitDb());
+                updateQuery.prepare(QStringLiteral(
+                    "UPDATE HitRun SET negative_percent=?, negative_ref_id=? WHERE id=?"));
+                updateQuery.addBindValue(percent);
+                updateQuery.addBindValue(refId);
+                updateQuery.addBindValue(runId);
+                if (updateQuery.exec()) {
+                    publishJob(i, u8("\xe5\xbe\x85\xe6\xb5\x8b"), m_startText, QString(),
+                               QString(), QString(), QString(), QString(),
+                               QString::number(percent, 'f', 1));
+                }
+            }
+        }
     }
     m_motionLane = -1;
     m_yieldedLane = -1;
@@ -352,16 +829,24 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
     m_holdPos = -1;
     m_failText.clear();
     m_running = true;
+    m_linkDown = false;
+    m_offlineHeld = false;
+    m_offlineAtMs = 0;
+    m_resumePendingStage = StageIdle;
+    m_resumePendingLane = -1;
+    m_resumeTimerMode = TimerNone;
+    m_resumeTimerStage = StageIdle;
+    m_resumeTimerLane = -1;
     cglobal::g_hitTesting = true;
     m_clock->start();
     m_deferNewSampleLogged = false;
     m_service->start(200);
     QLOG_INFO() << "HIT start" << m_jobs.size();
     int channelCount = 0;
-    for (int i = 0; i < m_jobs.size(); ++i) {
+    for (int i = 0; i < m_lanes.size(); ++i) {
         bool seen = false;
         for (int j = 0; j < i; ++j) {
-            if (m_jobs.at(j).channel == m_jobs.at(i).channel) {
+            if (m_lanes.at(j).channel == m_lanes.at(i).channel) {
                 seen = true;
                 break;
             }
@@ -386,25 +871,86 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
 
 void HitTestRunner::beginSample()
 {
-    m_mixIndex = 0;
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
+        HitLane &lane = m_lanes[m_motionLane];
+        lane.pppOwner = true;
+        m_mixIndex = lane.mixIndex;
+        m_runId = lane.runId;
+        m_startText = lane.startText;
+        if (lane.runId < 0) {
+            for (int i = 0; i < m_lanes.size(); ++i) {
+                const HitLane &sibling = m_lanes.at(i);
+                if (sibling.jobIndex == lane.jobIndex
+                        && sibling.runId > 0) {
+                    lane.runId = sibling.runId;
+                    lane.startText = sibling.startText;
+                    m_runId = sibling.runId;
+                    m_startText = sibling.startText;
+                    break;
+                }
+            }
+        }
+        if (lane.cups[0] < 0 || lane.cups[1] < 0) {
+            if (!prepareLaneCups(lane)) {
+                fail(u8("\xe6\xb2\xa1\xe6\x9c\x89\xe7\xa9\xba\xe8\xaf\x95\xe6\x9d\xaf"));
+                return;
+            }
+        }
+    } else {
+        m_mixIndex = 0;
+    }
     m_cupInChannel = false;
     m_ppp = 0;
     m_prp0 = 0;
     m_prpn = 0;
-    m_runId = -1;
+    m_prp0Ready = false;
     m_readRetry = 0;
     m_recordSeq = 0;
     m_recordMs = 0;
     m_pppSeq = 0;
-    m_startText = nowText();
+    if (m_runId < 0) {
+        m_startText = nowText();
+        ensureDb();
+        insertRun();
+        if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
+            HitLane &lane = m_lanes[m_motionLane];
+            lane.runId = m_runId;
+            lane.startText = m_startText;
+            for (int i = 0; i < m_lanes.size(); ++i) {
+                HitLane &sibling = m_lanes[i];
+                if (sibling.jobIndex == lane.jobIndex) {
+                    sibling.runId = m_runId;
+                    sibling.startText = m_startText;
+                }
+            }
+            if (lane.jobIndex >= 0 && lane.jobIndex < m_jobs.size()
+                    && !m_jobs.at(lane.jobIndex).negativeControl) {
+                ensureDb();
+                QSqlQuery negativeQuery(hitDb());
+                negativeQuery.prepare(QStringLiteral(
+                    "SELECT id, percent FROM HitNegative "
+                    "WHERE test_date=? AND status=? "
+                    "ORDER BY shared DESC, id ASC LIMIT 1"));
+                negativeQuery.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
+                negativeQuery.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
+                if (negativeQuery.exec() && negativeQuery.next()) {
+                    QSqlQuery updateQuery(hitDb());
+                    updateQuery.prepare(QStringLiteral(
+                        "UPDATE HitRun SET negative_percent=?, negative_ref_id=? WHERE id=?"));
+                    updateQuery.addBindValue(negativeQuery.value(1));
+                    updateQuery.addBindValue(negativeQuery.value(0));
+                    updateQuery.addBindValue(m_runId);
+                    updateQuery.exec();
+                }
+            }
+        }
+    }
     publish(u8("\xe5\x8a\xa0\xe6\xa0\xb7"), m_startText);
-    insertRun();
     if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
         HitLane &lane = m_lanes[m_motionLane];
         lane.started = true;
         lane.runId = m_runId;
         lane.startText = m_startText;
-        lane.mixIndex = 0;
         lane.needsMotion = false;
         lane.addStartMs = m_clock && m_clock->isValid() ? m_clock->elapsed() : 0;
     }
@@ -432,6 +978,7 @@ void HitTestRunner::captureMotionLane()
     lane.ppp = m_ppp;
     lane.prp0 = m_prp0;
     lane.prpn = m_prpn;
+    lane.prp0Ready = m_prp0Ready;
     lane.runId = m_runId;
     lane.startText = m_startText;
     lane.readRetry = m_readRetry;
@@ -456,6 +1003,7 @@ void HitTestRunner::restoreMotionLane(int index)
     m_ppp = lane.ppp;
     m_prp0 = lane.prp0;
     m_prpn = lane.prpn;
+    m_prp0Ready = lane.prp0Ready;
     m_runId = lane.runId;
     m_startText = lane.startText;
     m_readRetry = lane.readRetry;
@@ -515,7 +1063,7 @@ bool HitTestRunner::channelBusy(int channel, int exceptLane) const
         const HitLane &lane = m_lanes.at(i);
         if (!lane.started || lane.finished || lane.jobIndex < 0 || lane.jobIndex >= m_jobs.size())
             continue;
-        if (m_jobs.at(lane.jobIndex).channel == channel)
+        if (lane.channel == channel)
             return true;
     }
     return false;
@@ -553,7 +1101,7 @@ int HitTestRunner::pickFrontChannel(const QVector<int> &indexes) const
         const int jobIndex = m_lanes.at(laneIndex).jobIndex;
         if (jobIndex < 0 || jobIndex >= m_jobs.size())
             continue;
-        const int channel = m_jobs.at(jobIndex).channel;
+        const int channel = m_lanes.at(laneIndex).channel;
         const QString sampleId = m_jobs.at(jobIndex).sampleId;
         const bool before = best < 0
                 || channel < bestChannel
@@ -578,7 +1126,7 @@ bool HitTestRunner::shouldYieldToFillChannels() const
         if (lane.finished || lane.jobIndex < 0 || lane.jobIndex >= m_jobs.size())
             continue;
         if (!lane.started) {
-            if (!channelBusy(m_jobs.at(lane.jobIndex).channel, i))
+            if (!channelBusy(lane.channel, i))
                 return true;
             continue;
         }
@@ -671,7 +1219,76 @@ static bool hitSampleIdBefore(const QString &left, const QString &right)
     return left < right;
 }
 
-int HitTestRunner::pickLane() const
+bool HitTestRunner::allocateLaneChannel(HitLane &lane)
+{
+    if (lane.channel > 0)
+        return true;
+    quint8 kind = KS1200;
+    SingletonAxis::GetInstance()->equipmentKind(READ_OPERRAT, kind);
+    const int maxChannel = kind == KS600 ? 4 : (kind == KS800 ? 8 : 12);
+    for (int channel = 1; channel <= maxChannel; ++channel) {
+        bool used = false;
+        for (int i = 0; i < m_lanes.size(); ++i) {
+            const HitLane &other = m_lanes.at(i);
+            if (&other == &lane)
+                continue;
+            if (!other.finished && other.channel == channel) {
+                used = true;
+                break;
+            }
+        }
+        if (!used) {
+            lane.channel = channel;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool HitTestRunner::prepareLaneCups(HitLane &lane)
+{
+    for (int i = 0; i < HitCupSlots; ++i) {
+        lane.cups[i] = -1;
+        lane.cupFilled[i] = false;
+    }
+    lane.sharedPppCup = -1;
+    for (int i = 0; i < m_lanes.size(); ++i) {
+        const HitLane &sibling = m_lanes.at(i);
+        if (sibling.jobIndex == lane.jobIndex && sibling.sharedPppCup >= 0) {
+            lane.sharedPppCup = sibling.sharedPppCup;
+            break;
+        }
+    }
+    if (lane.sharedPppCup < 0) {
+        QString err;
+        if (!claimCup(&err))
+            return false;
+        lane.sharedPppCup = m_cupHole;
+        for (int i = 0; i < m_lanes.size(); ++i) {
+            HitLane &sibling = m_lanes[i];
+            if (sibling.jobIndex == lane.jobIndex)
+                sibling.sharedPppCup = lane.sharedPppCup;
+        }
+    }
+    lane.cups[0] = lane.sharedPppCup;
+    lane.cupFilled[0] = false;
+
+    QString err;
+    if (!claimCup(&err))
+        return false;
+    lane.cups[1] = m_cupHole;
+    lane.cupFilled[1] = false;
+
+    lane.cupHole = lane.cups[0];
+    lane.cupClaimed = true;
+    lane.cupInChannel = false;
+    m_cupHole = lane.cupHole;
+    m_cups[0] = lane.cups[0];
+    m_cups[1] = lane.cups[1];
+    return true;
+}
+
+int HitTestRunner::pickLane()
 {
     QVector<int> unstarted;
     QVector<int> early;
@@ -681,13 +1298,31 @@ int HitTestRunner::pickLane() const
     QVector<int> other;
     QVector<int> otherAvoided;
     for (int i = 0; i < m_lanes.size(); ++i) {
-        const HitLane &lane = m_lanes.at(i);
+        HitLane &lane = m_lanes[i];
         if (lane.finished || lane.jobIndex < 0 || lane.jobIndex >= m_jobs.size())
             continue;
-        const bool busy = channelBusy(m_jobs.at(lane.jobIndex).channel, i);
+        const bool busy = channelBusy(lane.channel, i);
         if (!lane.started) {
-            if (!busy)
-                unstarted.append(i);
+            if (!busy) {
+                bool pppInUse = false;
+                for (int j = 0; j < m_lanes.size(); ++j) {
+                    const HitLane &other = m_lanes.at(j);
+                    if (j != i && other.jobIndex == lane.jobIndex
+                            && other.started && other.pppOwner
+                            && !other.pppSharedReady) {
+                        pppInUse = true;
+                        break;
+                    }
+                }
+                if (pppInUse)
+                    continue;
+                if (lane.channel <= 0) {
+                    if (allocateLaneChannel(lane))
+                        unstarted.append(i);
+                } else {
+                    unstarted.append(i);
+                }
+            }
             continue;
         }
         if (!lane.needsMotion)
@@ -846,7 +1481,7 @@ QString HitTestRunner::armWindowText() const
                 if (best < 0 || remain < best) {
                     best = remain;
                     kind = u8("\xe9\xa2\x84\xe5\xad\xb5");
-                    channel = m_jobs.at(lane.jobIndex).channel;
+                    channel = lane.channel;
                     sampleId = m_jobs.at(lane.jobIndex).sampleId;
                 }
             }
@@ -858,7 +1493,7 @@ QString HitTestRunner::armWindowText() const
                 if (best < 0 || remain < best) {
                     best = remain;
                     kind = u8("\xe8\xae\xb0\xe5\xbd\x95");
-                    channel = m_jobs.at(lane.jobIndex).channel;
+                    channel = lane.channel;
                     sampleId = m_jobs.at(lane.jobIndex).sampleId;
                 }
             }
@@ -892,7 +1527,8 @@ bool HitTestRunner::lanesWaiting() const
 
 void HitTestRunner::pump()
 {
-    if (!m_running || m_failed || m_stopped || m_paused || m_promptingGrab)
+    if (!m_running || m_failed || m_stopped || m_paused || m_promptingGrab
+            || m_offlineHeld || m_linkDown)
         return;
     if (m_motionLane >= 0)
         return;
@@ -936,7 +1572,8 @@ void HitTestRunner::emitStepProgress(const HitLane &lane)
 
 void HitTestRunner::serviceLanes()
 {
-    if (!m_running || m_failed || m_stopped || m_promptingGrab || !m_clock || !m_clock->isValid())
+    if (!m_running || m_failed || m_stopped || m_promptingGrab
+            || m_offlineHeld || !m_clock || !m_clock->isValid())
         return;
     const qint64 now = m_clock->elapsed();
     for (int i = 0; i < m_lanes.size(); ++i) {
@@ -983,13 +1620,17 @@ void HitTestRunner::serviceIncubate(HitLane &lane)
         lane.waitKind = TimerNone;
         return;
     }
-    if (mix->reagentUl <= 0) {
-        parkStable(lane);
-        return;
-    }
-    lane.waitKind = TimerNone;
-    lane.needsMotion = true;
-    lane.stage = StageSuckReagent;
+    lane.prp0Ready = false;
+    lane.prp0 = 0;
+    lane.prpn = 0;
+    lane.readRetry = 0;
+    lane.waitKind = TimerStable;
+    lane.needsMotion = false;
+    lane.stage = StageRead0;
+    MainWindow *mw = FullyAutomatedPlatelets::mainWindow();
+    lane.pppSeq = mw ? mw->getChannelPositiveFilterSeq(
+                            static_cast<quint8>(lane.channel)) : 0;
+    lane.deadlineMs = m_clock->elapsed() + 1000;
 }
 
 void HitTestRunner::serviceStable(HitLane &lane)
@@ -1012,15 +1653,41 @@ void HitTestRunner::serviceStable(HitLane &lane)
         return;
     }
     if (!stable)
-        value = readChannelOf(m_jobs.at(lane.jobIndex).channel);
-    lane.prp0 = value;
+        value = readChannelOf(lane.channel);
+    lane.readRetry = 0;
+    if (!lane.prp0Ready) {
+        lane.prp0 = value;
+        lane.prpn = value;
+        lane.prp0Ready = true;
+        const QString step = QString::fromLatin1(mix->key);
+        savePointOf(lane, step, 0, 0, value, 0);
+        saveStepOf(lane, step, lane.prp0, 0, 0);
+        QLOG_INFO() << "HIT PRP0 before reagent" << mix->key << value
+                    << "channel" << lane.channel;
+        lane.waitKind = TimerNone;
+        if (mix->reagentUl > 0) {
+            lane.needsMotion = true;
+            lane.stage = StageSuckReagent;
+        } else {
+            lane.waitKind = TimerRecord;
+            lane.recordOriginMs = m_clock->elapsed();
+            lane.nextRecordMs = lane.recordOriginMs + 1000;
+            lane.recordSeq = 0;
+            lane.peakPercent = 0;
+            lane.recordMs = mix->recordMin > 180 ? 180 * 60 * 1000
+                                                 : mix->recordMin * 60 * 1000;
+            lane.stage = StageThrowMix;
+            lane.stepOriginMs = lane.recordOriginMs;
+            lane.stepTotalMs = qMax(lane.recordMs, 1);
+            lane.lastProgressSec = 0;
+            emitStepProgress(lane);
+        }
+        syncMotionFromLane(lane);
+        return;
+    }
+
     lane.prpn = value;
     lane.readRetry = 0;
-    const QString step = QString::fromLatin1(mix->key);
-    savePointOf(lane, step, 0, 0, value, 0);
-    saveStepOf(lane, step, lane.prp0, 0, 0);
-    QLOG_INFO() << "HIT PRP0" << mix->key << value
-                << "channel" << m_jobs.at(lane.jobIndex).channel;
     int recordMin = mix->recordMin;
     if (recordMin > 180)
         recordMin = 180;
@@ -1036,7 +1703,7 @@ void HitTestRunner::serviceStable(HitLane &lane)
     lane.waitKind = TimerRecord;
     logHitSchedule(u8("\xe5\xbc\x80\xe5\xa7\x8b\xe8\xae\xb0\xe5\xbd\x95 \xe6\xa0\xb7\xe6\x9c\xac %1 \xe9\x80\x9a\xe9\x81\x93 %2 \xe9\xa1\xb9\xe7\x9b\xae %3 \xe8\xae\xb0\xe5\xbd\x95 %4 \xe5\x88\x86\xe9\x92\x9f")
                    .arg(m_jobs.at(lane.jobIndex).sampleId)
-                   .arg(m_jobs.at(lane.jobIndex).channel)
+                   .arg(lane.channel)
                    .arg(QString::fromLatin1(mix->key))
                    .arg(recordMin));
     lane.stage = StageThrowMix;
@@ -1067,7 +1734,7 @@ void HitTestRunner::serviceRecord(HitLane &lane)
         lane.stage = StageThrowMix;
         return;
     }
-    const int value = readChannelOf(m_jobs.at(lane.jobIndex).channel);
+    const int value = readChannelOf(lane.channel);
     if (value > 0 || lane.prpn <= 0)
         lane.prpn = value;
     ++lane.recordSeq;
@@ -1098,6 +1765,74 @@ void HitTestRunner::finishParkedRecord(HitLane &lane)
     }
     const double pct = lane.peakPercent;
     saveStepOf(lane, QString::fromLatin1(mix->key), lane.prp0, lane.prpn, pct);
+    if (lane.mixIndex == 3) {
+        ensureDb();
+        // 当日第一个完成的阴性对照作为当天共享参考；之后样本单独勾选的阴性只给本样本使用，
+        // 不能覆盖第一个阴性结果，也不能覆盖其它样本的共享阴性参考。
+        bool isSharedNegative = false;
+        {
+            const bool jobShared = lane.jobIndex >= 0 && lane.jobIndex < m_jobs.size()
+                    && m_jobs.at(lane.jobIndex).negativeShared;
+            if (jobShared) {
+                QSqlQuery sharedExisting(hitDb());
+                sharedExisting.prepare(QStringLiteral(
+                    "SELECT 1 FROM HitNegative WHERE test_date=? AND status=? AND shared=1 LIMIT 1"));
+                sharedExisting.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
+                sharedExisting.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
+                isSharedNegative = !(sharedExisting.exec() && sharedExisting.next());
+            }
+        }
+        QSqlQuery query(hitDb());
+        query.prepare(QStringLiteral(
+            "INSERT INTO HitNegative(test_date,run_id,start_time,end_time,channel,ppp,prp0,prpn,percent,shared,status) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?)"));
+        query.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
+        query.addBindValue(lane.runId);
+        query.addBindValue(lane.startText);
+        query.addBindValue(nowText());
+        query.addBindValue(lane.channel);
+        query.addBindValue(lane.ppp);
+        query.addBindValue(lane.prp0);
+        query.addBindValue(lane.prpn);
+        query.addBindValue(pct);
+        query.addBindValue(isSharedNegative ? 1 : 0);
+        query.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
+        if (!query.exec())
+            QLOG_WARN() << "HIT negative insert" << query.lastError().text();
+        else {
+            const qlonglong refId = query.lastInsertId().toLongLong();
+            const int ownerJob = lane.jobIndex;
+            for (int i = 0; i < m_lanes.size(); ++i) {
+                HitLane &sampleLane = m_lanes[i];
+                if (sampleLane.jobIndex < 0 || sampleLane.mixIndex != 0)
+                    continue;
+                const int jobIndex = sampleLane.jobIndex;
+                if (jobIndex >= m_jobs.size())
+                    continue;
+                const bool ownNegative = (jobIndex == ownerJob);
+                const bool hasOwnNegative = m_jobs.at(jobIndex).negativeControl;
+                if (hasOwnNegative && !ownNegative)
+                    continue;
+                if (!ownNegative && !isSharedNegative)
+                    continue;
+                QSqlQuery updateQuery(hitDb());
+                if (ownNegative) {
+                    updateQuery.prepare(QStringLiteral(
+                        "UPDATE HitRun SET negative_percent=?, negative_ref_id=? WHERE id=?"));
+                } else {
+                    updateQuery.prepare(QStringLiteral(
+                        "UPDATE HitRun SET negative_percent=?, negative_ref_id=? "
+                        "WHERE id=? AND negative_ref_id IS NULL"));
+                }
+                updateQuery.addBindValue(pct);
+                updateQuery.addBindValue(refId);
+                updateQuery.addBindValue(sampleLane.runId);
+                updateQuery.exec();
+            }
+            if (isSharedNegative)
+                emit negativeReady(refId, pct);
+        }
+    }
     const QString text = QString::number(pct, 'f', 1);
     QString spontaneous;
     QString low;
@@ -1113,7 +1848,7 @@ void HitTestRunner::finishParkedRecord(HitLane &lane)
         negative = text;
     publishJob(lane.jobIndex, u8(mix->statusUtf8), QString(), QString(), QString(),
                spontaneous, low, high, negative);
-    QLOG_INFO() << "HIT result" << mix->key << "channel" << m_jobs.at(lane.jobIndex).channel
+    QLOG_INFO() << "HIT result" << mix->key << "channel" << lane.channel
                 << "percent" << pct;
     lane.needsMotion = true;
     lane.stage = StageThrowMix;
@@ -1161,7 +1896,7 @@ void HitTestRunner::stopAllStir()
         const HitLane &lane = m_lanes.at(i);
         if (!lane.started || lane.jobIndex < 0 || lane.jobIndex >= m_jobs.size())
             continue;
-        const int ch0 = m_jobs.at(lane.jobIndex).channel - 1;
+        const int ch0 = lane.channel - 1;
         if (ch0 < 0 || ch0 >= 12)
             continue;
         monitor->controlChnMotorRotating(static_cast<quint8>(ch0), false);
@@ -1189,8 +1924,17 @@ void HitTestRunner::enter(int stage)
         }
         m_cupHole = m_cups[0];
         m_cupClaimed = true;
-        publish(u8("\xe5\x8a\xa0\xe6\xa0\xb7"));
-        enter(StageSuckPpp);
+        // 同一样本的 PPP 只吸一次，后续通道直接夹已吸好的共享 PPP 杯到本通道再测值。
+        const bool pppAlreadySucked = m_motionLane >= 0 && m_motionLane < m_lanes.size()
+                && m_lanes.at(m_motionLane).pppSucked;
+        if (pppAlreadySucked) {
+            m_cupFilled[0] = true;
+            publish(u8("\xe5\x8a\xa0\xe6\xa0\xb7"));
+            enter(StageGripPpp);
+        } else {
+            publish(u8("\xe5\x8a\xa0\xe6\xa0\xb7"));
+            enter(StageSuckPpp);
+        }
         break;
     }
     case StageSuckPpp: {
@@ -1226,6 +1970,16 @@ void HitTestRunner::enter(int stage)
                 startAbortHome();
             else
                 fail(err.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : err);
+            return;
+        }
+        sendAt(0);
+        break;
+    }
+    case StageReturnPpp: {
+        QString err;
+        if (!buildReturnPppCup(&err)) {
+            m_cupInChannel = false;
+            fail(err.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : err);
             return;
         }
         sendAt(0);
@@ -1304,20 +2058,16 @@ void HitTestRunner::enter(int stage)
         break;
     }
     case StagePrepPrp: {
-        if (m_mixIndex >= m_mix.size()) {
-            enter(StageWashPpp);
-            break;
-        }
         const HitMixSpec *mix = currentMix();
         if (!mix || mix->prpUl <= 0) {
             fail(u8("\xe5\x90\xb8\xe6\xa0\xb7\xe9\x87\x8f\xe6\x97\xa0\xe6\x95\x88"));
             return;
         }
-        if (m_mixIndex + 1 >= HitCupSlots || m_cups[m_mixIndex + 1] < 0) {
+        if (m_cups[1] < 0) {
             fail(u8("\xe6\xb2\xa1\xe6\x9c\x89\xe7\xa9\xba\xe8\xaf\x95\xe6\x9d\xaf"));
             return;
         }
-        m_cupHole = m_cups[m_mixIndex + 1];
+        m_cupHole = m_cups[1];
         const int displayHole = m_jobs.at(m_sampleIndex).pppHole + 2;
         QPoint suck;
         QPoint spit;
@@ -1419,6 +2169,14 @@ void HitTestRunner::enter(int stage)
         }
         sendAt(0);
         break;
+    case StageResumeHome:
+        stopAllStir();
+        if (!buildHome()) {
+            cleanup(u8("\xe6\x8e\x89\xe7\xba\xbf\xe7\xbb\xad\xe6\xb5\x8b\xe5\x9b\x9e\xe5\x8e\x9f\xe7\x82\xb9\xe6\x8c\x87\xe4\xbb\xa4\xe7\x94\x9f\xe6\x88\x90\xe5\xa4\xb1\xe8\xb4\xa5"));
+            return;
+        }
+        sendAt(0);
+        break;
     default:
         break;
     }
@@ -1457,7 +2215,7 @@ void HitTestRunner::takeCommands(const QByteArrayList &cmds)
 
 void HitTestRunner::sendAt(int pos)
 {
-    if (!m_running)
+    if (!m_running || m_offlineHeld || m_linkDown)
         return;
     if (m_paused) {
         m_holdPos = pos;
@@ -1481,11 +2239,15 @@ void HitTestRunner::sendAt(int pos)
 
 void HitTestRunner::onBatchDone()
 {
-    if (!m_running)
+    if (!m_running || m_offlineHeld)
         return;
     if (m_paused) {
         m_holdAdvance = true;
         m_holdPos = -1;
+        return;
+    }
+    if (m_stage == StageResumeHome) {
+        finishResumeAfterOffline();
         return;
     }
     if (m_stage == StageAbortThrow) {
@@ -1504,18 +2266,33 @@ void HitTestRunner::onBatchDone()
     switch (m_stage) {
     case StageSuckPpp:
         m_cupFilled[0] = true;
-        m_mixIndex = 0;
+        if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
+            m_mixIndex = m_lanes.at(m_motionLane).mixIndex;
+            const int jobIndex = m_lanes.at(m_motionLane).jobIndex;
+            for (int i = 0; i < m_lanes.size(); ++i) {
+                HitLane &sibling = m_lanes[i];
+                if (sibling.jobIndex != jobIndex)
+                    continue;
+                sibling.pppSucked = true;
+                sibling.cups[0] = m_cups[0];
+                sibling.cupFilled[0] = true;
+            }
+        }
         notifySourceSucked(0);
-        // 同一人的 PPP、PRP 还在样本针上，洗完之前不能去吸另一个样本号。
-        enter(StagePrepPrp);
+        enter(StageWashPpp);
         break;
     case StagePrepPrp:
-        if (m_mixIndex >= 0 && m_mixIndex + 1 < HitCupSlots)
-            m_cupFilled[m_mixIndex + 1] = true;
-        ++m_mixIndex;
-        if (m_mixIndex >= m_mix.size())
-            notifySourceSucked(2);
-        enter(StagePrepPrp);
+        if (m_cups[1] >= 0)
+            m_cupFilled[1] = true;
+        {
+            const HitMixSpec *projectMix = currentMix();
+            if (projectMix && projectMix->serumUl > 0) {
+                enter(StageSuckSerum);
+            } else {
+                markSampleLoaded();
+                enter(StageGripMix);
+            }
+        }
         break;
     case StageGripPpp:
         m_cupInChannel = true;
@@ -1529,28 +2306,62 @@ void HitTestRunner::onBatchDone()
         armTimer(TimerPppWait, 5000, false);
         break;
     case StageThrowPpp:
-        markCupUsed();
-        m_cupInChannel = false;
+        {
+            if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
+                HitLane &lane = m_lanes[m_motionLane];
+                lane.pppSharedReady = true;
+                lane.pppOwner = false;
+                lane.cupInChannel = false;
+                for (int i = 0; i < m_lanes.size(); ++i) {
+                    HitLane &sibling = m_lanes[i];
+                    if (sibling.jobIndex != lane.jobIndex)
+                        continue;
+                    sibling.cups[0] = -1;
+                    sibling.cupFilled[0] = false;
+                }
+            }
+            markCupUsed();
+            m_cupInChannel = false;
+        }
         setStir(false);
-        m_mixIndex = 0;
-        if (!yieldIfReagentDue(StageTakeMix))
-            enter(StageTakeMix);
+        enter(StagePrepPrp);
+        break;
+    case StageReturnPpp:
+        {
+            int sharedHole = m_cupHole;
+            if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
+                HitLane &lane = m_lanes[m_motionLane];
+                sharedHole = lane.sharedPppCup;
+                lane.pppSharedReady = true;
+                lane.pppOwner = false;
+                lane.cupInChannel = false;
+                for (int i = 0; i < m_lanes.size(); ++i) {
+                    HitLane &sibling = m_lanes[i];
+                    if (sibling.jobIndex != lane.jobIndex)
+                        continue;
+                    sibling.cups[0] = sharedHole;
+                    sibling.cupFilled[0] = true;
+                }
+            }
+            m_cupInChannel = false;
+            m_cupHole = sharedHole;
+            m_cups[0] = sharedHole;
+            m_cupFilled[0] = sharedHole >= 0;
+            m_cupClaimed = sharedHole >= 0;
+        }
+        setStir(false);
+        enter(StagePrepPrp);
         break;
     case StageWashPpp:
         deductClean(BLOOD_PIN);
-        m_mixIndex = 0;
-        if (m_cups[0] < 0) {
-            fail(u8("\xe6\xb2\xa1\xe6\x9c\x89\xe7\xa9\xba\xe8\xaf\x95\xe6\x9d\xaf"));
-            break;
-        }
         m_cupHole = m_cups[0];
-        // 针已洗净。这一份先夹进通道开始测；只有别的通道孵育到点要加试剂时才先让开。
         if (!yieldIfReagentDue(StageGripPpp))
             enter(StageGripPpp);
         break;
     case StageSuckSerum:
-        if (m_mixIndex >= 0 && m_mixIndex + 1 < HitCupSlots)
-            m_cupFilled[m_mixIndex + 1] = true;
+        if (m_cups[1] >= 0)
+            m_cupFilled[1] = true;
+        markSampleLoaded();
         // 血清还在试剂针上，先夹杯再洗针，洗完才能去吸另一个样本号。
         enter(StageGripMix);
         break;
@@ -1567,6 +2378,7 @@ void HitTestRunner::onBatchDone()
             enter(StageGripMix);
         break;
     case StageGripMix:
+        markSampleLoaded();
         m_cupInChannel = true;
         setStir(true);
         m_readRetry = 0;
@@ -1596,10 +2408,31 @@ void HitTestRunner::onBatchDone()
         markCupUsed();
         m_cupInChannel = false;
         setStir(false);
-        ++m_mixIndex;
-        // 杯子已经丢出通道。下一项接着做；只有别的通道预孵到点要加试剂时才先让开。
-        if (!yieldIfReagentDue(StageTakeMix))
-            enter(StageTakeMix);
+        if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
+            captureMotionLane();
+            HitLane &lane = m_lanes[m_motionLane];
+            lane.finished = true;
+            lane.needsMotion = false;
+            lane.waitKind = TimerNone;
+            const int jobIndex = lane.jobIndex;
+            bool jobFinished = true;
+            for (int i = 0; i < m_lanes.size(); ++i) {
+                if (m_lanes.at(i).jobIndex == jobIndex && !m_lanes.at(i).finished) {
+                    jobFinished = false;
+                    break;
+                }
+            }
+            if (jobFinished) {
+                m_sampleIndex = jobIndex;
+                m_runId = lane.runId;
+                publish(u8("\xe5\xae\x8c\xe6\x88\x90"), QString(), nowText());
+                closeRun(u8("\xe5\xae\x8c\xe6\x88\x90"));
+            }
+        }
+        m_motionLane = -1;
+        m_phase = PhaseIdle;
+        m_stage = StageIdle;
+        pump();
         break;
     default:
         fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8"));
@@ -1609,7 +2442,8 @@ void HitTestRunner::onBatchDone()
 
 void HitTestRunner::onSerial(const QStringList &recv)
 {
-    if (!m_running || m_promptingGrab || m_phase != PhaseAck || m_pos < 0 || m_pos >= m_batch.size())
+    if (!m_running || m_promptingGrab || m_offlineHeld || m_phase != PhaseAck
+            || m_pos < 0 || m_pos >= m_batch.size())
         return;
 
     int commandMode = 0;
@@ -1665,7 +2499,8 @@ void HitTestRunner::onSerial(const QStringList &recv)
         quint32 air = 0;
         GlobalData::analyzeWhetherGripperSuction(recv, suction, air);
         if (!GlobalData::isHandsVacuumStillSealed(air)) {
-            const bool gripping = m_stage == StageGripPpp || m_stage == StageGripMix;
+            const bool gripping = m_stage == StageGripPpp || m_stage == StageGripMix
+                    || m_stage == StageReturnPpp;
             if (m_deepen >= 3) {
                 if (gripping)
                     requestGrabPrompt();
@@ -1752,7 +2587,7 @@ void HitTestRunner::onSerial(const QStringList &recv)
 
 void HitTestRunner::onTimer()
 {
-    if (!m_running || m_failed)
+    if (!m_running || m_failed || m_offlineHeld || m_linkDown)
         return;
     if (m_timerMode == TimerPppWait || m_timerMode == TimerPppRetry)
         readPpp();
@@ -1771,6 +2606,8 @@ void HitTestRunner::armTimer(int mode, int ms, bool repeat)
         releaseForWait(mode, ms);
         return;
     }
+    if (m_offlineHeld || m_linkDown)
+        return;
     m_timerMode = mode;
     m_phase = PhaseWait;
     m_timer->stop();
@@ -1791,10 +2628,29 @@ void HitTestRunner::readPpp()
     if (!stable)
         value = readChannel();
     m_ppp = value;
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
+        HitLane &lane = m_lanes[m_motionLane];
+        lane.ppp = value;
+        lane.pppMeasured = true;
+    }
     savePpp();
     publish(u8("\xe5\x8a\xa0\xe6\xa0\xb7"), QString(), QString(), QString::number(value));
     QLOG_INFO() << "HIT PPP" << value;
-    enter(StageThrowPpp);
+    bool allPppReady = true;
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
+        const HitLane &lane = m_lanes.at(m_motionLane);
+        for (int i = 0; i < m_lanes.size(); ++i) {
+            if (i == m_motionLane)
+                continue;
+            const HitLane &sibling = m_lanes.at(i);
+            if (sibling.jobIndex == lane.jobIndex && !sibling.pppSharedReady) {
+                allPppReady = false;
+                break;
+            }
+        }
+    }
+    // 最后一个通道读完共享 PPP 杯就弃掉，否则放回杯盘给同一样本其它通道继续用。
+    enter(allPppReady ? StageThrowPpp : StageReturnPpp);
 }
 
 void HitTestRunner::readPrp0()
@@ -2082,6 +2938,13 @@ void HitTestRunner::cleanup(const QString &message)
     m_paused = false;
     m_holdAdvance = false;
     m_holdPos = -1;
+    m_offlineHeld = false;
+    m_offlineAtMs = 0;
+    m_resumePendingStage = StageIdle;
+    m_resumePendingLane = -1;
+    m_resumeTimerMode = TimerNone;
+    m_resumeTimerStage = StageIdle;
+    m_resumeTimerLane = -1;
     m_phase = PhaseIdle;
     m_timer->stop();
     if (m_service)
@@ -2123,8 +2986,46 @@ void HitTestRunner::publishJob(int jobIndex, const QString &status, const QStrin
 {
     if (jobIndex < 0 || jobIndex >= m_jobs.size())
         return;
+    QString projectChannels;
+    for (int i = 0; i < m_lanes.size(); ++i) {
+        const HitLane &lane = m_lanes.at(i);
+        if (lane.jobIndex != jobIndex)
+            continue;
+        const HitMixSpec *mix = (lane.mixIndex >= 0 && lane.mixIndex < m_mix.size())
+                ? &m_mix.at(lane.mixIndex) : nullptr;
+        if (!mix)
+            continue;
+        if (!projectChannels.isEmpty())
+            projectChannels += QStringLiteral("|");
+        projectChannels += QString::fromLatin1(mix->key)
+                + QStringLiteral(":CH")
+                + QString::number(lane.channel);
+        if (lane.pppMeasured) {
+            projectChannels += QStringLiteral(":PPP")
+                    + QString::number(lane.ppp, 'f', 0);
+        }
+    }
+    bool negativeReused = false;
+    ensureDb();
+    if (m_dbReady) {
+        qlonglong runId = -1;
+        for (int i = 0; i < m_lanes.size(); ++i) {
+            if (m_lanes.at(i).jobIndex == jobIndex
+                    && m_lanes.at(i).runId > 0) {
+                runId = m_lanes.at(i).runId;
+                break;
+            }
+        }
+        QSqlQuery query(hitDb());
+        query.prepare(QStringLiteral(
+            "SELECT negative_ref_id FROM HitRun WHERE id=?"));
+        query.addBindValue(runId);
+        if (query.exec() && query.next())
+            negativeReused = !query.value(0).isNull();
+    }
     emit rowChanged(m_jobs.at(jobIndex).row, status, startTime, endTime,
-                    ppp, spontaneous, low, high, negative);
+                    ppp, spontaneous, low, high, negative, projectChannels,
+                    negativeReused);
 }
 
 void HitTestRunner::beginIncubateClock()
@@ -2222,6 +3123,7 @@ void HitTestRunner::armPrp0Watch()
     HitLane &lane = m_lanes[m_motionLane];
     lane.pppSeq = m_pppSeq;
     lane.readRetry = 0;
+    lane.prp0Ready = true;
     lane.waitKind = TimerStable;
     lane.deadlineMs = m_clock->elapsed() + 1000;
     lane.needsMotion = false;
@@ -2260,7 +3162,7 @@ void HitTestRunner::parkStable(HitLane &lane)
     MainWindow *mw = FullyAutomatedPlatelets::mainWindow();
     int channel = 0;
     if (lane.jobIndex >= 0 && lane.jobIndex < m_jobs.size())
-        channel = m_jobs.at(lane.jobIndex).channel;
+        channel = lane.channel;
     lane.pppSeq = (mw && channel >= 1)
             ? mw->getChannelPositiveFilterSeq(static_cast<quint8>(channel)) : 0;
     lane.readRetry = 0;
@@ -2276,7 +3178,7 @@ bool HitTestRunner::readStableOf(const HitLane &lane, int &value) const
     MainWindow *mw = FullyAutomatedPlatelets::mainWindow();
     if (!mw || lane.jobIndex < 0 || lane.jobIndex >= m_jobs.size())
         return false;
-    const int channel = m_jobs.at(lane.jobIndex).channel;
+    const int channel = lane.channel;
     if (channel < 1)
         return false;
     quint32 seq = 0;
@@ -2339,12 +3241,8 @@ bool HitTestRunner::planCups(QString *reason)
     CustomCreatSql *sql = FullyAutomatedPlatelets::pinstancesqlData();
     quint8 ignored = 0;
     const int freeCount = sql ? sql->inquire_test_free_tube_status(ignored) : 0;
-    const int need = m_lanes.size() * HitCupSlots;
-    const QString shortage = u8(
-        "\xe7\xa9\xba\xe8\xaf\x95\xe7\xae\xa1\xe4\xb8\x8d\xe8\xb6\xb3\xef\xbc\x8c"
-        "\xe5\xbd\x93\xe5\x89\x8d\xe7\xa9\xba\xe9\x97\xb2%1\xe4\xb8\xaa\xef\xbc\x8c"
-        "\xe6\x9c\xac\xe6\xac\xa1\xe9\x9c\x80\xe8\xa6\x81%2\xe4\xb8\xaa"
-        "\xef\xbc\x88\xe6\xaf\x8f\xe4\xb8\xaa\xe6\xa0\xb7\xe6\x9c\xac""5""\xe4\xb8\xaa\xef\xbc\x89")
+    const int need = m_jobs.size() + m_lanes.size();
+    const QString shortage = u8("\xe7\xa9\xba\xe8\xaf\x95\xe7\xae\xa1\xe4\xb8\x8d\xe8\xb6\xb3\xef\xbc\x8c\xe5\xbd\x93\xe5\x89\x8d\xe7\xa9\xba\xe9\x97\xb2%1\xe4\xb8\xaa\xef\xbc\x8c\xe6\x9c\xac\xe6\xac\xa1\xe9\x9c\x80\xe8\xa6\x81%2\xe4\xb8\xaa\xef\xbc\x88\xe6\xaf\x8f\xe4\xb8\xaa\xe6\xa0\xb7\xe6\x9c\xac" "1" "\xe4\xb8\xaaPPP\xe6\x9d\xaf\xe5\x8a\xa0\xe6\xaf\x8f\xe4\xb8\xaa\xe9\xa1\xb9\xe7\x9b\xae" "1" "\xe4\xb8\xaa\xe5\x8f\x8d\xe5\xba\x94\xe6\x9d\xaf\xef\xbc\x89")
             .arg(freeCount).arg(need);
     if (!sql || freeCount < need) {
         if (reason)
@@ -2352,48 +3250,45 @@ bool HitTestRunner::planCups(QString *reason)
         return false;
     }
 
-    for (int laneIndex = 0; laneIndex < m_lanes.size(); ++laneIndex) {
-        HitLane &lane = m_lanes[laneIndex];
-        for (int cup = 0; cup < HitCupSlots; ++cup) {
-            QString err;
-            if (!claimCup(&err)) {
-                for (int i = 0; i < m_lanes.size(); ++i) {
-                    HitLane &held = m_lanes[i];
-                    for (int c = 0; c < HitCupSlots; ++c) {
-                        if (held.cups[c] >= 0)
-                            freeHole(held.cups[c]);
-                        held.cups[c] = -1;
-                        held.cupFilled[c] = false;
-                    }
-                    held.cupHole = -1;
-                    held.cupClaimed = false;
-                    held.cupInChannel = false;
-                }
-                m_cupHole = -1;
-                m_cupClaimed = false;
-                m_cupInChannel = false;
-                for (int c = 0; c < HitCupSlots; ++c) {
-                    m_cups[c] = -1;
-                    m_cupFilled[c] = false;
-                }
-                if (reason) {
-                    quint8 again = 0;
-                    const int left = sql->inquire_test_free_tube_status(again);
-                    *reason = u8(
-                        "\xe7\xa9\xba\xe8\xaf\x95\xe7\xae\xa1\xe4\xb8\x8d\xe8\xb6\xb3\xef\xbc\x8c"
-                        "\xe5\xbd\x93\xe5\x89\x8d\xe7\xa9\xba\xe9\x97\xb2%1\xe4\xb8\xaa\xef\xbc\x8c"
-                        "\xe6\x9c\xac\xe6\xac\xa1\xe9\x9c\x80\xe8\xa6\x81%2\xe4\xb8\xaa"
-                        "\xef\xbc\x88\xe6\xaf\x8f\xe4\xb8\xaa\xe6\xa0\xb7\xe6\x9c\xac""5""\xe4\xb8\xaa\xef\xbc\x89")
-                            .arg(left).arg(need);
-                }
-                return false;
-            }
-            lane.cups[cup] = m_cupHole;
-            lane.cupFilled[cup] = false;
+    QVector<int> allocated;
+    for (int jobIndex = 0; jobIndex < m_jobs.size(); ++jobIndex) {
+        QString err;
+        if (!claimCup(&err))
+            goto cupFailure;
+        const int sharedPppCup = m_cupHole;
+        allocated.append(sharedPppCup);
+        for (int laneIndex = 0; laneIndex < m_lanes.size(); ++laneIndex) {
+            HitLane &lane = m_lanes[laneIndex];
+            if (lane.jobIndex != jobIndex)
+                continue;
+            lane.sharedPppCup = sharedPppCup;
+            lane.cups[0] = sharedPppCup;
+            lane.cupFilled[0] = false;
+            if (!claimCup(&err))
+                goto cupFailure;
+            lane.cups[1] = m_cupHole;
+            lane.cupFilled[1] = false;
+            lane.cupHole = sharedPppCup;
+            lane.cupClaimed = true;
+            lane.cupInChannel = false;
+            allocated.append(lane.cups[1]);
         }
-        lane.cupHole = lane.cups[0];
-        lane.cupClaimed = true;
-        lane.cupInChannel = false;
+    }
+    m_cupHole = -1;
+    m_cupClaimed = false;
+    m_cupInChannel = false;
+    QLOG_INFO() << "HIT plan cups sharedPPP" << m_jobs.size()
+                << "laneCups" << m_lanes.size();
+    return true;
+
+cupFailure:
+    for (int i = 0; i < allocated.size(); ++i)
+        freeHole(allocated.at(i));
+    for (int i = 0; i < m_lanes.size(); ++i) {
+        HitLane &lane = m_lanes[i];
+        lane.cups[0] = lane.cups[1] = -1;
+        lane.cupFilled[0] = lane.cupFilled[1] = false;
+        lane.sharedPppCup = -1;
     }
     m_cupHole = -1;
     m_cupClaimed = false;
@@ -2402,8 +3297,13 @@ bool HitTestRunner::planCups(QString *reason)
         m_cups[c] = -1;
         m_cupFilled[c] = false;
     }
-    QLOG_INFO() << "HIT plan cups" << need << "free" << freeCount;
-    return true;
+    if (reason) {
+        quint8 again = 0;
+        const int left = sql ? sql->inquire_test_free_tube_status(again) : 0;
+        *reason = shortage.arg(left).arg(need);
+    }
+    QLOG_INFO() << "HIT plan cups failed" << need << "free" << freeCount;
+    return false;
 }
 
 void HitTestRunner::releaseCup()
@@ -2454,6 +3354,16 @@ void HitTestRunner::retireLaneCups(HitLane &lane)
             freeHole(hole);
         lane.cups[i] = -1;
         lane.cupFilled[i] = false;
+        // 共享 PPP 杯可能同时记在同一样本其它通道上，退休一次即可，避免重复标记。
+        if (i == 0) {
+            for (int j = 0; j < m_lanes.size(); ++j) {
+                HitLane &other = m_lanes[j];
+                if (other.jobIndex == lane.jobIndex && other.cups[0] == hole) {
+                    other.cups[0] = -1;
+                    other.cupFilled[0] = false;
+                }
+            }
+        }
     }
     if (lane.cupInChannel)
         lane.cupClaimed = skip >= 0;
@@ -2922,6 +3832,52 @@ bool HitTestRunner::buildThrow(QString *err)
     return !m_batch.isEmpty();
 }
 
+bool HitTestRunner::buildReturnPppCup(QString *err)
+{
+    beginBatch();
+    const int ch0 = channel1() - 1;
+    int hole = m_cupHole;
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size())
+        hole = m_lanes.at(m_motionLane).sharedPppCup;
+    QPoint from;
+    QPoint to;
+    QString localErr;
+    if (ch0 < 0 || hole < 0
+            || !trayPoint(hole, MOTOR_HANDS_INDEX, to, &localErr)) {
+        QLOG_ERROR() << "HIT return cup coordinate missing cup" << hole
+                     << "channel" << channel1() << to;
+        if (err)
+            *err = localErr.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : localErr;
+        return false;
+    }
+    SingletonAxis::chnZoneAxisPos(READ_OPERRAT, static_cast<quint8>(ch0), MOTOR_HANDS_INDEX, from);
+    const quint8 channelDown = INI_File()._gethandsdownheiht(static_cast<quint8>(ch0));
+    const quint8 trayDown = QUIUtils::_hansdownheightinnertubetray(static_cast<quint8>(hole));
+    if (!pointOk(from) || trayDown == 0 || channelDown == 0) {
+        QLOG_ERROR() << "HIT return cup coordinate channel" << (ch0 + 1) << from
+                     << "cup" << hole << to
+                     << "channelDown" << channelDown << "trayDown" << trayDown;
+        if (err)
+            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+        return false;
+    }
+    QByteArrayList cmds;
+    quint8 judge = 0;
+    quint8 lift = 0;
+    // 抓杯序列与夹杯进通道相反：从通道抓杯 -> 放回杯盘共享 PPP 孔位并松开负压。
+    QUIUtils::suckCupMoveChannelPut(from, to, channelDown, trayDown, cmds, judge, lift);
+    takeCommands(cmds);
+    const int judgePos = findCommand(judge);
+    if (judgePos >= 0)
+        m_batch[judgePos].grabJudge = true;
+    if (judgePos > 0)
+        m_batch[judgePos - 1].grabOpen = true;
+    m_grabDownMm = channelDown;
+    if (m_batch.isEmpty() && err)
+        *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+    return !m_batch.isEmpty();
+}
+
 bool HitTestRunner::buildHome()
 {
     beginBatch();
@@ -2979,7 +3935,32 @@ void HitTestRunner::ensureDb()
         "elapsed_ms INTEGER,"
         "raw_value REAL,"
         "agg_percent REAL)"));
-    if (!runOk || !pointOk) {
+    const bool negativeOk = query.exec(QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS HitNegative ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "test_date TEXT,"
+        "run_id INTEGER,"
+        "start_time TEXT,"
+        "end_time TEXT,"
+        "channel INTEGER,"
+        "ppp REAL,"
+        "prp0 REAL,"
+        "prpn REAL,"
+        "percent REAL,"
+        "shared INTEGER DEFAULT 0,"
+        "status TEXT)"));
+    const bool channelOk = query.exec(QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS HitChannel ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "run_id INTEGER,"
+        "channel INTEGER,"
+        "project TEXT,"
+        "ppp REAL,"
+        "UNIQUE(run_id,channel,project))"));
+    query.exec(QStringLiteral("ALTER TABLE HitRun ADD COLUMN negative_ref_id INTEGER"));
+    query.exec(QStringLiteral("ALTER TABLE HitNegative ADD COLUMN shared INTEGER DEFAULT 0"));
+    query.exec(QStringLiteral("ALTER TABLE HitNegative ADD COLUMN run_id INTEGER"));
+    if (!runOk || !pointOk || !negativeOk || !channelOk) {
         QLOG_WARN() << "HIT db create" << query.lastError().text();
         return;
     }
@@ -2992,12 +3973,19 @@ void HitTestRunner::insertRun()
     if (!m_dbReady || m_sampleIndex < 0 || m_sampleIndex >= m_jobs.size())
         return;
     const HitSampleJob &job = m_jobs.at(m_sampleIndex);
+    int channel = 0;
+    for (int i = 0; i < m_lanes.size(); ++i) {
+        if (m_lanes.at(i).jobIndex == m_sampleIndex) {
+            channel = m_lanes.at(i).channel;
+            break;
+        }
+    }
     QSqlQuery query(hitDb());
     query.prepare(QStringLiteral(
         "INSERT INTO HitRun(sample_id, channel, sample_tag, start_time, status) "
         "VALUES(?,?,?,?,?)"));
     query.addBindValue(job.sampleId);
-    query.addBindValue(job.channel);
+    query.addBindValue(channel);
     query.addBindValue(job.pppHole);
     query.addBindValue(m_startText);
     query.addBindValue(u8("\xe6\xb5\x8b\xe8\xaf\x95\xe4\xb8\xad"));
@@ -3018,6 +4006,17 @@ void HitTestRunner::savePpp()
     query.addBindValue(m_runId);
     if (!query.exec())
         QLOG_WARN() << "HIT save ppp" << query.lastError().text();
+    const HitMixSpec *mix = currentMix();
+    QSqlQuery channelQuery(hitDb());
+    channelQuery.prepare(QStringLiteral(
+        "INSERT INTO HitChannel(run_id,channel,project,ppp) VALUES(?,?,?,?) "
+        "ON CONFLICT(run_id,channel,project) DO UPDATE SET ppp=excluded.ppp"));
+    channelQuery.addBindValue(m_runId);
+    channelQuery.addBindValue(channel1());
+    channelQuery.addBindValue(mix ? QString::fromLatin1(mix->key) : QString());
+    channelQuery.addBindValue(m_ppp);
+    if (!channelQuery.exec())
+        QLOG_WARN() << "HIT save channel ppp" << channelQuery.lastError().text();
 }
 
 void HitTestRunner::saveStep(const QString &step, double prp0, double prpn, double percent)

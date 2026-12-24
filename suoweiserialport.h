@@ -42,7 +42,6 @@ public:
     ~SuoweiSerialPort();
 
     void suoweiportthreadbegin();
-    void closePort();
 
 public slots:
     void slotcloseseirport();
@@ -89,12 +88,10 @@ private slots:
     void handleBytesWritten(qint64 bytes);
 
 private:
-    bool findAndValidateSerialPort();
     bool openSerialPort(const QString portname);
     void applySerialPortConfig(const QString &portname);
     void handleOpenError(const QString &errorMsg);
     void updateGlobalConnectionStatus(bool status);
-    void safeClosePort();
 
     void StoredParameters(const QStringList& recvdata);
     void updateReagentLimit(const QStringList& data, int index, int reagentType, ConsumablesOper* consumables);
@@ -121,7 +118,6 @@ private:
     void Parsing_received_messages(const QStringList);
     bool _bufferfull(const int buffer_num, const int _addr);
     bool processModuleInfo(int moduleAddress, const QStringList &receivedData);
-    bool _machinesportinfo(const int _addr, const int func_code, const QStringList _recvdata);
     bool processMachineData(int deviceAddress, int functionCode, const QStringList& receivedData);
     bool processMainBoardInfo(int deviceAddress, int functionCode, const QStringList &receivedData);
 

@@ -16,8 +16,9 @@ class QTimer;
 struct HitSampleJob {
     int row = -1;
     QString sampleId;
-    int channel = 1;
     int pppHole = 1;
+    bool negativeControl = false;
+    bool negativeShared = false;
 };
 
 struct HitMixSpec {
@@ -32,9 +33,9 @@ struct HitMixSpec {
     int recordMin = 0;
 };
 
-// HIT 独立测试：一个人洗完针就进通道。预孵到点先加试剂。
-// 前面的通道这一项记录完了，优先丢杯做下一项，不等第一轮通道都占满。
-// 同一通道上一份没做完不开始下一份。不占用 AA 结果表，也不置 g_StartTesting。
+// HIT 独立测试：系统为每份样本的项目分配互不相同的通道。
+// 自发、低浓度、高浓度可在三个通道并行反应；每个通道独立读取 PPP。
+// 阴性对照默认复用当天结果，重新测量时只占用一个额外通道。
 class HitTestRunner : public QObject
 {
     Q_OBJECT
@@ -47,19 +48,32 @@ public:
     bool paused() const;
     void setPaused(bool paused);
     bool start(const QVector<HitSampleJob> &jobs, QString *reason);
+    bool addJobs(const QVector<HitSampleJob> &jobs, QString *reason);
+    void setRemeasureNegative(bool remeasure);
+    // 测试中还没加完样的样本仍占用的 PPP 血样孔。
+    QVector<int> reservedPppHoles() const;
+    // 掉线后流程已暂停，等待重连后「续测」。
+    bool offlineHeld() const;
+    bool linkDown() const;
+    bool resumeAfterOffline(QString *reason);
 
 signals:
     void rowChanged(int row, const QString &status, const QString &startTime, const QString &endTime,
                     const QString &ppp, const QString &spontaneous, const QString &low,
-                    const QString &high, const QString &negative);
+                    const QString &high, const QString &negative,
+                    const QString &projectChannels, bool negativeReused);
     void stepProgress(int row, int mixIndex, int elapsedMs, int totalMs, int phase);
     void runFinished(const QString &message);
     void placeHoleConsumed(int displayHole);
+    void bloodHoleReleased(int pppHole);
+    void negativeReady(qlonglong refId, double percent);
     void sendOrderList(const QByteArrayList &cmds, const QString &info);
+    void offlineStateChanged(bool linkDown, bool awaitResume);
 
 private slots:
     void onSerial(const QStringList &recv);
     void onTimer();
+    void onConnectionStateChanged(bool connected);
 
 private:
     enum Stage {
@@ -68,6 +82,7 @@ private:
         StageSuckPpp,
         StageGripPpp,
         StageThrowPpp,
+        StageReturnPpp,
         StageWashPpp,
         StagePrepPrp,
         StageTakeMix,
@@ -82,7 +97,8 @@ private:
         StageThrowMix,
         StageHome,
         StageAbortThrow,
-        StageAbortHome
+        StageAbortHome,
+        StageResumeHome
     };
     enum Phase {
         PhaseIdle = 0,
@@ -112,6 +128,11 @@ private:
     struct HitLane {
         int jobIndex = -1;
         int mixIndex = 0;
+        int channel = 0;
+        bool pppOwner = false;
+        bool pppSucked = false;
+        bool pppMeasured = false;
+        bool sampleLoaded = false;
         int stage = StageTakePpp;
         int cupHole = -1;
         int cups[HitCupSlots] = {-1, -1, -1, -1, -1};
@@ -138,6 +159,9 @@ private:
         double prp0 = 0;
         double prpn = 0;
         double peakPercent = 0;
+        bool prp0Ready = false;
+        bool pppSharedReady = false;
+        int sharedPppCup = -1;
         QString startText;
     };
 
@@ -147,7 +171,9 @@ private:
     void restoreMotionLane(int index);
     void releaseForWait(int waitKind, int waitMs);
     void pump();
-    int pickLane() const;
+    int pickLane();
+    bool allocateLaneChannel(HitLane &lane);
+    bool prepareLaneCups(HitLane &lane);
     qint64 placeNewSampleMs() const;
     qint64 soonestArmDeadlineMs() const;
     bool armCanStartNewSample() const;
@@ -166,6 +192,7 @@ private:
     void serviceIncubate(HitLane &lane);
     void serviceStable(HitLane &lane);
     void serviceRecord(HitLane &lane);
+    void markSampleLoaded();
     void finishParkedRecord(HitLane &lane);
     void savePointOf(const HitLane &lane, const QString &step, int seq, int elapsedMs,
                      double raw, double percent);
@@ -191,6 +218,10 @@ private:
     void sendAt(int pos);
     void onBatchDone();
     void fail(const QString &why);
+    void holdForOffline();
+    void updateLinkState(bool connected);
+    void finishResumeAfterOffline();
+    void restoreStirAll();
     void requestGrabPrompt();
     void promptGrab();
     void startAbortHome();
@@ -229,6 +260,7 @@ private:
     bool buildWashBlood();
     bool buildWashReagent();
     bool buildGrip(QString *err);
+    bool buildReturnPppCup(QString *err);
     bool buildThrow(QString *err);
     bool buildHome();
     void ensureDb();
@@ -285,6 +317,7 @@ private:
     double m_ppp = 0;
     double m_prp0 = 0;
     double m_prpn = 0;
+    bool m_prp0Ready = false;
     double m_peakPercent = 0;
     bool m_running = false;
     bool m_paused = false;
@@ -296,6 +329,17 @@ private:
     bool m_dbReady = false;
     bool m_cupClaimed = false;
     bool m_cupInChannel = false;
+    int m_sharedPppCupHole = -1;
+    bool m_remeasureNegative = false;
+    bool m_linkDown = false;
+    bool m_offlineHeld = false;
+    qint64 m_offlineAtMs = 0;
+    int m_resumePendingStage = StageIdle;
+    int m_resumePendingLane = -1;
+    int m_resumeTimerMode = TimerNone;
+    int m_resumeTimerStage = StageIdle;
+    int m_resumeTimerLane = -1;
+    quint64 m_batchEpoch = 0;
     QString m_startText;
     QString m_failText;
 };

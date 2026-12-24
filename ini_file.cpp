@@ -202,6 +202,18 @@ int  INI_File::getModuledimmingVal(quint8 indexModuled)
      return m_psetting->value(m_Section_Key).toInt();
 }
 
+void INI_File::setChannelSpeedVal(quint8 indexChannel,int speedVal)
+{
+    m_Section_Key = QString("%1/ChannelSpeed%2Val").arg(Instrument_parameters).arg(indexChannel);
+    m_psetting->setValue(m_Section_Key,speedVal);
+    m_psetting->sync();
+}
+int  INI_File::getChannelSpeedVal(quint8 indexChannel)
+{
+    m_Section_Key = QString("%1/ChannelSpeed%2Val").arg(Instrument_parameters).arg(indexChannel);
+    return m_psetting->value(m_Section_Key, 936).toInt();
+}
+
 
 
 

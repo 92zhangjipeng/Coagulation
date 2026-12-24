@@ -3487,7 +3487,7 @@ bool QUIUtils::sentCommandIsLiquidDetect(const QByteArray &cmd)
     }
     const quint8 modeByte = static_cast<quint8>(cmd.at(4));
     const int speedMode = (modeByte >> 3) & 0x03;
-    // 复位、原点位置下针都不是探测。探测是正速度，或位置模式下带液面探测位。
+    // 复位(2)不是探测。探测是位置模式(0)下带液面探测位(字节6 bit5=1)；speedMode==1(正速度)仅为兼容旧帧。
     if (speedMode == 2) {
         return false;
     }
@@ -3615,7 +3615,7 @@ bool QUIUtils::isNeedleZHangPreProbeResetAck(const QStringList &recvData, const 
     if (runStatus != MOTOR_FINISH) {
         return false;
     }
-    // 液面探测下针为正速度(1)；挂液预探测为Z复位(2)
+    // 挂液预探测为Z复位(负速度 2)；液面探测命令本身是位置模式(0)，这里只认复位回包。
     return static_cast<quint8>(actionMotor) == motorIndex && speedMode == 2;
 }
 

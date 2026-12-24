@@ -98,6 +98,14 @@ public:
     void setModuledimmingVal(quint8 indexModuled,int dimmingVal);
     int  getModuledimmingVal(quint8 indexModuled);
 
+    /**  设置获取模组通道转速（通道 1~12，未保存过默认 936）
+     * @brief setChannelSpeedVal
+     * @param indexChannel
+     * @param speedVal
+     */
+    void setChannelSpeedVal(quint8 indexChannel, int speedVal);
+    int  getChannelSpeedVal(quint8 indexChannel);
+
 
     /*空回值*/
     void SetSecurityValue(int value);

@@ -69,14 +69,21 @@ void SuoweiSerialPort::suoweiportthreadbegin()
     }
 }
 
-void SuoweiSerialPort::closePort()
-{
-    QMutexLocker locker(&m_serialMutex);
-    if (mserialPort && mserialPort->isOpen()) {
-        mserialPort->close();
-    }
-    m_portOpen = false;
-}
+/*
+ * 以下 closePort 实现已停用：
+ * - 项目中没有任何调用方；
+ * - 关闭串口统一由 slotcloseseirport()、recvdisConnectCloseSerial()
+ *   或 suspendForUpgrade() 处理，并会同步清理端口状态和线程资源。
+ *
+ * void SuoweiSerialPort::closePort()
+ * {
+ *     QMutexLocker locker(&m_serialMutex);
+ *     if (mserialPort && mserialPort->isOpen()) {
+ *         mserialPort->close();
+ *     }
+ *     m_portOpen = false;
+ * }
+ */
 
 void SuoweiSerialPort::slotcloseseirport()
 {
@@ -395,18 +402,26 @@ void SuoweiSerialPort::handleBytesWritten(qint64 bytes)
     }
 }
 
-bool SuoweiSerialPort::findAndValidateSerialPort()
-{
-    foreach(const QSerialPortInfo &info, QSerialPortInfo::availablePorts()) {
-        if (info.hasVendorIdentifier() && info.hasProductIdentifier() &&
-            info.vendorIdentifier() == VID_NUM &&
-            info.productIdentifier() == PID_NUM) {
-            cglobal::gserialPortName = info.portName();
-            return true;
-        }
-    }
-    return false;
-}
+/*
+ * 以下 findAndValidateSerialPort 实现已停用：
+ * - 项目中没有调用方；
+ * - 当前串口枚举由 instrumentPortNames() 负责，
+ *   同时会排除 MainBoard-Boot 模式的串口；
+ * - 保留为注释可避免丢失旧逻辑，后续需要时再恢复或合并到新实现。
+ *
+ * bool SuoweiSerialPort::findAndValidateSerialPort()
+ * {
+ *     foreach(const QSerialPortInfo &info, QSerialPortInfo::availablePorts()) {
+ *         if (info.hasVendorIdentifier() && info.hasProductIdentifier() &&
+ *             info.vendorIdentifier() == VID_NUM &&
+ *             info.productIdentifier() == PID_NUM) {
+ *             cglobal::gserialPortName = info.portName();
+ *             return true;
+ *         }
+ *     }
+ *     return false;
+ * }
+ */
 
 bool SuoweiSerialPort::openSerialPort(const QString portname)
 {
@@ -470,19 +485,26 @@ void SuoweiSerialPort::updateGlobalConnectionStatus(bool status)
     cglobal::gserialConnecStatus = status;
 }
 
-void SuoweiSerialPort::safeClosePort()
-{
-    if (!mserialPort || !mserialPort->isOpen()) {
-        QLOG_DEBUG() << "端口已关闭或无实例，跳过关闭操作";
-        return;
-    }
-
-    mserialPort->clearError();
-    mserialPort->clear();
-    mserialPort->close();
-    m_portOpen = false;
-    QLOG_INFO() << "串口已安全关闭";
-}
+/*
+ * 以下 safeClosePort 实现已停用：
+ * - 项目中没有调用方；
+ * - 当前关闭逻辑已由 recvdisConnectCloseSerial()、
+ *   slotcloseseirport() 和 suspendForUpgrade() 统一覆盖。
+ *
+ * void SuoweiSerialPort::safeClosePort()
+ * {
+ *     if (!mserialPort || !mserialPort->isOpen()) {
+ *         QLOG_DEBUG() << "端口已关闭或无实例，跳过关闭操作";
+ *         return;
+ *     }
+ *
+ *     mserialPort->clearError();
+ *     mserialPort->clear();
+ *     mserialPort->close();
+ *     m_portOpen = false;
+ *     QLOG_INFO() << "串口已安全关闭";
+ * }
+ */
 
 void SuoweiSerialPort::StoredParameters(const QStringList& recvdata)
 {
@@ -1144,13 +1166,22 @@ bool SuoweiSerialPort::processModuleInfo(int moduleAddress, const QStringList& r
     return true;
 }
 
-bool SuoweiSerialPort::_machinesportinfo(const int _addr, const int func_code, const QStringList _recvdata)
-{
-    Q_UNUSED(_addr);
-    Q_UNUSED(func_code);
-    Q_UNUSED(_recvdata);
-    return false;
-}
+/*
+ * 以下 _machinesportinfo 实现已停用：
+ * - 项目中没有调用方；
+ * - 方法所有参数都使用 Q_UNUSED 屏蔽，且无条件返回 false；
+ * - 当前设备分流已由 processMachineData() 和
+ *   processMainBoardInfo() 实现，不再需要此空兼容接口。
+ *
+ * bool SuoweiSerialPort::_machinesportinfo(
+ *     const int _addr, const int func_code, const QStringList _recvdata)
+ * {
+ *     Q_UNUSED(_addr);
+ *     Q_UNUSED(func_code);
+ *     Q_UNUSED(_recvdata);
+ *     return false;
+ * }
+ */
 
 bool SuoweiSerialPort::processMachineData(int deviceAddress, int functionCode,
                                            const QStringList& receivedData)

@@ -207,6 +207,15 @@ public:
      */
     static QByteArray ConfigEachChannelSpeed(quint8 indexModule, quint8 indexChn, quint16 setspeed);
 
+    /**
+     * @brief ConfigModuleSpeed  一次设置一个模组 4 路通道的转速
+     * @param indexModule        模组号 1~3
+     * @param chn1~chn4          4 路通道转速
+     * @return
+     */
+    static QByteArray ConfigModuleSpeed(quint8 indexModule, quint16 chn1, quint16 chn2,
+                                        quint16 chn3, quint16 chn4);
+
 
     /** 设置电流
      * @brief ConfigEachChannelLedCurrent

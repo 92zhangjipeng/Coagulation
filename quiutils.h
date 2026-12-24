@@ -556,14 +556,15 @@ namespace QUIUtils
     void appendHangLiquidBlindThenDetect(QByteArrayList &commands, int motorIndex, int failHeightMm);
     void appendHangLiquidBlindThenDetect(QVector<QByteArray> &commands, int motorIndex, int failHeightMm);
 
-    // 先正速度液面探测，紧跟着一条位置模式下到同一失败高度。回包后再决定发不发第二条。
+    // 先发位置模式下带液面探测位(字节6 bit5=1)的探测命令，紧跟一条位置模式下到同一失败高度。
+    // 回包后再决定发不发第二条。
     void appendDetectThenFallback(QByteArrayList &commands, int motorIndex, int failHeightMm,
                                   quint8 &detectIndex, quint8 &fallbackIndex, quint8 indexBase = 0);
     void appendDetectThenFallback(QVector<QByteArray> &commands, int motorIndex, int failHeightMm,
                                   quint8 &detectIndex, quint8 &fallbackIndex, quint8 indexBase = 0);
 
     // 液面探测完成回包：0 不是这次探测；1 挂珠，下一条要下到失败高度；2 原地开泵，调用方跳过下一条。
-    // knownDetectCommand 为真时，这条就是发出去的液面探测，按回包高度判断，不再要求回包速度模式是 1。
+    // knownDetectCommand 为真时，这条就是发出去的液面探测，按回包高度判断，不再要求回包带液面探测标志。
     enum HangBeadScene {
         HangBeadBloodTube = 1,
         HangBeadReagentBottle = 2,

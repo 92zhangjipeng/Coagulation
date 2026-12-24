@@ -44,6 +44,7 @@
 #include <QProgressBar>
 #include <QPaintEvent>
 #include <QPushButton>
+#include <QCheckBox>
 #include <QSettings>
 #include <QSpinBox>
 #include <QStringList>
@@ -60,11 +61,9 @@ namespace {
 enum HitColumn {
     ColStatus = 0,
     ColSampleId,
-    ColChannel,
     ColSampleTag,
     ColStartTime,
     ColEndTime,
-    ColPpp,
     ColSpontaneous,
     ColLow,
     ColHigh,
@@ -77,9 +76,12 @@ const int kRowHeight = 64;
 const int kStepTotalRole = Qt::UserRole + 10;
 const int kStepElapsedRole = Qt::UserRole + 11;
 const int kStepPhaseRole = Qt::UserRole + 12;
+const int kNegativeSharedRole = Qt::UserRole + 13;
+const int kProjectPppRole = Qt::UserRole + 14;
 
 QString stepClockText(int ms);
-void paintHitStepBar(QPainter *painter, const QRect &cell, int elapsed, int total, int phase);
+void paintHitStepBar(QPainter *painter, const QRect &cell, int elapsed, int total, int phase,
+                     const QString &pppLabel = QString());
 
 QString buttonStyle()
 {
@@ -119,17 +121,29 @@ QString stepClockText(int ms)
             .arg(totalSec % 60, 2, 10, QChar('0'));
 }
 
-void paintHitStepBar(QPainter *painter, const QRect &cell, int elapsed, int total, int phase)
+void paintHitStepBar(QPainter *painter, const QRect &cell, int elapsed, int total, int phase,
+                     const QString &pppLabel)
 {
-    const QRect bar = cell.adjusted(8, 16, -8, -16);
-    if (bar.width() < 8 || bar.height() < 8 || total <= 0)
+    if (total <= 0)
         return;
     if (elapsed < 0)
         elapsed = 0;
     if (elapsed > total)
         elapsed = total;
+    const bool hasPpp = !pppLabel.trimmed().isEmpty();
+    const QRect bar = hasPpp ? cell.adjusted(8, 20, -8, -8) : cell.adjusted(8, 16, -8, -16);
+    if (bar.width() < 8 || bar.height() < 8)
+        return;
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
+    if (hasPpp) {
+        painter->setPen(QColor(74, 122, 181));
+        QFont pppFont(QString::fromUtf8("楷体"));
+        pppFont.setPixelSize(12);
+        painter->setFont(pppFont);
+        const QRect pppRect(cell.left() + 4, cell.top() + 1, cell.width() - 8, 16);
+        painter->drawText(pppRect, Qt::AlignCenter, pppLabel.trimmed());
+    }
     painter->setPen(QPen(QColor(197, 213, 226)));
     painter->setBrush(QColor(238, 243, 247));
     painter->drawRoundedRect(bar, 6, 6);
@@ -257,7 +271,8 @@ public:
                 painter->fillRect(opt.rect, QColor(231, 240, 248));
             const int elapsed = index.data(kStepElapsedRole).toInt();
             const int phase = index.data(kStepPhaseRole).toInt();
-            paintHitStepBar(painter, opt.rect, elapsed, total, phase);
+            const QString pppLabel = index.data(kProjectPppRole).toString();
+            paintHitStepBar(painter, opt.rect, elapsed, total, phase, pppLabel);
             paintHitRowFrame(painter, opt, index);
             return;
         }
@@ -631,9 +646,12 @@ bool readPercentCell(const QTableWidget *table, int row, int col, double &out)
     const QTableWidgetItem *item = table->item(row, col);
     if (!item)
         return false;
-    const QString text = item->text().trimmed();
+    QString text = item->text().trimmed();
     if (text.isEmpty())
         return false;
+    const int lineEnd = text.indexOf(QLatin1Char('\n'));
+    if (lineEnd >= 0)
+        text = text.left(lineEnd).trimmed();
     bool ok = false;
     out = text.toDouble(&ok);
     return ok;
@@ -724,11 +742,7 @@ struct HitPlaceMark {
     QString sampleId;
     int pppHole = 0;
     int channel = 0;
-};
-
-struct HitChannelUse {
-    int channel = 0;
-    QString sampleText;
+    bool negativeControl = false;
 };
 
 QColor hitGroupColor(int channel)
@@ -791,80 +805,6 @@ QFont fitPixelFont(const QString &text, int pixel, qreal limit)
     return font;
 }
 
-class HitChannelStrip : public QWidget
-{
-public:
-    explicit HitChannelStrip(QWidget *parent = nullptr)
-        : QWidget(parent)
-    {
-        setAutoFillBackground(true);
-        QPalette pal = palette();
-        pal.setColor(QPalette::Window, Qt::white);
-        setPalette(pal);
-        setFixedHeight(108);
-    }
-
-    void setInfo(int count, const QString &title, const QList<HitChannelUse> &uses)
-    {
-        m_count = count;
-        m_title = title;
-        m_uses = uses;
-        update();
-    }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.fillRect(rect(), Qt::white);
-        QFont titleFont(hitFamily());
-        titleFont.setPixelSize(16);
-        painter.setFont(titleFont);
-        painter.setPen(QColor(26, 77, 107));
-        const QFontMetrics titleFm(titleFont);
-        painter.drawText(QRectF(12, 8, titleFm.width(m_title) + 8, 24),
-                         Qt::AlignLeft | Qt::AlignVCenter, m_title);
-
-        const qreal radius = 16;
-        qreal x = 16;
-        const qreal cy = 52;
-        for (int channel = 1; channel <= m_count; ++channel) {
-            QStringList sampleTexts;
-            for (int i = 0; i < m_uses.size(); ++i) {
-                if (m_uses.at(i).channel == channel && !m_uses.at(i).sampleText.isEmpty())
-                    sampleTexts << m_uses.at(i).sampleText;
-            }
-            const QString sampleText = sampleTexts.join(QStringLiteral(" "));
-            const bool used = !sampleText.isEmpty();
-            const QColor color = hitGroupColor(channel);
-            const QPointF center(x + radius, cy);
-            if (used) {
-                drawRing(painter, center, radius, color, color.darker(115));
-                const QFont numFont = fitPixelFont(QString::number(channel), 14, radius * 1.4);
-                drawCenterText(painter, center, QString::number(channel), numFont, Qt::white);
-                const QFont idFont = fitPixelFont(sampleText, 11, radius * 2 + 10);
-                painter.setFont(idFont);
-                painter.setPen(color);
-                const QFontMetrics idFm(idFont);
-                painter.drawText(QPointF(center.x() - idFm.width(sampleText) / 2.0,
-                                         center.y() + radius + 14),
-                                 sampleText);
-            } else {
-                drawRing(painter, center, radius, Qt::white, QColor(183, 197, 211));
-                const QFont numFont = fitPixelFont(QString::number(channel), 14, radius * 1.4);
-                drawCenterText(painter, center, QString::number(channel), numFont, QColor(26, 77, 107));
-            }
-            x += radius * 2 + 18;
-        }
-    }
-
-private:
-    int m_count = 0;
-    QString m_title;
-    QList<HitChannelUse> m_uses;
-};
-
 class HitPlaceMap : public QWidget
 {
 public:
@@ -887,6 +827,7 @@ public:
     void setLockedHoles(const QSet<int> &locked)
     {
         m_locked = locked;
+        update();
     }
 
     void setMarks(const QList<HitPlaceMark> &marks)
@@ -943,7 +884,7 @@ protected:
     void mousePressEvent(QMouseEvent *event) override
     {
         const int hole = holeUnder(event->pos());
-        if (hole > 0 && hitPppSlot(hole) && m_clicked)
+        if (hole > 0 && hitPppSlot(hole) && !m_locked.contains(hole) && m_clicked)
             m_clicked(hole);
         QWidget::mousePressEvent(event);
     }
@@ -951,7 +892,7 @@ protected:
     void mouseMoveEvent(QMouseEvent *event) override
     {
         const int hole = holeUnder(event->pos());
-        const bool hot = hole > 0 && hitPppSlot(hole);
+        const bool hot = hole > 0 && hitPppSlot(hole) && !m_locked.contains(hole);
         setCursor(hot ? Qt::PointingHandCursor : Qt::ArrowCursor);
         QWidget::mouseMoveEvent(event);
     }
@@ -1131,6 +1072,10 @@ private:
             fill = QColor(215, 240, 228);
             rim = QColor(47, 143, 107);
             textColor = QColor(24, 92, 64);
+        } else if (!used && m_locked.contains(hole)) {
+            fill = QColor(228, 234, 239);
+            rim = QColor(165, 178, 190);
+            textColor = QColor(120, 134, 148);
         } else if (!used && hitPppSlot(hole)) {
             fill = QColor(255, 236, 196);
             rim = QColor(184, 122, 20);
@@ -1148,8 +1093,11 @@ private:
 
         if (!used) {
             if (hitPppSlot(hole)) {
-                const QFont markFont = fitPixelFont(QStringLiteral("PPP"), 12, radius * 1.5);
-                drawCenterText(painter, center, QStringLiteral("PPP"), markFont, textColor);
+                const QString markText = m_locked.contains(hole)
+                        ? QString::fromUtf8("占用")
+                        : QStringLiteral("PPP");
+                const QFont markFont = fitPixelFont(markText, 12, radius * 1.5);
+                drawCenterText(painter, center, markText, markFont, textColor);
             }
             return;
         }
@@ -1276,7 +1224,14 @@ QSqlDatabase hitCurveDb()
     const QString dirPath = QCoreApplication::applicationDirPath() + QStringLiteral("/SQLFile");
     QDir().mkpath(dirPath);
     db.setDatabaseName(dirPath + QStringLiteral("/HitData.db"));
-    db.open();
+    if (db.open()) {
+        // 旧库补 shared 列，保证在测试线程 ensureDb 之前也能区分当天共享阴性与本样本阴性。
+        QSqlQuery migrate(db);
+        migrate.exec(QStringLiteral(
+            "ALTER TABLE HitNegative ADD COLUMN shared INTEGER DEFAULT 0"));
+        migrate.exec(QStringLiteral(
+            "ALTER TABLE HitNegative ADD COLUMN run_id INTEGER"));
+    }
     return db;
 }
 
@@ -1297,6 +1252,63 @@ bool hitSampleIdInDb(const QString &sampleId)
     QSqlQuery query(db);
     query.prepare(QStringLiteral("SELECT 1 FROM HitRun WHERE sample_id=? LIMIT 1"));
     query.addBindValue(sampleId);
+    return query.exec() && query.next();
+}
+
+bool latestTodayNegative(double &percent)
+{
+    QSqlDatabase db = hitCurveDb();
+    if (!db.isOpen())
+        return false;
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral(
+        "SELECT percent FROM HitNegative "
+        "WHERE test_date=? AND status=? "
+        "ORDER BY shared DESC, id ASC LIMIT 1"));
+    query.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
+    query.addBindValue(QString::fromUtf8("完成"));
+    if (!query.exec() || !query.next() || query.value(0).isNull())
+        return false;
+    percent = query.value(0).toDouble();
+    return true;
+}
+
+QString hitProjectPppLabel(const QString &detail)
+{
+    const QStringList parts = detail.split(QLatin1Char(':'), QString::SkipEmptyParts);
+    const QString channel = parts.value(0).trimmed();
+    QString ppp;
+    if (parts.size() >= 2 && parts.at(1).startsWith(QStringLiteral("PPP")))
+        ppp = parts.at(1).mid(3).trimmed();
+    if (channel.isEmpty())
+        return ppp.isEmpty() ? QString() : QStringLiteral("PPP ") + ppp;
+    if (ppp.isEmpty())
+        return channel;
+    return channel + QStringLiteral(" PPP ") + ppp;
+}
+
+bool hitHasRunToday()
+{
+    QSqlDatabase db = hitCurveDb();
+    if (!db.isOpen())
+        return false;
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral(
+        "SELECT 1 FROM HitRun WHERE start_time LIKE ? LIMIT 1"));
+    query.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"))
+                       + QStringLiteral("%"));
+    return query.exec() && query.next();
+}
+
+bool hitHasNegativeToday()
+{
+    QSqlDatabase db = hitCurveDb();
+    if (!db.isOpen())
+        return false;
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral(
+        "SELECT 1 FROM HitNegative WHERE test_date=? LIMIT 1"));
+    query.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
     return query.exec() && query.next();
 }
 
@@ -1530,6 +1542,76 @@ private:
                         ys.append(query.value(1).toDouble());
                     }
                 }
+        // 未勾选做阴性对照的样本，其 run 下没有阴性曲线，按该样本 HitRun.negative_ref_id
+        // 找到它实际采用的阴性对照记录，再取对应 run 的曲线，保证曲线与表格显示值一致。
+                if (xs.isEmpty()
+                        && QString::fromLatin1(spec.step) == QLatin1String("negative")) {
+                    auto loadNegativePoints = [&](qlonglong negativeRunId) {
+                        if (negativeRunId < 0)
+                            return;
+                        QSqlQuery negativeQuery(db);
+                        negativeQuery.prepare(QStringLiteral(
+                            "SELECT elapsed_ms, agg_percent FROM HitPoint "
+                            "WHERE run_id=? AND step=? ORDER BY seq"));
+                        negativeQuery.addBindValue(negativeRunId);
+                        negativeQuery.addBindValue(QString::fromLatin1(spec.step));
+                        if (negativeQuery.exec()) {
+                            while (negativeQuery.next()) {
+                                xs.append(negativeQuery.value(0).toDouble() / 1000.0);
+                                ys.append(negativeQuery.value(1).toDouble());
+                            }
+                        }
+                    };
+                    qlonglong negativeRunId = -1;
+                    qlonglong negativeRefId = -1;
+                    QSqlQuery refQuery(db);
+                    refQuery.prepare(QStringLiteral(
+                        "SELECT negative_ref_id FROM HitRun WHERE id=?"));
+                    refQuery.addBindValue(runId);
+                    if (refQuery.exec() && refQuery.next() && !refQuery.value(0).isNull())
+                        negativeRefId = refQuery.value(0).toLongLong();
+                    if (negativeRefId > 0) {
+                        QSqlQuery negRunQuery(db);
+                        negRunQuery.prepare(QStringLiteral(
+                            "SELECT run_id FROM HitNegative WHERE id=?"));
+                        negRunQuery.addBindValue(negativeRefId);
+                        if (negRunQuery.exec() && negRunQuery.next()
+                                && !negRunQuery.value(0).isNull()) {
+                            negativeRunId = negRunQuery.value(0).toLongLong();
+                        }
+                    }
+                    if (negativeRunId >= 0)
+                        loadNegativePoints(negativeRunId);
+                    if (xs.isEmpty()) {
+                        QSqlQuery latest(db);
+                        // 当天第一个阴性对照作为共享参考；之后样本自己的阴性不替换它。
+                        latest.prepare(QStringLiteral(
+                            "SELECT id, run_id FROM HitNegative "
+                            "WHERE test_date=? AND status=? AND run_id IS NOT NULL "
+                            "ORDER BY shared DESC, id ASC LIMIT 1"));
+                        latest.addBindValue(QDate::currentDate().toString(
+                                                QStringLiteral("yyyy-MM-dd")));
+                        latest.addBindValue(QString::fromUtf8("完成"));
+                        if (latest.exec() && latest.next()
+                                && !latest.value(1).isNull()) {
+                            loadNegativePoints(latest.value(1).toLongLong());
+                        }
+                    }
+                    if (xs.isEmpty()) {
+                        QSqlQuery latestPoint(db);
+                        latestPoint.prepare(QStringLiteral(
+                            "SELECT p.run_id FROM HitPoint p "
+                            "JOIN HitRun r ON r.id=p.run_id "
+                            "WHERE p.step=? AND r.start_time LIKE ? "
+                            "ORDER BY p.id ASC LIMIT 1"));
+                        latestPoint.addBindValue(QString::fromLatin1(spec.step));
+                        latestPoint.addBindValue(QDate::currentDate().toString(
+                                                     QStringLiteral("yyyy-MM-dd"))
+                                                 + QStringLiteral("%"));
+                        if (latestPoint.exec() && latestPoint.next())
+                            loadNegativePoints(latestPoint.value(0).toLongLong());
+                    }
+                }
             }
             if (index < 4) {
                 m_curves[index].name = QString::fromUtf8(spec.nameUtf8);
@@ -1714,12 +1796,19 @@ HitPage::HitPage(QWidget *parent)
     connect(m_runner, &HitTestRunner::rowChanged, this,
             [this](int row, const QString &status, const QString &startTime, const QString &endTime,
                    const QString &ppp, const QString &spontaneous, const QString &low,
-                   const QString &high, const QString &negative) {
-        applyRunUpdate(row, status, startTime, endTime, ppp, spontaneous, low, high, negative);
+                   const QString &high, const QString &negative,
+                   const QString &projectChannels, bool negativeReused) {
+        applyRunUpdate(row, status, startTime, endTime, ppp, spontaneous, low, high, negative,
+        projectChannels, negativeReused);
     });
     connect(m_runner, &HitTestRunner::placeHoleConsumed, this, [this](int hole) {
         if (HitPlaceMap *map = static_cast<HitPlaceMap *>(m_placeMap))
             map->hideHole(hole);
+    });
+    connect(m_runner, &HitTestRunner::bloodHoleReleased, this, [this](int hole) {
+        Q_UNUSED(hole);
+        if (m_placeDialog && m_placeDialog->isVisible())
+            refreshPlaceMap();
     });
     connect(m_runner, &HitTestRunner::runFinished, this, [this](const QString &message) {
         setRunBusy(false);
@@ -1727,18 +1816,40 @@ HitPage::HitPage(QWidget *parent)
         if (!message.isEmpty())
             CustomMessageBox::warning(this, QString::fromUtf8("提示"), message);
     });
+    connect(m_runner, &HitTestRunner::negativeReady, this,
+            [this](qlonglong refId, double percent) {
+        Q_UNUSED(refId);
+        if (!m_table)
+            return;
+        const QString text = QString::number(percent, 'f', 1);
+        for (int row = 0; row < m_table->rowCount(); ++row) {
+            QTableWidgetItem *item = m_table->item(row, ColNegative);
+            if (!item || !item->data(kNegativeSharedRole).toBool())
+                continue;
+            item->setText(text);
+            fillHitVerdict(m_table, row);
+        }
+    });
+    connect(m_runner, &HitTestRunner::offlineStateChanged, this,
+            [this](bool linkDown, bool awaitResume) {
+        Q_UNUSED(linkDown);
+        Q_UNUSED(awaitResume);
+        updateResumeButton();
+    });
 
     m_settingsButton = new QPushButton(QString::fromUtf8("HIT设置"), this);
     m_startButton = new QPushButton(QString::fromUtf8("开始"), this);
     m_pauseButton = new QPushButton(QString::fromUtf8("暂停"), this);
     m_pauseButton->setEnabled(false);
+    m_resumeButton = new QPushButton(QString::fromUtf8("续测"), this);
+    m_resumeButton->setEnabled(false);
     m_addButton = new QPushButton(QString::fromUtf8("添加"), this);
     m_deleteButton = new QPushButton(QString::fromUtf8("删除"), this);
     m_viewButton = new QPushButton(QString::fromUtf8("曲线"), this);
     m_queryButton = new QPushButton(QString::fromUtf8("查询"), this);
     QPushButton *buttons[] = {
-        m_settingsButton, m_startButton, m_pauseButton, m_addButton, m_deleteButton,
-        m_viewButton, m_queryButton
+        m_settingsButton, m_startButton, m_pauseButton, m_resumeButton, m_addButton,
+        m_deleteButton, m_viewButton, m_queryButton
     };
     for (QPushButton *button : buttons)
         button->setStyleSheet(buttonStyle());
@@ -1748,6 +1859,7 @@ HitPage::HitPage(QWidget *parent)
     rightBar->setSpacing(14);
     rightBar->addWidget(m_startButton);
     rightBar->addWidget(m_pauseButton);
+    rightBar->addWidget(m_resumeButton);
     rightBar->addWidget(m_settingsButton);
     rightBar->addWidget(m_addButton);
     rightBar->addWidget(m_deleteButton);
@@ -1764,6 +1876,7 @@ HitPage::HitPage(QWidget *parent)
     connect(m_settingsButton, &QPushButton::clicked, this, [this] { showHitSettings(); });
     connect(m_startButton, &QPushButton::clicked, this, [this] { startPendingTest(); });
     connect(m_pauseButton, &QPushButton::clicked, this, [this] { togglePause(); });
+    connect(m_resumeButton, &QPushButton::clicked, this, [this] { resumeAfterOffline(); });
     connect(m_addButton, &QPushButton::clicked, this, [this] { showAddMap(); });
     connect(m_table, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *item) {
         commitSampleId(item);
@@ -1787,15 +1900,13 @@ void HitPage::buildTable()
     m_table->setHorizontalHeaderLabels(QStringList()
         << QString::fromUtf8("状态")
         << QString::fromUtf8("样本号")
-        << QString::fromUtf8("通道号")
         << QString::fromUtf8("样本标号")
         << QString::fromUtf8("起始时间")
         << QString::fromUtf8("终止时间")
-        << QString::fromUtf8("PPP值")
-        << QString::fromUtf8("自发聚集Max%")
-        << QString::fromUtf8("低浓度Max%")
-        << QString::fromUtf8("高浓度Max%")
-        << QString::fromUtf8("阴性对照Max%")
+        << QString::fromUtf8("自发聚集")
+        << QString::fromUtf8("低浓度")
+        << QString::fromUtf8("高浓度")
+        << QString::fromUtf8("阴性对照")
         << QString::fromUtf8("判定"));
     m_table->verticalHeader()->setVisible(false);
     m_table->verticalHeader()->setDefaultSectionSize(kRowHeight);
@@ -1808,7 +1919,7 @@ void HitPage::buildTable()
     m_table->horizontalHeader()->setStretchLastSection(true);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     m_table->horizontalHeader()->setMinimumSectionSize(88);
-    const int widths[] = {88, 150, 96, 120, 108, 108, 96, 148, 132, 132, 148, 120};
+    const int widths[] = {88, 150, 120, 108, 108, 180, 165, 165, 180, 120};
     for (int col = 0; col < ColCount; ++col)
         m_table->setColumnWidth(col, widths[col]);
 }
@@ -1870,7 +1981,8 @@ int HitPage::nextPppHole() const
     return holes.first().toInt();
 }
 
-void HitPage::appendPendingRow(const QString &sampleId, int channel, int hole)
+void HitPage::appendPendingRow(const QString &sampleId, int channel, int hole,
+                               bool negativeControl)
 {
     const int row = m_table->rowCount();
     m_table->insertRow(row);
@@ -1878,12 +1990,24 @@ void HitPage::appendPendingRow(const QString &sampleId, int channel, int hole)
     m_table->setItem(row, ColStatus, centeredItem(QString::fromUtf8("待测"), false));
     QTableWidgetItem *sampleItem = centeredItem(sampleId, true);
     sampleItem->setData(Qt::UserRole, sampleItem->text());
+    sampleItem->setData(Qt::UserRole + 1, negativeControl);
     m_table->setItem(row, ColSampleId, sampleItem);
-    m_table->setItem(row, ColChannel, centeredItem(QString::number(channel), false));
     m_table->setItem(row, ColSampleTag, centeredItem(QString::number(hole), false));
     for (int col = ColStartTime; col < ColSpontaneous; ++col)
         m_table->setItem(row, col, centeredItem(QString(), false));
     installStepBars(row);
+    if (!negativeControl) {
+        double percent = 0;
+        QTableWidgetItem *negativeItem = m_table->item(row, ColNegative);
+        if (!negativeItem) {
+            negativeItem = centeredItem(QString(), false);
+            m_table->setItem(row, ColNegative, negativeItem);
+        }
+        negativeItem->setText(latestTodayNegative(percent)
+                              ? QString::number(percent, 'f', 1)
+                              : QString::fromUtf8("等待结果"));
+        negativeItem->setData(kNegativeSharedRole, true);
+    }
     m_table->selectRow(row);
     m_table->scrollTo(m_table->model()->index(row, 0));
 }
@@ -1919,6 +2043,11 @@ void HitPage::togglePause()
 {
     if (!m_runner || !m_runner->running())
         return;
+    if (m_runner->offlineHeld()) {
+        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("仪器掉线已暂停，重连后请点「续测」"));
+        return;
+    }
     const bool pause = !m_runner->paused();
     m_runner->setPaused(pause);
     if (m_pauseButton) {
@@ -1926,6 +2055,45 @@ void HitPage::togglePause()
             ? QString::fromUtf8("继续")
             : QString::fromUtf8("暂停"));
     }
+    updateResumeButton();
+}
+
+void HitPage::resumeAfterOffline()
+{
+    if (!m_runner || !m_runner->running())
+        return;
+    if (CustomMessageBox::question(this,
+            QString::fromUtf8("续测"),
+            QString::fromUtf8("仪器将先抬针并回原点，然后从掉线前的步骤继续测试。\n确定续测吗？"),
+            QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok) {
+        return;
+    }
+    QString reason;
+    if (!m_runner->resumeAfterOffline(&reason)) {
+        if (!reason.isEmpty())
+            CustomMessageBox::warning(this, QString::fromUtf8("提示"), reason);
+        return;
+    }
+    if (m_pauseButton)
+        m_pauseButton->setText(QString::fromUtf8("暂停"));
+    updateResumeButton();
+}
+
+void HitPage::updateResumeButton()
+{
+    if (!m_resumeButton)
+        return;
+    const bool running = m_runner && m_runner->running();
+    const bool held = running && m_runner->offlineHeld();
+    m_resumeButton->setEnabled(held && !m_runner->linkDown());
+    if (m_pauseButton)
+        m_pauseButton->setEnabled(running && !held);
+    if (m_resumeButton->isEnabled())
+        m_resumeButton->setToolTip(QString::fromUtf8("仪器已重连，点此回原点后继续测试"));
+    else if (held)
+        m_resumeButton->setToolTip(QString::fromUtf8("等待仪器重新连接"));
+    else
+        m_resumeButton->setToolTip(QString());
 }
 
 void HitPage::commitSampleId(QTableWidgetItem *item)
@@ -2234,7 +2402,7 @@ void HitPage::setRunBusy(bool busy)
     if (m_startButton)
         m_startButton->setEnabled(true);
     if (m_addButton)
-        m_addButton->setEnabled(!busy);
+        m_addButton->setEnabled(true);
     if (m_deleteButton)
         m_deleteButton->setEnabled(!busy);
     if (m_settingsButton)
@@ -2249,6 +2417,7 @@ void HitPage::setRunBusy(bool busy)
                 m_runner->setPaused(false);
         }
     }
+    updateResumeButton();
     if (!m_table)
         return;
     const QString pending = QString::fromUtf8("待测");
@@ -2369,10 +2538,12 @@ void HitPage::setStepProgress(int row, int mixIndex, int elapsedMs, int totalMs,
 void HitPage::applyRunUpdate(int row, const QString &status, const QString &startTime,
                              const QString &endTime, const QString &ppp,
                              const QString &spontaneous, const QString &low,
-                             const QString &high, const QString &negative)
+                             const QString &high, const QString &negative,
+                             const QString &projectChannels, bool negativeReused)
 {
     if (!m_table || row < 0 || row >= m_table->rowCount())
         return;
+    Q_UNUSED(negativeReused);
     const auto clockText = [](const QString &text) {
         const int space = text.lastIndexOf(QLatin1Char(' '));
         if (space > 0 && text.left(space).contains(QLatin1Char('-')))
@@ -2380,25 +2551,71 @@ void HitPage::applyRunUpdate(int row, const QString &status, const QString &star
         return text;
     };
     const QString texts[] = {
-        status, QString(), QString(), QString(), clockText(startTime), clockText(endTime), ppp,
+        status, QString(), QString(), clockText(startTime), clockText(endTime),
         spontaneous, low, high, negative
     };
     const int columns[] = {
-        ColStatus, ColSampleId, ColChannel, ColSampleTag, ColStartTime, ColEndTime, ColPpp,
+        ColStatus, ColSampleId, ColSampleTag, ColStartTime, ColEndTime,
         ColSpontaneous, ColLow, ColHigh, ColNegative
     };
     const int updateCount = static_cast<int>(sizeof(columns) / sizeof(columns[0]));
     for (int i = 0; i < updateCount; ++i) {
-        if (texts[i].isEmpty())
+        QString text = texts[i];
+        const bool projectCol = columns[i] >= ColSpontaneous && columns[i] <= ColNegative;
+        QString pppLabel;
+        if (projectCol) {
+            const QString keys[] = {QStringLiteral("spontaneous"),
+                                    QStringLiteral("low"),
+                                    QStringLiteral("high"),
+                                    QStringLiteral("negative")};
+            const QString key = keys[columns[i] - ColSpontaneous];
+            const QString prefix = key + QStringLiteral(":");
+            for (const QString &entry : projectChannels.split(
+                    QStringLiteral("|"), QString::SkipEmptyParts)) {
+                if (entry.startsWith(prefix)) {
+                    pppLabel = hitProjectPppLabel(entry.mid(prefix.size()));
+                    break;
+                }
+            }
+            if (key == QLatin1String("negative")) {
+                QTableWidgetItem *negativeItem = m_table->item(row, ColNegative);
+                const bool shared = negativeItem
+                        && negativeItem->data(kNegativeSharedRole).toBool();
+                if (shared) {
+                    if (!text.isEmpty()) {
+                        negativeItem->setData(kNegativeSharedRole, false);
+                    } else {
+                        double sharedPercent = 0;
+                        text = latestTodayNegative(sharedPercent)
+                                ? QString::number(sharedPercent, 'f', 1)
+                                : QString::fromUtf8("等待结果");
+                    }
+                }
+            }
+            QTableWidgetItem *projectItem = m_table->item(row, columns[i]);
+            if (!projectItem) {
+                projectItem = centeredItem(QString(), false);
+                m_table->setItem(row, columns[i], projectItem);
+            }
+            projectItem->setData(kProjectPppRole, pppLabel);
+        }
+        if (text.isEmpty()) {
+            if (projectCol) {
+                m_table->viewport()->update(
+                            m_table->visualRect(m_table->model()->index(row, columns[i])));
+            }
             continue;
+        }
+        if (projectCol && !pppLabel.isEmpty())
+            text += QStringLiteral("\n") + pppLabel;
         if (columns[i] >= ColSpontaneous)
             clearStepBar(row, columns[i]);
         QTableWidgetItem *item = m_table->item(row, columns[i]);
         if (!item) {
-            m_table->setItem(row, columns[i], centeredItem(texts[i], false));
+            m_table->setItem(row, columns[i], centeredItem(text, false));
             continue;
         }
-        item->setText(texts[i]);
+        item->setText(text);
     }
     fillHitVerdict(m_table, row);
 }
@@ -2414,26 +2631,26 @@ void collectPendingHit(const QTableWidget *table, int channelMax,
     for (int row = 0; row < table->rowCount(); ++row) {
         const QTableWidgetItem *statusItem = table->item(row, ColStatus);
         const QTableWidgetItem *idItem = table->item(row, ColSampleId);
-        const QTableWidgetItem *channelItem = table->item(row, ColChannel);
         const QTableWidgetItem *tagItem = table->item(row, ColSampleTag);
         if (!statusItem || statusItem->text().trimmed() != pending || !tagItem)
             continue;
         bool ok = false;
         const int hole = tagItem->text().toInt(&ok);
-        bool channelOk = false;
-        const int channel = channelItem ? channelItem->text().toInt(&channelOk) : 0;
-        if (!ok || hole <= 0 || !channelOk || channel < 1 || channel > channelMax)
+        if (!ok || hole <= 0 || channelMax < 3)
             continue;
         HitPlaceMark mark;
         mark.sampleId = idItem ? idItem->text() : QString();
         mark.pppHole = hole;
-        mark.channel = channel;
+        mark.channel = 0;
+        mark.negativeControl = idItem
+                ? idItem->data(Qt::UserRole + 1).toBool()
+                : false;
         marks.append(mark);
         HitSampleJob job;
         job.row = row;
         job.sampleId = mark.sampleId;
-        job.channel = channel;
         job.pppHole = hole;
+        job.negativeControl = mark.negativeControl;
         jobs.append(job);
     }
 }
@@ -2453,8 +2670,6 @@ void HitPage::ensurePlaceDialog()
     QVBoxLayout *layout = new QVBoxLayout(dialog);
     layout->setContentsMargins(12, 12, 12, 12);
     layout->setSpacing(10);
-    HitChannelStrip *channels = new HitChannelStrip(dialog);
-    layout->addWidget(channels);
     HitPlaceMap *map = new HitPlaceMap(dialog);
     map->setHoleClicked([this](int hole) { onPlaceHole(hole); });
     layout->addWidget(map, 1);
@@ -2470,11 +2685,9 @@ void HitPage::ensurePlaceDialog()
     layout->addLayout(buttons);
     connect(closeButton, &QPushButton::clicked, dialog, &QDialog::hide);
     connect(confirmButton, &QPushButton::clicked, this, [this] {
-        if (m_runner && m_runner->running())
-            return;
         if (m_placeDraft.isEmpty()) {
             CustomMessageBox::warning(m_placeDialog, QString::fromUtf8("提示"),
-                QString::fromUtf8("请先点选可放PPP的孔，并选择测试通道"));
+                QString::fromUtf8("请先点选可放 PPP 的孔"));
             return;
         }
         QStringList ids;
@@ -2486,9 +2699,45 @@ void HitPage::ensurePlaceDialog()
                 QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok) {
             return;
         }
-        for (int i = 0; i < m_placeDraft.size(); ++i) {
-            const HitDraftPick &pick = m_placeDraft.at(i);
-            appendPendingRow(pick.sampleId, pick.channel, pick.hole);
+        if (m_runner && m_runner->running()) {
+            for (int i = 0; i < m_placeDraft.size(); ++i) {
+                const HitDraftPick &pick = m_placeDraft.at(i);
+                appendPendingRow(pick.sampleId, pick.channel, pick.hole,
+                                 pick.negativeControl);
+            }
+            for (int i = m_table->rowCount() - m_placeDraft.size();
+                 i < m_table->rowCount(); ++i) {
+                QTableWidgetItem *status = m_table->item(i, ColStatus);
+                if (status)
+                    status->setText(QString::fromUtf8("排队"));
+            }
+            QVector<HitSampleJob> newJobs;
+            const int firstRow = m_table->rowCount() - m_placeDraft.size();
+            for (int i = 0; i < m_placeDraft.size(); ++i) {
+                const HitDraftPick &pick = m_placeDraft.at(i);
+                HitSampleJob job;
+                job.row = firstRow + i;
+                job.sampleId = pick.sampleId;
+                job.pppHole = pick.hole;
+                job.negativeControl = pick.negativeControl;
+                newJobs.append(job);
+            }
+            QString reason;
+            if (!m_runner->addJobs(newJobs, &reason)) {
+                for (int i = m_table->rowCount() - 1;
+                     i >= m_table->rowCount() - m_placeDraft.size(); --i) {
+                    m_table->removeRow(i);
+                }
+                if (!reason.isEmpty())
+                    CustomMessageBox::warning(m_placeDialog, QString::fromUtf8("提示"), reason);
+                return;
+            }
+        } else {
+            for (int i = 0; i < m_placeDraft.size(); ++i) {
+                const HitDraftPick &pick = m_placeDraft.at(i);
+                appendPendingRow(pick.sampleId, pick.channel, pick.hole,
+                                 pick.negativeControl);
+            }
         }
         m_placeDraft.clear();
         refreshPlaceMap();
@@ -2497,7 +2746,6 @@ void HitPage::ensurePlaceDialog()
 
     m_placeDialog = dialog;
     m_placeMap = map;
-    m_placeChannels = channels;
     m_placeConfirm = confirmButton;
 }
 
@@ -2506,56 +2754,72 @@ void HitPage::refreshPlaceMap()
     QList<HitPlaceMark> marks;
     QVector<HitSampleJob> jobs;
     collectPendingHit(m_table, channelCount(), marks, jobs);
-    QSet<int> locked;
-    for (int i = 0; i < marks.size(); ++i)
-        locked.insert(marks.at(i).pppHole);
+    QSet<int> runnerLocked;
+    if (m_runner && m_runner->running()) {
+        const QVector<int> reserved = m_runner->reservedPppHoles();
+        for (int i = 0; i < reserved.size(); ++i)
+            runnerLocked.insert(reserved.at(i));
+    }
+    // 测试中还没加完样的样本占用的血样孔不可再选；待测样本孔允许点开修改/取消。
+    QList<HitPlaceMark> visibleMarks;
+    QSet<int> pendingHoles;
+    for (int i = 0; i < marks.size(); ++i) {
+        const HitPlaceMark &mark = marks.at(i);
+        if (runnerLocked.contains(mark.pppHole))
+            continue;
+        pendingHoles.insert(mark.pppHole);
+        visibleMarks.append(mark);
+    }
+    QSet<int> shownLocked;
+    if (m_runner && m_runner->running() && m_table) {
+        for (int row = 0; row < m_table->rowCount(); ++row) {
+            const QTableWidgetItem *statusItem = m_table->item(row, ColStatus);
+            const QTableWidgetItem *tagItem = m_table->item(row, ColSampleTag);
+            if (!statusItem || !tagItem)
+                continue;
+            const QString status = statusItem->text().trimmed();
+            if (status == QString::fromUtf8("完成")
+                    || status == QString::fromUtf8("失败"))
+                continue;
+            bool ok = false;
+            const int hole = tagItem->text().toInt(&ok);
+            if (!ok || !runnerLocked.contains(hole) || shownLocked.contains(hole))
+                continue;
+            const QTableWidgetItem *idItem = m_table->item(row, ColSampleId);
+            HitPlaceMark mark;
+            mark.sampleId = idItem ? idItem->text().trimmed() : QString();
+            mark.pppHole = hole;
+            mark.channel = 0;
+            mark.negativeControl = idItem
+                    ? idItem->data(Qt::UserRole + 1).toBool() : false;
+            visibleMarks.append(mark);
+            shownLocked.insert(hole);
+        }
+    }
     QList<HitDraftPick> kept;
     for (int i = 0; i < m_placeDraft.size(); ++i) {
         const HitDraftPick &pick = m_placeDraft.at(i);
-        if (locked.contains(pick.hole))
+        if (runnerLocked.contains(pick.hole) || pendingHoles.contains(pick.hole))
             continue;
         kept.append(pick);
         HitPlaceMark mark;
         mark.sampleId = pick.sampleId;
         mark.pppHole = pick.hole;
         mark.channel = pick.channel;
-        marks.append(mark);
+        mark.negativeControl = pick.negativeControl;
+        visibleMarks.append(mark);
     }
     m_placeDraft = kept;
     if (HitPlaceMap *map = static_cast<HitPlaceMap *>(m_placeMap)) {
-        map->setLockedHoles(locked);
-        map->setMarks(marks);
-    }
-    if (HitChannelStrip *strip = static_cast<HitChannelStrip *>(m_placeChannels)) {
-        quint8 kind = KS1200;
-        if (SingletonAxis::GetInstance())
-            SingletonAxis::GetInstance()->equipmentKind(READ_OPERRAT, kind);
-        QString name = QStringLiteral("KS1200");
-        if (kind == KS600)
-            name = QStringLiteral("KS600");
-        else if (kind == KS800)
-            name = QStringLiteral("KS800");
-        QList<HitChannelUse> uses;
-        for (int i = 0; i < jobs.size(); ++i) {
-            HitChannelUse use;
-            use.channel = jobs.at(i).channel;
-            use.sampleText = shortSampleNo(jobs.at(i).sampleId);
-            uses.append(use);
-        }
-        for (int i = 0; i < kept.size(); ++i) {
-            HitChannelUse use;
-            use.channel = kept.at(i).channel;
-            use.sampleText = shortSampleNo(kept.at(i).sampleId);
-            uses.append(use);
-        }
-        strip->setInfo(channelCount(),
-                       QString::fromUtf8("%1 可用通道").arg(name),
-                       uses);
+        map->setLockedHoles(runnerLocked);
+        map->setMarks(visibleMarks);
     }
 }
 
-bool HitPage::askPlaceChoice(int hole, int currentChannel, const QString &currentId, bool allowRemove,
-                             int *channelOut, QString *sampleIdOut, bool *removeOut)
+bool HitPage::askPlaceChoice(int hole, int currentChannel, const QString &currentId,
+                             bool currentNegativeControl, bool allowRemove,
+                             int *channelOut, QString *sampleIdOut, bool *negativeControlOut,
+                             bool *removeOut)
 {
     if (channelOut)
         *channelOut = 0;
@@ -2563,9 +2827,11 @@ bool HitPage::askPlaceChoice(int hole, int currentChannel, const QString &curren
         *sampleIdOut = QString();
     if (removeOut)
         *removeOut = false;
+    if (negativeControlOut)
+        *negativeControlOut = currentNegativeControl;
     QWidget *promptParent = m_placeDialog ? static_cast<QWidget *>(m_placeDialog) : static_cast<QWidget *>(this);
     QDialog dialog(promptParent);
-    dialog.setWindowTitle(QString::fromUtf8("选择测试通道"));
+    dialog.setWindowTitle(QString::fromUtf8("选择样本"));
     dialog.setWindowModality(Qt::WindowModal);
     dialog.setAttribute(Qt::WA_StyledBackground, true);
     dialog.setStyleSheet(QString::fromUtf8(
@@ -2577,7 +2843,7 @@ bool HitPage::askPlaceChoice(int hole, int currentChannel, const QString &curren
     root->setContentsMargins(18, 16, 18, 16);
     root->setSpacing(12);
     root->addWidget(new QLabel(
-        QString::fromUtf8("PPP孔 %1。相同通道可以重复选，样本号小的先做完。").arg(hole), &dialog));
+        QString::fromUtf8("PPP孔 %1。测试通道由系统自动分配。").arg(hole), &dialog));
 
     QHBoxLayout *idRow = new QHBoxLayout;
     idRow->addWidget(new QLabel(QString::fromUtf8("样本编号"), &dialog));
@@ -2587,31 +2853,12 @@ bool HitPage::askPlaceChoice(int hole, int currentChannel, const QString &curren
     idRow->addWidget(sampleEdit, 1);
     root->addLayout(idRow);
 
-    QGridLayout *grid = new QGridLayout;
-    grid->setSpacing(8);
-    int chosen = currentChannel;
-    const QString idleStyle = QString::fromUtf8(
-        "QPushButton { font-family: '楷体'; font-size: 18px; min-width: 64px; min-height: 44px;"
-        " border: 1px solid #b7c5d3; border-radius: 8px; background: #ffffff; color: #1a4d6b; }"
-        "QPushButton:hover { border: 1px solid #4a7ab5; background: #e7f0f8; }");
-    const QString pickedStyle = QString::fromUtf8(
-        "QPushButton { font-family: '楷体'; font-size: 18px; min-width: 64px; min-height: 44px;"
-        " border: 2px solid #4a7ab5; border-radius: 8px; background: #D4EAF5; color: #1a4d6b; }");
-    QList<QPushButton *> channelButtons;
-    const int count = channelCount();
-    for (int n = 1; n <= count; ++n) {
-        QPushButton *button = new QPushButton(QString::number(n), &dialog);
-        button->setStyleSheet(n == chosen ? pickedStyle : idleStyle);
-        const int channelNo = n;
-        connect(button, &QPushButton::clicked, &dialog, [channelNo, &chosen, &channelButtons, idleStyle, pickedStyle] {
-            chosen = channelNo;
-            for (int i = 0; i < channelButtons.size(); ++i)
-                channelButtons.at(i)->setStyleSheet(i + 1 == chosen ? pickedStyle : idleStyle);
-        });
-        channelButtons.append(button);
-        grid->addWidget(button, (n - 1) / 6, (n - 1) % 6);
-    }
-    root->addLayout(grid);
+    int chosen = 1;
+    QCheckBox *negativeControl = new QCheckBox(QString::fromUtf8("做阴性对照"), &dialog);
+    negativeControl->setChecked(currentNegativeControl);
+    negativeControl->setStyleSheet(QString::fromUtf8(
+        "QCheckBox { font-family: '楷体'; font-size: 18px; color: #1A4D6B; }"));
+    root->addWidget(negativeControl);
 
     QHBoxLayout *actions = new QHBoxLayout;
     actions->addStretch(1);
@@ -2638,11 +2885,6 @@ bool HitPage::askPlaceChoice(int hole, int currentChannel, const QString &curren
     }
     connect(okButton, &QPushButton::clicked, &dialog, [this, hole, currentId, &chosen, sampleEdit, &dialog] {
         const QString sampleId = sampleEdit->text().trimmed();
-        if (chosen <= 0) {
-            CustomMessageBox::warning(&dialog, QString::fromUtf8("提示"),
-                QString::fromUtf8("请选择测试通道"));
-            return;
-        }
         if (sampleId.isEmpty()) {
             CustomMessageBox::warning(&dialog, QString::fromUtf8("提示"),
                 QString::fromUtf8("样本号不能为空"));
@@ -2680,15 +2922,20 @@ bool HitPage::askPlaceChoice(int hole, int currentChannel, const QString &curren
         *channelOut = chosen;
     if (sampleIdOut)
         *sampleIdOut = sampleEdit->text().trimmed();
+    if (negativeControlOut)
+        *negativeControlOut = negativeControl->isChecked();
     return chosen > 0 && sampleIdOut && !sampleIdOut->isEmpty();
 }
 
 void HitPage::onPlaceHole(int hole)
 {
-    if (m_runner && m_runner->running())
-        return;
     if (!hitPppSlot(hole))
         return;
+    if (m_runner && m_runner->running()) {
+        const QVector<int> reserved = m_runner->reservedPppHoles();
+        if (reserved.contains(hole))
+            return;
+    }
     int current = 0;
     QString keptId;
     int draftIndex = -1;
@@ -2711,12 +2958,7 @@ void HitPage::onPlaceHole(int hole)
         if (tagItem->text().toInt(&ok) != hole || !ok)
             continue;
         pendingRow = row;
-        const QTableWidgetItem *channelItem = m_table->item(row, ColChannel);
         const QTableWidgetItem *idItem = m_table->item(row, ColSampleId);
-        bool channelOk = false;
-        current = channelItem ? channelItem->text().toInt(&channelOk) : 0;
-        if (!channelOk)
-            current = 0;
         keptId = idItem ? idItem->text().trimmed() : QString();
         break;
     }
@@ -2734,8 +2976,33 @@ void HitPage::onPlaceHole(int hole)
     int channel = 0;
     QString sampleId;
     bool remove = false;
-    if (!askPlaceChoice(hole, current, keptId, draftIndex >= 0 || pendingRow >= 0,
-                        &channel, &sampleId, &remove))
+    bool firstSampleOfDay = false;
+    if (draftIndex < 0 && pendingRow < 0) {
+        firstSampleOfDay = m_placeDraft.isEmpty();
+        if (firstSampleOfDay) {
+            for (int row = 0; row < m_table->rowCount(); ++row) {
+                const QTableWidgetItem *statusItem = m_table->item(row, ColStatus);
+                if (!statusItem)
+                    continue;
+                const QString text = statusItem->text().trimmed();
+                if (text == QString::fromUtf8("待测")
+                        || text == QString::fromUtf8("排队")) {
+                    firstSampleOfDay = false;
+                    break;
+                }
+            }
+        }
+        if (firstSampleOfDay && (hitHasRunToday() || hitHasNegativeToday()))
+            firstSampleOfDay = false;
+    }
+    bool negativeControl = draftIndex >= 0
+            ? m_placeDraft.at(draftIndex).negativeControl
+            : (pendingRow >= 0 && m_table->item(pendingRow, ColSampleId)
+               ? m_table->item(pendingRow, ColSampleId)->data(Qt::UserRole + 1).toBool()
+               : firstSampleOfDay);
+    if (!askPlaceChoice(hole, current, keptId, negativeControl,
+                        draftIndex >= 0 || pendingRow >= 0,
+                        &channel, &sampleId, &negativeControl, &remove))
         return;
     if (remove) {
         if (draftIndex >= 0)
@@ -2759,24 +3026,20 @@ void HitPage::onPlaceHole(int hole)
         idItem->setText(sampleId);
         idItem->setData(Qt::UserRole, sampleId);
         m_sampleEditLock = false;
-        QTableWidgetItem *channelItem = m_table->item(pendingRow, ColChannel);
-        if (!channelItem) {
-            channelItem = centeredItem(QString::number(channel), false);
-            m_table->setItem(pendingRow, ColChannel, channelItem);
-        } else {
-            channelItem->setText(QString::number(channel));
-        }
+        idItem->setData(Qt::UserRole + 1, negativeControl);
         refreshPlaceMap();
         return;
     }
     if (draftIndex >= 0) {
         m_placeDraft[draftIndex].channel = channel;
         m_placeDraft[draftIndex].sampleId = sampleId;
+        m_placeDraft[draftIndex].negativeControl = negativeControl;
     } else {
         HitDraftPick pick;
         pick.hole = hole;
         pick.channel = channel;
         pick.sampleId = sampleId;
+        pick.negativeControl = negativeControl;
         m_placeDraft.append(pick);
     }
     refreshPlaceMap();
@@ -2784,11 +3047,6 @@ void HitPage::onPlaceHole(int hole)
 
 void HitPage::showAddMap()
 {
-    if (m_runner && m_runner->running()) {
-        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
-            QString::fromUtf8("测试进行中，不能添加"));
-        return;
-    }
     ensurePlaceDialog();
     refreshPlaceMap();
     m_placeDialog->show();
@@ -2815,12 +3073,22 @@ void HitPage::startPendingTest()
         return;
     }
     QString reason;
+    bool remeasureNegative = false;
+    for (int i = 0; i < jobs.size(); ++i) {
+        if (jobs.at(i).negativeControl) {
+            remeasureNegative = true;
+            break;
+        }
+    }
+    m_runner->setRemeasureNegative(remeasureNegative);
     if (!m_runner->start(jobs, &reason)) {
         if (!reason.isEmpty())
             CustomMessageBox::warning(this, QString::fromUtf8("提示"), reason);
         return;
     }
     setRunBusy(true);
+    if (m_placeDialog && m_placeDialog->isVisible())
+        refreshPlaceMap();
 }
 
 void HitPage::syncPlaceDialog(bool testing)
@@ -2830,7 +3098,7 @@ void HitPage::syncPlaceDialog(bool testing)
     if (!testing)
         refreshPlaceMap();
     if (m_placeConfirm)
-        m_placeConfirm->setEnabled(!testing);
+        m_placeConfirm->setEnabled(true);
 }
 
 void HitPage::showViewCurve()
@@ -3025,8 +3293,8 @@ void HitPage::loadRuns(const QString &sampleId, const QDateTime &from, const QDa
 
     const QString id = sampleId.trimmed();
     QString sql = QStringLiteral(
-        "SELECT sample_id, channel, sample_tag, start_time, end_time, ppp, "
-        "spontaneous_percent, low_percent, high_percent, negative_percent, status "
+        "SELECT sample_id, sample_tag, start_time, end_time, "
+        "spontaneous_percent, low_percent, high_percent, negative_percent, status, id "
         "FROM HitRun WHERE 1=1");
     if (!id.isEmpty())
         sql += QStringLiteral(" AND sample_id LIKE ? ESCAPE '\\'");
@@ -3090,23 +3358,54 @@ void HitPage::loadRuns(const QString &sampleId, const QDateTime &from, const QDa
         const int row = m_table->rowCount();
         m_table->insertRow(row);
         m_table->setRowHeight(row, kRowHeight);
-        m_table->setItem(row, ColStatus, centeredItem(query.value(10).toString(), false));
+        m_table->setItem(row, ColStatus, centeredItem(query.value(8).toString(), false));
         const QString loadedId = query.value(0).toString();
         QTableWidgetItem *sampleItem = centeredItem(loadedId, true);
         sampleItem->setData(Qt::UserRole, loadedId);
         m_table->setItem(row, ColSampleId, sampleItem);
-        m_table->setItem(row, ColChannel, centeredItem(
-            query.value(1).isNull() ? QString() : QString::number(query.value(1).toInt()), false));
         m_table->setItem(row, ColSampleTag, centeredItem(
-            query.value(2).isNull() ? QString() : QString::number(query.value(2).toInt()), false));
-        m_table->setItem(row, ColStartTime, centeredItem(clockText(query.value(3).toString()), false));
-        m_table->setItem(row, ColEndTime, centeredItem(clockText(query.value(4).toString()), false));
-        m_table->setItem(row, ColPpp, centeredItem(
-            query.value(5).isNull() ? QString() : QString::number(query.value(5).toDouble()), false));
-        m_table->setItem(row, ColSpontaneous, centeredItem(percentText(6), false));
-        m_table->setItem(row, ColLow, centeredItem(percentText(7), false));
-        m_table->setItem(row, ColHigh, centeredItem(percentText(8), false));
-        m_table->setItem(row, ColNegative, centeredItem(percentText(9), false));
+            query.value(1).isNull() ? QString() : QString::number(query.value(1).toInt()), false));
+        m_table->setItem(row, ColStartTime, centeredItem(clockText(query.value(2).toString()), false));
+        m_table->setItem(row, ColEndTime, centeredItem(clockText(query.value(3).toString()), false));
+        QMap<QString, QString> pppLabels;
+        const qlonglong runId = query.value(9).toLongLong();
+        QSqlQuery channelQuery(db);
+        channelQuery.prepare(QStringLiteral(
+            "SELECT project, channel, ppp FROM HitChannel WHERE run_id=?"));
+        channelQuery.addBindValue(runId);
+        if (channelQuery.exec()) {
+            while (channelQuery.next()) {
+                const QString project = channelQuery.value(0).toString();
+                if (project.isEmpty() || channelQuery.value(1).isNull()
+                        || channelQuery.value(2).isNull())
+                    continue;
+                pppLabels.insert(project,
+                    QStringLiteral("CH%1 PPP %2")
+                        .arg(channelQuery.value(1).toInt())
+                        .arg(channelQuery.value(2).toDouble(), 0, 'f', 0));
+            }
+        }
+        const QString keys[] = {QStringLiteral("spontaneous"), QStringLiteral("low"),
+                                QStringLiteral("high"), QStringLiteral("negative")};
+        const int projectCols[] = {ColSpontaneous, ColLow, ColHigh, ColNegative};
+        for (int i = 0; i < 4; ++i) {
+            QString cellText = percentText(4 + i);
+            const QString pppLabel = pppLabels.value(keys[i]);
+            if (i == 3) {
+                if (cellText.isEmpty())
+                    cellText = QString::fromUtf8("等待结果");
+            }
+            if (!pppLabel.isEmpty()) {
+                if (!cellText.isEmpty())
+                    cellText += QStringLiteral("\n");
+                cellText += pppLabel;
+            }
+            QTableWidgetItem *item = centeredItem(cellText, false);
+            item->setData(kProjectPppRole, pppLabel);
+            if (i == 3 && percentText(7).isEmpty())
+                item->setData(kNegativeSharedRole, true);
+            m_table->setItem(row, projectCols[i], item);
+        }
         fillHitVerdict(m_table, row);
         ++found;
     }

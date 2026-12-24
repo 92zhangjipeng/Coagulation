@@ -1048,7 +1048,8 @@ QByteArray GlobalData::ConfigEachChannelSpeed(quint8 indexModule, quint8 indexCh
    const quint16 moduleTemp = static_cast<quint16>(inimoduleTemp / TEMP_CONVERSION_RATIO);
    driverarry.push_back(QUIUtils::qint16ToQByteArray(moduleTemp, false)); // 5 - 6 th
 
-   // 设置模组通道转速：只填目标路，其余 0（依赖固件“0=不修改”约定）
+   // 设置模组通道转速：目标路填新值，其余 3 路填 INI 里保存的值（默认 936），
+   // 避免固件把 0 当作有效转速把别的通道改掉
    if (indexChn < 1 || indexChn > 12) {
        QLOG_WARN() << "ConfigEachChannelSpeed 非法通道:" << indexChn;
        return {};
@@ -1060,6 +1061,11 @@ QByteArray GlobalData::ConfigEachChannelSpeed(quint8 indexModule, quint8 indexCh
    }
 
    std::array<quint16, 4> chnSpeed{};
+   for (int k = 0; k < 4; ++k) {
+       const quint8 chn = static_cast<quint8>((indexModule - 1) * 4 + k + 1);
+       chnSpeed[k] = static_cast<quint16>(
+           qBound(700, ini.getChannelSpeedVal(chn), 1028));
+   }
    chnSpeed[(indexChn - 1) % 4] = setspeed;
    for (int k = 0; k < 4; ++k) {
        driverarry.push_back(QUIUtils::qint16ToQByteArray(chnSpeed[k], false));
@@ -1068,6 +1074,45 @@ QByteArray GlobalData::ConfigEachChannelSpeed(quint8 indexModule, quint8 indexCh
    QLOG_DEBUG() << "设置模组" << indexModule << "通道" << indexChn
                 << "转速命令" << driverarry.toHex(' ').trimmed().toUpper() << endl;
    return driverarry;
+}
+
+
+QByteArray GlobalData::ConfigModuleSpeed(quint8 indexModule, quint16 chn1, quint16 chn2,
+                                         quint16 chn3, quint16 chn4)
+{
+    if (indexModule < 1 || indexModule > 3) {
+        QLOG_WARN() << "ConfigModuleSpeed 非法模组:" << indexModule;
+        return {};
+    }
+
+    QByteArray driverarry;
+    driverarry.push_back(static_cast<char>(indexModule));
+    driverarry.push_back(0x17);
+    driverarry.push_back(static_cast<char>(W_MODULE_SPEED));
+    driverarry.push_back(static_cast<char>(0x00));
+
+    // 第 4 字节：cmd_func(5bit) | cmd_status(2bit) | type(1bit)
+    const quint8 cmdFunc   = 2;   // 00010 设电机转速
+    const quint8 cmdStatus = 0;   // 00 等待
+    const quint8 type      = 0;   // 0 命令(写)
+    const quint8 ctrlByte  = static_cast<quint8>(
+        ((cmdFunc & 0x1F) << 3) | ((cmdStatus & 0x03) << 1) | (type & 0x01));
+    driverarry.push_back(static_cast<char>(ctrlByte));
+
+    auto &ini = INI_File();
+    static const char *const kTempKeys[] = { MODULETEMPA, MODULETEMPB, MODULETEMPC };
+    const double inimoduleTemp = ini.rConfigPara(kTempKeys[indexModule - 1]).toDouble();
+    const quint16 moduleTemp = static_cast<quint16>(inimoduleTemp / TEMP_CONVERSION_RATIO);
+    driverarry.push_back(QUIUtils::qint16ToQByteArray(moduleTemp, false));
+
+    const quint16 speeds[4] = { chn1, chn2, chn3, chn4 };
+    for (int k = 0; k < 4; ++k) {
+        driverarry.push_back(QUIUtils::qint16ToQByteArray(speeds[k], false));
+    }
+
+    QLOG_DEBUG() << "设置模组" << indexModule << "四路转速命令"
+                 << driverarry.toHex(' ').trimmed().toUpper() << endl;
+    return driverarry;
 }
 
 

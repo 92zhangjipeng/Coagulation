@@ -3778,6 +3778,10 @@ void MachineSetting::slotmoduleSpeedData(quint8 indexModule,int chnIData,int chn
        }
        const int reported = speedData[i];
        const int shown = qBound(kSpeedMin, reported, kSpeedMax);
+       // 模组回读的转速如果在合法范围内，就同步写回 INI（模组掉电保留的也是这个值）
+       if (reported >= kSpeedMin && reported <= kSpeedMax) {
+           INI_File().setChannelSpeedVal(static_cast<quint8>(row + 1), reported);
+       }
        const QSignalBlocker blockSpin(spin);
        spin->setValue(shown);
        spin->setProperty("committed", shown);
@@ -4132,13 +4136,16 @@ void MachineSetting::initDimmingTab(QTableWidget *pdimmingTable, const quint8 in
 
 
 
+        const int savedSpeed = qBound(kSpeedMin,
+                                      INI_File().getChannelSpeedVal(static_cast<quint8>(i + 1)),
+                                      kSpeedMax);
         auto *speed = new QSpinBox(pdimmingTable);
         speed->setRange(kSpeedMin, kSpeedMax);
-        speed->setValue(kSpeedNormal);
+        speed->setValue(savedSpeed);
         speed->setAlignment(Qt::AlignCenter);
         speed->setStyleSheet(spinStyle);
-        speed->setProperty("committed", kSpeedNormal);
-        speed->setToolTip(tr("转速 0–1028，数值越大越慢。936 正常，1028 停止。点 + / − 调整或回车后写入这一路。"));
+        speed->setProperty("committed", savedSpeed);
+        speed->setToolTip(tr("转速 700–1028，数值越大越慢。936 正常，1028 停止。点 + / − 调整或回车后写入这一路并记住。"));
         speed->installEventFilter(this);
         pdimmingTable->setCellWidget(
                     i, COL_SPEED, attachDimmingStepper(speed, i, COL_SPEED));
@@ -4211,6 +4218,9 @@ void MachineSetting::itemChangeValue(const int row, const int cols, const int va
         case SPEED_COLUMN: {
             const int bounded = qBound(kSpeedMin, val, kSpeedMax);
             quint16 setspeed = static_cast<quint16>(bounded);
+
+            // 转速持久化到 INI：开机重发/保存模组都从这里取，重启后不会丢
+            INI_File().setChannelSpeedVal(indexchn, bounded);
 
             // 构建设置转速的命令
             QByteArray writeSpeedArry = GlobalData::ConfigEachChannelSpeed(indexmodule, indexchn, setspeed);
@@ -4400,7 +4410,7 @@ void MachineSetting::handleButtonAction(int moduleIndex, int column)
     const ModuleAction& action = it->second;
 
     // 4. 非阻塞式延时处理
-    auto executeAction = [this, action] {
+    auto executeAction = [this, action, moduleIndex] {
         if (action.requiresPause) {
             m_modulePollPaused = true;
             const int generation = ++m_savePauseGeneration;
@@ -4418,6 +4428,32 @@ void MachineSetting::handleButtonAction(int moduleIndex, int column)
 
         // 5. 异常安全的数据获取
         try {
+            // 保存前先把这一模组 4 路转速的最新值（含尚未提交的编辑）写入 INI 并下发，
+            // 再发保存命令，避免保存的是旧转速或漏掉 260ms 延时内的改动
+            if (action.requiresPause) {
+                const int moduleNo = moduleIndex + 1;
+                const int firstRow = moduleIndex * kChannelsPerModule;
+                quint16 speeds[4] = {kSpeedNormal, kSpeedNormal, kSpeedNormal, kSpeedNormal};
+                for (int i = 0; i < kChannelsPerModule; ++i) {
+                    const int row = firstRow + i;
+                    const quint8 chn = static_cast<quint8>(row + 1);
+                    QSpinBox *spin = dimmingSpin(ui->tableWidget_controlChn, row, COL_SPEED);
+                    const int val = spin
+                            ? qBound(kSpeedMin, spin->value(), kSpeedMax)
+                            : qBound(kSpeedMin, INI_File().getChannelSpeedVal(chn), kSpeedMax);
+                    INI_File().setChannelSpeedVal(chn, val);
+                    if (spin) {
+                        const QSignalBlocker blocker(spin);
+                        spin->setProperty("committed", val);
+                    }
+                    speeds[i] = static_cast<quint16>(val);
+                }
+                QByteArray speedData = GlobalData::ConfigModuleSpeed(
+                            static_cast<quint8>(moduleNo),
+                            speeds[0], speeds[1], speeds[2], speeds[3]);
+                emit WriteArryCommand(speedData, tr("同步模组%1转速").arg(moduleNo));
+            }
+
             QByteArray sendData = action.getData();
             emit WriteArryCommand(sendData, action.actionName);
             // 「保存模组」同时写入主控 0x1B，无需再单独点「写入调光值」

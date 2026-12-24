@@ -246,14 +246,27 @@ void controldimming::restartAlignment(const QString &reason)
 
     QByteArrayList frames;
     const int count = moduleCount();
+    auto &ini = INI_File();
     for (int module = 1; module <= count; ++module) {
         frames.append(GlobalData::WriteModuleLedData(
                           static_cast<quint8>(module), W_MODULE_LED,
                           static_cast<quint16>(kEmptyChannelAdcTarget)));
     }
-    sendFrameGroup(frames, tr("开机调光：写入3300"));
+    // 开机把 INI 里保存的各通道转速重新下发给模组，避免模组掉电后恢复成旧值
+    for (int module = 1; module <= count; ++module) {
+        quint16 speeds[4] = {936, 936, 936, 936};
+        for (int k = 0; k < 4; ++k) {
+            const quint8 chn = static_cast<quint8>((module - 1) * 4 + k + 1);
+            speeds[k] = static_cast<quint16>(
+                qBound(700, ini.getChannelSpeedVal(chn), 1028));
+        }
+        frames.append(GlobalData::ConfigModuleSpeed(
+                          static_cast<quint8>(module),
+                          speeds[0], speeds[1], speeds[2], speeds[3]));
+    }
+    sendFrameGroup(frames, tr("开机调光：写入3300及通道转速"));
     QLOG_INFO() << "开机调光：向" << count << "个模组写入调光值"
-                << kEmptyChannelAdcTarget;
+                << kEmptyChannelAdcTarget << "并重发已保存的通道转速";
 
     m_settleClock.start();
     m_evalTimer.start();
