@@ -2498,7 +2498,7 @@ void HitTestRunner::onSerial(const QStringList &recv)
         bool suction = false;
         quint32 air = 0;
         GlobalData::analyzeWhetherGripperSuction(recv, suction, air);
-        if (!GlobalData::isHandsVacuumStillSealed(air)) {
+        if (!GlobalData::burnInFast() && !GlobalData::isHandsVacuumStillSealed(air)) {
             const bool gripping = m_stage == StageGripPpp || m_stage == StageGripMix
                     || m_stage == StageReturnPpp;
             if (m_deepen >= 3) {
@@ -3582,7 +3582,7 @@ bool HitTestRunner::buildBloodTransfer(const QPoint &suck, const QPoint &spit, i
     num = static_cast<quint8>(cmds.count() % 255);
     cmds.push_back(dll->DLL_ZAxis_Reset(MOTOR_BLOOD_INDEX, 0, 0, num, false));
     takeCommands(cmds);
-    const int waitMs = ini.GetAfterSuckDelayMs();
+    const int waitMs = GlobalData::burnInFast() ? 0 : ini.GetAfterSuckDelayMs();
     for (int i = 0; i < m_batch.size(); ++i) {
         const quint8 id = static_cast<quint8>(m_batch.at(i).cmd.at(GET_COMMAND_INDEX));
         if (delays.contains(id))
@@ -3657,7 +3657,7 @@ bool HitTestRunner::buildSerumTransfer(const QPoint &bloodSuck, const QPoint &bl
     num = static_cast<quint8>(cmds.count() % 255);
     cmds.push_back(dll->DLL_ZAxis_Reset(MOTOR_REAGNET_INDEX, 0, TRAY_TESTENPTY, num, false));
     takeCommands(cmds);
-    const int waitMs = ini.GetReagentAfterSuckLiftDelayMs();
+    const int waitMs = GlobalData::burnInFast() ? 0 : ini.GetReagentAfterSuckLiftDelayMs();
     for (int i = 0; i < m_batch.size(); ++i) {
         const quint8 id = static_cast<quint8>(m_batch.at(i).cmd.at(GET_COMMAND_INDEX));
         if (delays.contains(id))
@@ -3728,7 +3728,7 @@ bool HitTestRunner::buildReagentTransfer(const QPoint &suck, const QPoint &spit,
     num = static_cast<quint8>(cmds.count() % 255);
     cmds.push_back(dll->DLL_ZAxis_Reset(MOTOR_REAGNET_INDEX, 0, TRAY_TESTCHANNEL, num, false));
     takeCommands(cmds);
-    const int waitMs = ini.GetReagentAfterSuckLiftDelayMs();
+    const int waitMs = GlobalData::burnInFast() ? 0 : ini.GetReagentAfterSuckLiftDelayMs();
     for (int i = 0; i < m_batch.size(); ++i) {
         const quint8 id = static_cast<quint8>(m_batch.at(i).cmd.at(GET_COMMAND_INDEX));
         if (delays.contains(id))

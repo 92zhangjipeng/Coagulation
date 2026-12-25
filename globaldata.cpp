@@ -644,8 +644,16 @@ bool GlobalData::isHandsCupReleased(quint32 airvale, bool isSuctionBit)
     return isHandsThrowCupFinish(airvale);
 }
 
+bool GlobalData::burnInFast()
+{
+    return INI_File().getBurnInMode();
+}
+
 int GlobalData::gripperGrabDelayMs()
 {
+    if (burnInFast()) {
+        return 0;
+    }
     int waitMs = INI_File().rConfigPara(GRIPPERSUCKTIME).toInt();
     if (waitMs < 300) {
         return 300;
@@ -658,6 +666,9 @@ int GlobalData::gripperGrabDelayMs()
 
 int GlobalData::gripperThrowDelayMs()
 {
+    if (burnInFast()) {
+        return 0;
+    }
     int waitMs = INI_File().rConfigPara(GRIPPERTHROWTIME).toInt();
     if (waitMs <= 0) {
         return 1200;
@@ -669,6 +680,22 @@ int GlobalData::gripperThrowDelayMs()
         return 10000;
     }
     return waitMs;
+}
+
+int GlobalData::baselineReadDelayMs()
+{
+    if (burnInFast()) {
+        return 0;
+    }
+    return DELAY_READ_TUBE_INITVALUE + qMax(0, INI_File()._getdelayedtime());
+}
+
+quint32 GlobalData::washTimeMs()
+{
+    if (burnInFast()) {
+        return 0;
+    }
+    return INI_File().getWashesTime();
 }
 
 

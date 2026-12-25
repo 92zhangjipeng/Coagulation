@@ -1935,9 +1935,10 @@ void displayChanneldata::slotopenTestChnTest(const int sampleId,
         QLOG_DEBUG() << "通道" << openChn + 1 << "启用 COL 模式，将跳空前n个数据点";
     }
 
-    // 放弃/停采会增加代次，迟到的定时器直接作废
+    // 放弃/停采会增加代次，迟到的定时器直接作废；烤机模式不延时开测
     QPointer<displayChanneldata> guard(this);
-    QTimer::singleShot(2000, this, [guard, openChn, openGeneration]() {
+    const int openDelayMs = GlobalData::burnInFast() ? 0 : 2000;
+    QTimer::singleShot(openDelayMs, this, [guard, openChn, openGeneration]() {
         if (guard) {
             guard->tryOpenChannelAcquisition(openChn, openGeneration);
         }

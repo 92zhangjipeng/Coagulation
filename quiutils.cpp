@@ -3106,7 +3106,7 @@ void QUIUtils::cleaningDoubleNeedleAction(QByteArrayList &CleanActionarry,int re
     int washbloodPinVol =  ini.GetAbsorbWashingfluidX2();         //洗样本针洗的清洗剂量
     int washReagPinVol =   ini.GetAbsorbWashingfluidX1();         //洗试剂针吸清洗液的量
     double suckSpitPPPRatio =  std::round(ini.GetPPPConversionScale()*100.0)/100.0;
-    int cleanningTime = ini.getWashesTime();
+    int cleanningTime = static_cast<int>(GlobalData::washTimeMs());
 
     auto *pActive = Testing::getTaskDll();
     if (!pActive) {
@@ -3303,7 +3303,7 @@ void QUIUtils::CleanBloodPinActionCommd(int HadPorjects,QByteArrayList &CleanAct
                             false, CLEANING_DOWNHIGN, false, GRIPPERNORMAL));
 
     //吐出全部清洗液（回到绝对位置0，并执行清洗时间）
-    int washTime = ini.getWashesTime();
+    int washTime = static_cast<int>(GlobalData::washTimeMs());
     num = static_cast<quint8>(CleanActionarry.count() % 255);
     CleanActionarry.push_back(pActive->BigBenActive(false, 0, num, WASHES_PUMPS, washTime));
     manager.setSamplePumpLoc(samplePumpStep);
@@ -3352,7 +3352,7 @@ void QUIUtils::CleanReagentsPinActionCommd(QVector<QByteArray> &CleanActionarry)
     QLOG_DEBUG()<<"准备清洗试剂针的时候的空气量"<<current.reagentPumpLoc;
    int cleanSteps = static_cast<int>(washReagPinVol * (SMALL_BEN_RATIO * maxRatio) + current.reagentPumpLoc);
 
-   const int washtime = INI_File().getWashesTime();
+   const int washtime = static_cast<int>(GlobalData::washTimeMs());
    // XY 前抬起样本针/试剂针/抓手三轴，避免主板报针未复位
    {
        QByteArrayList zReset;
@@ -3781,12 +3781,13 @@ int QUIUtils::suckPPPEndSplitPPP(QByteArrayList &outDirectiveslist,
     const QByteArray ZbackOriginEnd = pActive->DLL_ZAxis_Reset(MOTOR_BLOOD_INDEX, 0, 0, num, false);
     outDirectiveslist.push_back(ZbackOriginEnd);
 
-    if (!singleProjectHoldPumpAt360) {
+    if (!singleProjectHoldPumpAt360 && !GlobalData::burnInFast()) {
         num = static_cast<quint8>(outDirectiveslist.count() % 255);
         outDirectiveslist.push_back(pActive->BigBenActive(true,BIG_BEN_INHALE_ARI,num,DIS_WASHES_PUMPS,0));
         manager.setSamplePumpLoc(BIG_BEN_INHALE_ARI); //720
     } else {
-        QLOG_DEBUG() << "单项目PPP吐完保持泵位" << BACK_SUCKAIRS << "不回吸720";
+        QLOG_DEBUG() << "单项目PPP吐完保持泵位" << BACK_SUCKAIRS << "不回吸720"
+                     << (GlobalData::burnInFast() ? "(烤机)" : "");
     }
     return 0;
 }
@@ -4020,10 +4021,14 @@ int QUIUtils::SuckPRPandSpitoutPRP(QByteArrayList &outDirectiveslist,
         directiveNum = static_cast<quint8>(outDirectiveslist.size() % 255);
         outDirectiveslist.push_back(pActive->DLL_ZAxis_Reset(MOTOR_BLOOD_INDEX, 0, 0, directiveNum, false));
 
-        directiveNum = static_cast<quint8>(outDirectiveslist.size() % 255);
-        outDirectiveslist.push_back(pActive->BigBenActive(true, BIG_BEN_INHALE_ARI, directiveNum, DIS_WASHES_PUMPS, 0));
-        manager.setSamplePumpLoc(BIG_BEN_INHALE_ARI);
-        QLOG_DEBUG() << QString::fromUtf8("单项目PRP吐完回吸空气到") << BIG_BEN_INHALE_ARI;
+        if (!GlobalData::burnInFast()) {
+            directiveNum = static_cast<quint8>(outDirectiveslist.size() % 255);
+            outDirectiveslist.push_back(pActive->BigBenActive(true, BIG_BEN_INHALE_ARI, directiveNum, DIS_WASHES_PUMPS, 0));
+            manager.setSamplePumpLoc(BIG_BEN_INHALE_ARI);
+            QLOG_DEBUG() << QString::fromUtf8("单项目PRP吐完回吸空气到") << BIG_BEN_INHALE_ARI;
+        } else {
+            QLOG_DEBUG() << QString::fromUtf8("烤机模式PRP吐完不回吸空气，保持泵位") << BACK_SUCKAIRS;
+        }
         return 1;
     }
 

@@ -3907,7 +3907,7 @@ void MainWindow::equipmentinitActive(const bool enoughReagent,bool closeClean)
     uint perfusion_leng = 0;
 
     //开机灌注清洗双针。弃杯不在这里全通道抓，勾选开机智能弃杯后改到调光时按通道丢。
-    int cleanntime = INI_File().getWashesTime();
+    int cleanntime = static_cast<int>(GlobalData::washTimeMs());
     QByteArrayList perfusion = QUIUtils::perfusionAction(perfusion_leng,enoughReagent,cleanntime);
 
     emit CeratActionDate(EQUIPMENT_BOOT_CLEAN,perfusion);

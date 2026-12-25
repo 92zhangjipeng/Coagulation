@@ -154,10 +154,17 @@ public:
     /** 丢掉：负压已经大于等于丢掉线。关泵标志不算松开 */
     static bool isHandsCupReleased(quint32 airvale, bool isSuctionBit);
 
-    /** 吸杯判定延时。未设置或过小按 300ms，过大按 10000ms */
+    /** 吸杯判定延时。未设置或过小按 300ms，过大按 10000ms；烤机模式返回 0 */
     static int gripperGrabDelayMs();
-    /** 丢杯判定延时。未设置时用 1200ms */
+    /** 丢杯判定延时。未设置时用 1200ms；烤机模式返回 0 */
     static int gripperThrowDelayMs();
+
+    /** 烤机模式统一提速：开启后返回 0，跳过吸样/吐样/抬针/读基线等延时 */
+    static bool burnInFast();
+    /** 读数前延时（原 DELAY_READ_TUBE_INITVALUE + configDelay）。烤机返回 0 */
+    static int baselineReadDelayMs();
+    /** 清洗吐液时间（Config.ini WashesTime）。烤机返回 0，不等待清洗时间 */
+    static quint32 washTimeMs();
 
 
     /** 解析收到的从机地址

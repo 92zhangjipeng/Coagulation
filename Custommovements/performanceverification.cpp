@@ -599,8 +599,7 @@ void Performanceverification::testWaterFunc(const quint8 /*addr*/, const quint8 
 	if (isFinished) {
 		clearPeGrabDetection();
 		TrageIndexTube(pdata->waterTubeCount, TESTTUBES_CLIPPEDAWAY);
-		const int configDelay = INI_File()._getdelayedtime();
-		const int delayTime = DELAY_READ_TUBE_INITVALUE + configDelay;
+		const int delayTime = GlobalData::baselineReadDelayMs();
 		const quint8 peCh = static_cast<quint8>(m_peChannel);
 		QLOG_DEBUG() << "蒸馏水放到通道测试开始去读延时" << delayTime << "获取通道值";
 		emit obtainChannelVal(m_peChannel, THROWPEWATER, true);
@@ -719,8 +718,7 @@ void Performanceverification::testStandardsolutionsFunc(const quint8 /*addr*/,co
 	if (isFinished) {
 		clearPeGrabDetection();
 		TrageIndexTube(pdata->basicLiquidCount, TESTTUBES_CLIPPEDAWAY);
-		const int configDelay = INI_File()._getdelayedtime();
-		const int delayTime = DELAY_READ_TUBE_INITVALUE + configDelay;
+		const int delayTime = GlobalData::baselineReadDelayMs();
 		const quint8 peCh = static_cast<quint8>(m_peChannel);
         QLOG_DEBUG() << "PE标准浊度物取值开始读延时" << delayTime << "获取通道值";
 		emit obtainChannelVal(m_peChannel, THROWBASIC, true);
@@ -754,8 +752,7 @@ void  Performanceverification::testBasicLinqueFunc(const quint8 /*addr*/,const q
         clearPeGrabDetection();
         TrageIndexTube(pdata->basicLiquidTubeCount,TESTTUBES_CLIPPEDAWAY);
 
-        const int configDelay  = INI_File()._getdelayedtime();
-        const int delayTime = DELAY_READ_TUBE_INITVALUE + configDelay;
+        const int delayTime = GlobalData::baselineReadDelayMs();
         const quint8 peCh = static_cast<quint8>(m_peChannel);
 
         QLOG_DEBUG()<<"PE浊度物读取(高)值延时"<<delayTime<<"获取通道值";
@@ -790,8 +787,7 @@ void Performanceverification::testBasicMidLinqueFunc(const quint8 /*addr*/, cons
         clearPeGrabDetection();
         TrageIndexTube(pdata->basicLiquidTubeCountM,TESTTUBES_CLIPPEDAWAY);
 
-        const int configDelay  = INI_File()._getdelayedtime();
-        const int delayTime = DELAY_READ_TUBE_INITVALUE + configDelay;
+        const int delayTime = GlobalData::baselineReadDelayMs();
         const quint8 peCh = static_cast<quint8>(m_peChannel);
         QLOG_DEBUG()<<"浊度物MID到通道读取值开始去读延时"<<delayTime<<"获取通道值";
 
@@ -826,8 +822,7 @@ void Performanceverification::testBasicLowLinqueFunc(const quint8 /*addr*/, cons
 		clearPeGrabDetection();
 		TrageIndexTube(pdata->basicLiquidTubeCountL, TESTTUBES_CLIPPEDAWAY);
 
-		const int configDelay = INI_File()._getdelayedtime();
-		const int delayTime = DELAY_READ_TUBE_INITVALUE + configDelay;
+		const int delayTime = GlobalData::baselineReadDelayMs();
 		const quint8 peCh = static_cast<quint8>(m_peChannel);
 		QLOG_DEBUG() << "浊度物LOW取值开始去读延时" << delayTime << "获取通道值";
 		emit obtainChannelVal(m_peChannel, THROWLOWVAL, true);
@@ -1077,7 +1072,7 @@ int Performanceverification::emptyCupSpitLiftDelayMs(const QByteArray &done, con
     if (steps != BIG_BEN_INHALE_ARI) {
         return 0;
     }
-    const int waitMs = INI_File().GetAfterSpitDelayMs();
+    const int waitMs = GlobalData::burnInFast() ? 0 : INI_File().GetAfterSpitDelayMs();
     if (waitMs <= 0) {
         return 0;
     }

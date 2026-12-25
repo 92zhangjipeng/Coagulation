@@ -2722,16 +2722,21 @@ void MachineSetting::syncBloodPinUiToIni()
 QByteArray MachineSetting::outParaOx1cWrite()
 {
     auto &ini = INI_File();
+    const bool fast = GlobalData::burnInFast();
     const quint8 pePct = static_cast<quint8>(
                 qBound(0, qRound(ini.getPEAddSuckRatio()), 255));
     const quint8 extraPrp = static_cast<quint8>(qBound(0, ini.GetAddSuckPRP(), 255));
-    const quint16 pppDelay = static_cast<quint16>(qBound(0, ini.GetAfterSpitDelayMs(), 65535));
-    const quint16 prpDelay = static_cast<quint16>(qBound(0, ini.GetAfterSuckDelayMs(), 65535));
+    // 烤机模式：主板侧吸/吐延时置 0，并关闭“吸血样前先吸空气”
+    const quint16 pppDelay = fast ? 0
+            : static_cast<quint16>(qBound(0, ini.GetAfterSpitDelayMs(), 65535));
+    const quint16 prpDelay = fast ? 0
+            : static_cast<quint16>(qBound(0, ini.GetAfterSuckDelayMs(), 65535));
+    const bool firstSuckAir = !fast && ini.rConfigPara(FIRSTSUCKAIRS).toBool();
     const quint16 refX10 = static_cast<quint16>(
                 qBound(0, qRound(ini.getRefBottomDistance() * 10.0), 65535));
     return QUIUtils::writeExtendedBloodPara0x1c(
                 pePct, extraPrp, pppDelay, prpDelay,
-                ini.rConfigPara(FIRSTSUCKAIRS).toBool(),
+                firstSuckAir,
                 refX10, true);
 }
 

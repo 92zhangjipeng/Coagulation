@@ -1972,7 +1972,7 @@ bool StructInstance::addReagentIntoChannelFinish(const int SampleId,quint8 index
    // 标记当前指令为已完成
    (*splitReagentIndexnum)->bcompleted = true;
 
-   if (pumpSpitReagentAct.contains(indexNum) && nextDelayMs) {
+   if (pumpSpitReagentAct.contains(indexNum) && nextDelayMs && !GlobalData::burnInFast()) {
        const int delaytime = INI_File().GetReagentAfterSuckLiftDelayMs();
        if (delaytime > 0) {
            *nextDelayMs = delaytime;
@@ -3634,10 +3634,12 @@ QByteArray StructInstance::recvAddSampleIndexCommand(const int sampleId,
     completedAddSample = false;
     const QByteArray nextCmd = (*finishit)->arrcode;
     int waitMs = 0;
-    if (delayCommandPPPsuck.contains(index) || delayCommandPRPsuck.contains(index)) {
-        waitMs = ini.GetAfterSuckDelayMs();
-    } else if (delayCommandPPPspit.contains(index) || delayCommandPRPspit.contains(index)) {
-        waitMs = ini.GetAfterSpitDelayMs();
+    if (!GlobalData::burnInFast()) {
+        if (delayCommandPPPsuck.contains(index) || delayCommandPRPsuck.contains(index)) {
+            waitMs = ini.GetAfterSuckDelayMs();
+        } else if (delayCommandPPPspit.contains(index) || delayCommandPRPspit.contains(index)) {
+            waitMs = ini.GetAfterSpitDelayMs();
+        }
     }
     dataGuard.unlock();
     if (waitMs > 0) {

@@ -3368,7 +3368,10 @@ void loadEquipmentPos::recveExtendedBloodPara(const QStringList& hexArry)
             ini.SetAddSuckPRP(safeGetHexByte(6));
             ini.SetAfterSpitDelayMs(hexToUInt16(8, 7));
             ini.SetAfterSuckDelayMs(hexToUInt16(10, 9));
-            ini.wConfigPara(FIRSTSUCKAIRS, safeGetHexByte(11) != 0);
+            // 烤机模式下主板存的是“不先吸空气”，读回不要覆盖本地保存的配置
+            if (!GlobalData::burnInFast()) {
+                ini.wConfigPara(FIRSTSUCKAIRS, safeGetHexByte(11) != 0);
+            }
             const double refBottomFromBoard = hexToUInt16(13, 12) / 10.0;
             const double refBottomLocal = ini.getRefBottomDistance();
             if (refBottomFromBoard > 0.001 || refBottomLocal <= 0.001) {
@@ -4421,14 +4424,19 @@ QByteArray loadEquipmentPos::initModuleDimmingValPara(){
 QByteArray loadEquipmentPos::initWriteExtendedBloodPara()
 {
     auto& ini = INI_File();
+    const bool fast = GlobalData::burnInFast();
     const quint8 pePct = static_cast<quint8>(qBound(0, qRound(ini.getPEAddSuckRatio()), 255));
     const quint8 extraPrp = static_cast<quint8>(qBound(0, ini.GetAddSuckPRP(), 255));
-    const quint16 pppDelay = static_cast<quint16>(qBound(0, ini.GetAfterSpitDelayMs(), 65535));
-    const quint16 prpDelay = static_cast<quint16>(qBound(0, ini.GetAfterSuckDelayMs(), 65535));
+    // 烤机模式：主板侧吸/吐延时置 0，并关闭“吸血样前先吸空气”
+    const quint16 pppDelay = fast ? 0
+            : static_cast<quint16>(qBound(0, ini.GetAfterSpitDelayMs(), 65535));
+    const quint16 prpDelay = fast ? 0
+            : static_cast<quint16>(qBound(0, ini.GetAfterSuckDelayMs(), 65535));
+    const bool firstSuckAir = !fast && ini.rConfigPara(FIRSTSUCKAIRS).toBool();
     const quint16 refX10 = static_cast<quint16>(qBound(0, qRound(ini.getRefBottomDistance() * 10.0), 65535));
     return QUIUtils::writeExtendedBloodPara0x1c(
                 pePct, extraPrp, pppDelay, prpDelay,
-                ini.rConfigPara(FIRSTSUCKAIRS).toBool(),
+                firstSuckAir,
                 refX10, true);
 }
 

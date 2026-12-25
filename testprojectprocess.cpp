@@ -525,7 +525,7 @@ void TestProjectProcess::handleStartTheTestTask()
    StructInstance::getInstance()->SortemergencyattheTop();
    // 上一轮结束后的复位应答可能还在路上，先丢掉再发加样，避免命令号撞车后一直等应答。
    QPointer<TestProjectProcess> guard(this);
-   QTimer::singleShot(300, this, [guard]() {
+   QTimer::singleShot(GlobalData::burnInFast() ? 0 : 300, this, [guard]() {
        if (!guard || !cglobal::g_StartTesting.load() || cglobal::g_PauseTesting.load()) {
            return;
        }
@@ -2153,7 +2153,8 @@ void TestProjectProcess::slotSpitReagentTesting()
 
     setSampleFocus(m_focus_sample_id, newFocus, tr("PRP初值OK，延时后吐试剂"));
 
-    const int spitDelayMs = qMax(0, INI_File()._getdelayedtime());
+    const int spitDelayMs = GlobalData::burnInFast()
+            ? 0 : qMax(0, INI_File()._getdelayedtime());
     const int token = ++m_prp0SpitToken;
     m_prp0SpitDelayPending = true;
     promptsareDisplayed(TESTINGLOG,
@@ -3626,9 +3627,9 @@ void TestProjectProcess::receiveInstructionsPPPCuptoChannel(const int indexcode
        instance->stopGripperVacuumPoll();
        stopGripperVacuumPollTimer();
        QLOG_DEBUG()<<"样本"<<m_focus_sample_id<<"PPP吸到测试通道成功,开始延时1S准备读取PPP初值"<<endl;
-       const int configDelay  = INI_File()._getdelayedtime();
+       const int baselineDelay = GlobalData::baselineReadDelayMs();
        QPointer<TestProjectProcess> guard(this);
-       QTimer::singleShot(DELAY_READ_TUBE_INITVALUE + configDelay , this, [guard]() {
+       QTimer::singleShot(baselineDelay , this, [guard]() {
             if (guard)
                 guard->requestPppBaselineRead();
        });
@@ -3871,7 +3872,8 @@ void TestProjectProcess::commandNotCompleteOrErr(const bool isGripperError,const
     else if(isGripperError == GRIPPERMOVE_NORMAL && !klatetimer)
     {
         if(isBackReagentNeedle){
-            const int suckDelayMs  = INI_File().GetReagentAfterSuckLiftDelayMs();
+            const int suckDelayMs  = GlobalData::burnInFast()
+                    ? 0 : INI_File().GetReagentAfterSuckLiftDelayMs();
             QPointer<TestProjectProcess> guard(this);
             QTimer::singleShot(suckDelayMs , this, [guard, senddata, tips,suckDelayMs]() {
                 if (!guard)
@@ -4547,7 +4549,7 @@ void TestProjectProcess::armAckWatchdog()
         return;
     }
     int waitMs = ACK_WATCHDOG_MS;
-    const int washMs = static_cast<int>(INI_File().getWashesTime());
+    const int washMs = static_cast<int>(GlobalData::washTimeMs());
     if (washMs > 0) {
         waitMs = qMax(waitMs, washMs + 10000);
     }
@@ -4653,7 +4655,6 @@ void TestProjectProcess::recvNextTestReagent(quint8 reagentIndex, quint8 focusAc
                                              const int commandIndex, const int slaveAddr,
                                              const int Action_motor, const QStringList &recvdata)
 {
-    const int latencyTime = INI_File()._getdelayedtime();
     const QString reagentName = GlobalData::mapIndexReagentnames(reagentIndex);
 
     auto* instance = StructInstance::getInstance();
@@ -4715,7 +4716,7 @@ void TestProjectProcess::recvNextTestReagent(quint8 reagentIndex, quint8 focusAc
         QLOG_DEBUG() << "样本" << m_focus_sample_id << reagentName
                      << "开始延时准备读取PRP初值";
         publishWorkflowStatus(tr("读取%1初值").arg(reagentName));
-        const int delayMs = DELAY_READ_TUBE_INITVALUE + qMax(0, latencyTime);
+        const int delayMs = GlobalData::baselineReadDelayMs();
         schedulePrpBaselineRead(reagentIndex, focusActive, delayMs);
         return;
     }
@@ -5091,7 +5092,7 @@ void TestProjectProcess::exceptionRetest(QString tips){
             } else if (indexActive == FOCUS_CLIP_ANEMIA_TO_CHN) {
                 promptsareDisplayed(TESTINGLOG, tr("夹PPP已完成，延时后重新读取PPP初值"), false);
                 QPointer<TestProjectProcess> pppGuard(this);
-                QTimer::singleShot(DELAY_READ_TUBE_INITVALUE, this, [pppGuard]() {
+                QTimer::singleShot(GlobalData::baselineReadDelayMs(), this, [pppGuard]() {
                     if (pppGuard) {
                         pppGuard->requestPppBaselineRead();
                     }
@@ -5113,8 +5114,7 @@ void TestProjectProcess::exceptionRetest(QString tips){
                     return;
                 }
                 promptsareDisplayed(TESTINGLOG, tr("抓PRP已完成，延时后重新读取PRP初值"), false);
-                schedulePrpBaselineRead(reagent, indexActive,
-                                        DELAY_READ_TUBE_INITVALUE + qMax(0, INI_File()._getdelayedtime()));
+                schedulePrpBaselineRead(reagent, indexActive, GlobalData::baselineReadDelayMs());
             } else if (indexActive == FOCUS_SPIT_AA_TESTING || indexActive == FOCUS_SPIT_ADP_TESTING
                        || indexActive == FOCUS_SPIT_EPI_TESTING || indexActive == FOCUS_SPIT_COL_TESTING
                        || indexActive == FOCUS_SPIT_RIS_TESTING) {
