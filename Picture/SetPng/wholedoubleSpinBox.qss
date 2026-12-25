@@ -3,61 +3,67 @@ QDoubleSpinBox {
     padding-top: 2px;
     padding-bottom: 2px;
     padding-left: 8px;
-    padding-right: 20px;
+    padding-right: 24px;
     border: 1px solid #AACDE2;
     background-color: #FFFFFF;
     border-radius: 6px;
     selection-color: white;
     selection-background-color: #5FA8D3;
-    font-family: '微软雅黑', '楷体', 'KaiTi', sans-serif;
+    font-family: 'Microsoft YaHei';
     font-size: 14px;
     color: #1A4D6B;
 }
 
-/* 向上按钮样式（增加数值） */
 QDoubleSpinBox::up-button {
     subcontrol-origin: border;
     subcontrol-position: top right;
-    background-color: #E8F4F8;
-    border-top-right-radius: 5px;
     width: 18px;
     height: 15px;
+    background: transparent;
+    border: none;
 }
 
 QDoubleSpinBox::up-button:hover {
-    background-color: #C2E0F0;
+    background-color: #E3F1FB;
+    border-top-right-radius: 5px;
 }
 
-QDoubleSpinBox::up-button:pressed {
-    background-color: #5FA8D3;
+QDoubleSpinBox::up-arrow {
+    image: url(:/Picture/SetPng/ui_arrow_up.png);
+    width: 10px;
+    height: 10px;
 }
 
-/* 向下按钮样式（减少数值） */
 QDoubleSpinBox::down-button {
     subcontrol-origin: border;
     subcontrol-position: bottom right;
-    background-color: #E8F4F8;
-    border-bottom-right-radius: 5px;
     width: 18px;
     height: 15px;
+    background: transparent;
+    border: none;
 }
 
 QDoubleSpinBox::down-button:hover {
-    background-color: #C2E0F0;
+    background-color: #E3F1FB;
+    border-bottom-right-radius: 5px;
 }
 
-QDoubleSpinBox::down-button:pressed {
-    background-color: #5FA8D3;
+QDoubleSpinBox::down-arrow {
+    image: url(:/Picture/SetPng/ui_arrow_down.png);
+    width: 10px;
+    height: 10px;
 }
 
-/* 禁用状态 */
-QDoubleSpinBox:disabled {
-    background-color: #E8F0F5;
-    border: 1px solid #C8E0F0;
-    color: #6A8EAE;
+QDoubleSpinBox:hover {
+    border: 1px solid #5FA8D3;
 }
 
-/* 聚焦状态 */
 QDoubleSpinBox:focus {
-    border: 2px solid #5FA8D3;
+    border: 1px solid #3A86A8;
+}
+
+QDoubleSpinBox:disabled {
+    background-color: #EEF4F9;
+    border: 1px solid #D5E3F0;
+    color: #7A99B3;
 }

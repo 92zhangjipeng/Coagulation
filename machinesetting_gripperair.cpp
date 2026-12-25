@@ -31,6 +31,13 @@
 #include <QLayoutItem>
 #include <QApplication>
 #include <QDesktopWidget>
+#include <QFontMetrics>
+#include <QRadioButton>
+#include <QTableView>
+#include <QAbstractButton>
+#include <QStyle>
+#include <QSet>
+#include <QPair>
 #include <algorithm>
 
 namespace {
@@ -2031,12 +2038,13 @@ static QFrame *makeCurveOptionCard(QWidget *parent, QCheckBox *box)
     card->setObjectName(QStringLiteral("curveOptionCard"));
     card->setStyleSheet(QStringLiteral(
                 "QFrame#curveOptionCard {"
-                " background: transparent;"
-                " border: none;"
+                " background: #F7FBFE;"
+                " border: 1px solid #DCE9F2;"
+                " border-radius: 8px;"
                 "}"
                 "QFrame#curveOptionCard[chosen=\"true\"] {"
-                " background: transparent;"
-                " border: none;"
+                " background: #EAF5FD;"
+                " border: 1px solid #7EC8F0;"
                 "}"));
     card->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
     card->setMinimumHeight(44);
@@ -2189,9 +2197,9 @@ void MachineSetting::applyClinicalSettingsChrome()
     ui->MachineSetList->setIndentation(18);
     ui->MachineSetList->setStyleSheet(QStringLiteral(
         "QTreeWidget {"
-        " background: #E8F4FD;"
+        " background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #F3F8FC, stop:1 #EAF3FA);"
         " border: none;"
-        " border-right: 1px solid #D4EAF5;"
+        " border-right: 1px solid #DDE8F0;"
         " font-size: 16px;"
         " color: #2C5F8A;"
         " outline: none;"
@@ -2203,14 +2211,15 @@ void MachineSetting::applyClinicalSettingsChrome()
         " border-radius: 6px;"
         " background: transparent;"
         "}"
-        "QTreeWidget::item:hover { background: #D4EAF5; color: #2C5F8A; }"
-        "QTreeWidget::item:selected { background: #B8DFF7; color: #2C5F8A; }"
-        "QTreeWidget::branch { background: #E8F4FD; }"));
+        "QTreeWidget::item:hover { background: #E2EEF8; color: #1A4D6B; }"
+        "QTreeWidget::item:selected { background: #D2E6F5; color: #1F4E79; }"
+        "QTreeWidget::branch { background: transparent; }"));
 
     QWidget *work = new QWidget(ui->widgetcenter);
     work->setObjectName(QStringLiteral("settingsWork"));
     work->setStyleSheet(QStringLiteral(
-        "QWidget#settingsWork { background: #E8F4FD; }"));
+        "QWidget#settingsWork {"
+        " background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #F2F7FC, stop:1 #EAF2F9); }"));
     QVBoxLayout *workLay = new QVBoxLayout(work);
     workLay->setContentsMargins(0, 0, 0, 0);
     workLay->setSpacing(0);
@@ -2218,7 +2227,8 @@ void MachineSetting::applyClinicalSettingsChrome()
     QFrame *head = new QFrame(work);
     head->setObjectName(QStringLiteral("settingsPageHead"));
     head->setStyleSheet(QStringLiteral(
-        "QFrame#settingsPageHead { background: #E8F4FD; border: none; border-bottom: 1px solid #D4EAF5; }"
+        "QFrame#settingsPageHead { background: #F7FBFD;"
+        " border: none; border-bottom: 1px solid #DDE8F0; }"
         "QLabel { background: transparent; border: none; }"));
     QVBoxLayout *headLay = new QVBoxLayout(head);
     headLay->setContentsMargins(20, 10, 20, 10);
@@ -2240,7 +2250,7 @@ void MachineSetting::applyClinicalSettingsChrome()
     ui->tabWidgetSetconfigure->setParent(work);
     ui->tabWidgetSetconfigure->setDocumentMode(true);
     ui->tabWidgetSetconfigure->setStyleSheet(QStringLiteral(
-        "QTabWidget::pane { border: none; background: #E8F4FD; }"));
+        "QTabWidget::pane { border: none; background: transparent; }"));
     workLay->addWidget(head);
     workLay->addWidget(ui->tabWidgetSetconfigure, 1);
     ui->horizontalLayout_center->addWidget(work, 1);
@@ -2287,23 +2297,25 @@ void MachineSetting::applyClinicalSettingsChrome()
 
     const QString groupQss = QStringLiteral(
         "QGroupBox {"
-        " background: transparent;"
-        " border: 1px solid #D4EAF5;"
-        " border-radius: 8px;"
-        " margin-top: 4px;"
-        " padding: 22px 8px 8px 8px;"
+        " background: #FFFFFF;"
+        " border: 1px solid #DCE9F2;"
+        " border-radius: 10px;"
+        " margin-top: 6px;"
+        " padding: 28px 12px 12px 12px;"
+        " font-family: 'Microsoft YaHei';"
+        " font-size: 15px;"
         " font-weight: 700;"
-        " color: #2C5F8A;"
+        " color: #1F4E79;"
         "}"
         "QGroupBox QCheckBox { background: transparent; border: none; }"
         "QGroupBox::title {"
         " subcontrol-origin: padding;"
         " subcontrol-position: top left;"
-        " left: 12px;"
-        " top: 2px;"
+        " left: 14px;"
+        " top: 6px;"
         " padding: 0 4px;"
         " background: transparent;"
-        " color: #2C5F8A;"
+        " color: #1F4E79;"
         "}"
         "QGroupBox QLabel { background-color: transparent; border: none; }"
         "QGroupBox QWidget#widgetFucn { background-color: transparent; border: none; }");
@@ -2324,7 +2336,839 @@ void MachineSetting::applyClinicalSettingsChrome()
         refreshSettingsPageTitle(m_childItem_0_1);
     }
 
+    applySettingsUnifiedTheme();
     placeSettingsWindow();
+}
+
+void MachineSetting::applySettingsUnifiedTheme()
+{
+    if (property("unifiedTheme").toBool()) {
+        return;
+    }
+    setProperty("unifiedTheme", true);
+
+    // 1) 侧栏：柔和浅蓝渐变底（不再用刺眼纯白）、右侧细分隔线、圆角选中项、蓝色展开箭头
+    ui->MachineSetList->setStyleSheet(QStringLiteral(
+        "QTreeWidget {"
+        " background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #F3F8FC, stop:1 #EAF3FA);"
+        " border: none;"
+        " border-right: 1px solid #DDE8F0;"
+        " font-family: 'Microsoft YaHei';"
+        " font-size: 15px;"
+        " color: #2C5F8A;"
+        " outline: none;"
+        " padding: 10px 0;"
+        "}"
+        "QTreeWidget::item {"
+        " padding: 8px 10px;"
+        " margin: 2px 10px;"
+        " border-radius: 6px;"
+        " color: #2C5F8A;"
+        " background: transparent;"
+        "}"
+        "QTreeWidget::item:hover { background: #E2EEF8; color: #1A4D6B; }"
+        "QTreeWidget::item:selected { background: #D2E6F5; color: #1F4E79; font-weight: 600; }"
+        "QTreeWidget::branch { background: transparent; }"
+        "QTreeWidget::branch:closed:has-children { image: url(:/Picture/SetPng/ui_tree_closed.png); }"
+        "QTreeWidget::branch:open:has-children { image: url(:/Picture/SetPng/ui_tree_open.png); }"));
+
+    // 2) 右侧工作区：柔和浅蓝渐变底 + 白色页头卡片 + 纯白页面卡片
+    if (QWidget *work = findChild<QWidget *>(QStringLiteral("settingsWork"))) {
+        work->setStyleSheet(QStringLiteral(
+            "QWidget#settingsWork {"
+            " background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #F2F7FC, stop:1 #EAF2F9); }"
+            "QFrame#settingsPageHead {"
+            " background: #F7FBFD;"
+            " border: none;"
+            " border-bottom: 1px solid #DDE8F0;"
+            "}"
+            "QLabel { background: transparent; border: none; }"));
+    }
+    if (QFrame *head = findChild<QFrame *>(QStringLiteral("settingsPageHead"))) {
+        if (QLayout *headLay = head->layout()) {
+            headLay->setContentsMargins(22, 12, 22, 12);
+            headLay->setSpacing(2);
+        }
+    }
+    if (QLabel *path = findChild<QLabel *>(QStringLiteral("settingsPagePath"))) {
+        path->setStyleSheet(QStringLiteral(
+            "color: #7FA3BC; font-family: 'Microsoft YaHei'; font-size: 12px;"));
+    }
+    if (QLabel *title = findChild<QLabel *>(QStringLiteral("settingsPageTitle"))) {
+        title->setStyleSheet(QStringLiteral(
+            "color: #1F4E79; font-family: 'Microsoft YaHei'; font-size: 20px; font-weight: 700;"));
+    }
+
+    // LIS 页：按「连接 / 取数 / 推送 / 队列」分成卡片
+    if (ui->tab_LIS && ui->verticalLayout_19
+            && !ui->tab_LIS->property("lisCardsBuilt").toBool()) {
+        ui->tab_LIS->setProperty("lisCardsBuilt", true);
+        applyLisSettingsCards();
+    }
+    if (ui->tabWidgetSetconfigure) {
+        ui->tabWidgetSetconfigure->setStyleSheet(QStringLiteral(
+            "QTabWidget::pane { border: none; background: transparent; }"
+            "QWidget#tab_1, QWidget#tab_2, QWidget#MachineTestConfigure,"
+            " QWidget#tab_basicpara, QWidget#ChannelVale_display, QWidget#tab_6,"
+            " QWidget#tab_LIS, QWidget#tab_fucn, QWidget#tabPE,"
+            " QWidget#tab_configbloodpin, QWidget#tab_reagpin, QWidget#tab_hands,"
+            " QWidget#tab, QWidget#tab_channelDimmingHost { background: transparent; }"));
+    }
+
+    // 3) 根级统一排版：字体、字号、输入控件、按钮、表格、滚动条
+    const QString rootQss = QStringLiteral(
+        "\n* { font-family: 'Microsoft YaHei'; }"
+        "\nQLabel { color: #1A4D6B; font-size: 14px; background: transparent; border: none; }"
+        "\nQLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {"
+        "  background: #FFFFFF; color: #1A4D6B; font-size: 14px;"
+        "  border: 1px solid #AACDE2; border-radius: 6px; padding: 4px 8px; min-height: 24px;"
+        "}"
+        "\nQLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover { border-color: #5FA8D3; }"
+        "\nQLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus { border-color: #3A86A8; }"
+        "\nQComboBox { padding: 4px 26px 4px 8px; }"
+        "\nQComboBox::drop-down {"
+        "  subcontrol-origin: padding; subcontrol-position: top right; width: 22px;"
+        "  border-left: 1px solid #D9E7F2; background: transparent;"
+        "}"
+        "\nQComboBox::down-arrow { image: url(:/Picture/SetPng/ui_arrow_down.png); width: 12px; height: 12px; }"
+        "\nQSpinBox, QDoubleSpinBox { padding-right: 24px; }"
+        "\nQSpinBox::up-button, QDoubleSpinBox::up-button {"
+        "  subcontrol-origin: border; subcontrol-position: top right;"
+        "  width: 18px; height: 15px; background: transparent; border: none;"
+        "}"
+        "\nQSpinBox::down-button, QDoubleSpinBox::down-button {"
+        "  subcontrol-origin: border; subcontrol-position: bottom right;"
+        "  width: 18px; height: 15px; background: transparent; border: none;"
+        "}"
+        "\nQSpinBox::up-arrow, QDoubleSpinBox::up-arrow {"
+        "  image: url(:/Picture/SetPng/ui_arrow_up.png); width: 10px; height: 10px;"
+        "}"
+        "\nQSpinBox::down-arrow, QDoubleSpinBox::down-arrow {"
+        "  image: url(:/Picture/SetPng/ui_arrow_down.png); width: 10px; height: 10px;"
+        "}"
+        "\nQCheckBox { color: #1A4D6B; font-size: 14px; spacing: 8px; background: transparent; border: none; }"
+        "\nQCheckBox::indicator { width: 24px; height: 24px; }"
+        "\nQCheckBox::indicator:unchecked { image: url(:/Picture/SetPng/ui_check_unchecked.png); }"
+        "\nQCheckBox::indicator:unchecked:hover { image: url(:/Picture/SetPng/ui_check_unchecked_hover.png); }"
+        "\nQCheckBox::indicator:checked { image: url(:/Picture/SetPng/ui_check_checked.png); }"
+        "\nQCheckBox::indicator:checked:hover { image: url(:/Picture/SetPng/ui_check_checked_hover.png); }"
+        "\nQCheckBox::indicator:unchecked:disabled { image: url(:/Picture/SetPng/ui_check_disabled.png); }"
+        "\nQCheckBox::indicator:checked:disabled { image: url(:/Picture/SetPng/ui_check_checked_disabled.png); }"
+        "\nQRadioButton { color: #1A4D6B; font-size: 14px; spacing: 8px; background: transparent; border: none; }"
+        "\nQPushButton, QToolButton {"
+        "  background: #5FA8D3; color: #FFFFFF; font-size: 14px; font-weight: 600;"
+        "  border: 1px solid #4A97C0; border-radius: 7px; padding: 4px 14px; min-height: 24px;"
+        "}"
+        "\nQPushButton:hover, QToolButton:hover { background: #4A97C0; border-color: #3A86A8; }"
+        "\nQPushButton:pressed, QToolButton:pressed { background: #3A86A8; border-color: #2C6D8A; }"
+        "\nQPushButton:disabled, QToolButton:disabled {"
+        "  background: #C5DFEE; border-color: #B8D6E8; color: #EEF6FB;"
+        "}"
+        "\nQTableWidget, QTableView {"
+        "  background: #FFFFFF; alternate-background-color: #F5FAFD;"
+        "  gridline-color: #E3EEF6; font-size: 13px; color: #1A4D6B;"
+        "  border: 1px solid #DCE9F2; border-radius: 8px; outline: none;"
+        "  selection-background-color: #D6ECFA; selection-color: #1A4D6B;"
+        "}"
+        "\nQHeaderView::section {"
+        "  background: #E8F3FB; color: #1F4E79; padding: 7px 8px;"
+        "  border: none; border-right: 1px solid #D6E6F1; border-bottom: 1px solid #D6E6F1;"
+        "  font-size: 13px; font-weight: 600;"
+        "}"
+        "\nQListWidget {"
+        "  background: #FFFFFF; color: #1A4D6B; font-size: 14px;"
+        "  border: 1px solid #DCE9F2; border-radius: 8px; outline: none;"
+        "  alternate-background-color: #F5FAFD;"
+        "}"
+        "\nQListWidget::item { padding: 6px 8px; }"
+        "\nQListWidget::item:selected { background: #D6ECFA; color: #1A4D6B; }"
+        "\nQScrollArea { background: transparent; border: none; }"
+        "\nQScrollBar:vertical { background: transparent; width: 8px; margin: 2px; }"
+        "\nQScrollBar::handle:vertical { background: #C2D8E7; border-radius: 4px; min-height: 28px; }"
+        "\nQScrollBar::handle:vertical:hover { background: #8FB6CF; }"
+        "\nQScrollBar:horizontal { background: transparent; height: 8px; margin: 2px; }"
+        "\nQScrollBar::handle:horizontal { background: #C2D8E7; border-radius: 4px; min-width: 28px; }"
+        "\nQScrollBar::handle:horizontal:hover { background: #8FB6CF; }"
+        "\nQScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }"
+        "\nQScrollBar::add-page, QScrollBar::sub-page { background: transparent; }"
+        "\nQCheckBox, QRadioButton { background: transparent; }"
+        "\nQWidget[settingsSurface=\"true\"] { background: transparent; border: none; }");
+    setStyleSheet(styleSheet() + rootQss);
+
+    // 纯 QWidget 容器让底层页面底色透出，避免旧 QSS 的 #E8F4FD 块状色差
+    const QList<QWidget *> allWidgets = findChildren<QWidget *>();
+    for (QWidget *w : allWidgets) {
+        if (!w || w->objectName().startsWith(QLatin1String("qt_"))) {
+            continue;
+        }
+        if (qstrcmp(w->metaObject()->className(), "QWidget") != 0) {
+            continue;
+        }
+        if (w->property("settingsSurface").toBool()) {
+            continue;
+        }
+        w->setProperty("settingsSurface", true);
+        if (QStyle *st = w->style()) {
+            st->unpolish(w);
+            st->polish(w);
+        }
+    }
+
+    applySettingsPageCards();
+    applySettingsButtonSizes();
+}
+
+void MachineSetting::applySettingsPageCards()
+{
+    // 用户管理：两块分组不再固定高度，列表与按钮列并排铺满
+    if (ui->groupBox_usermanagement) {
+        ui->groupBox_usermanagement->setMaximumHeight(QWIDGETSIZE_MAX);
+        ui->groupBox_usermanagement->setMinimumHeight(180);
+        if (ui->listWidget_user) {
+            ui->listWidget_user->setMaximumHeight(QWIDGETSIZE_MAX);
+            ui->listWidget_user->setMinimumHeight(150);
+        }
+        if (ui->widget_Btngroup) {
+            ui->widget_Btngroup->setMaximumHeight(QWIDGETSIZE_MAX);
+            if (QLayout *lay = ui->widget_Btngroup->layout()) {
+                lay->setSpacing(10);
+            }
+        }
+    }
+    if (ui->groupBox_printReport) {
+        ui->groupBox_printReport->setMaximumHeight(QWIDGETSIZE_MAX);
+        if (QGridLayout *lay = qobject_cast<QGridLayout *>(ui->groupBox_printReport->layout())) {
+            lay->setHorizontalSpacing(14);
+            lay->setVerticalSpacing(10);
+        }
+        if (ui->label_printFormHint) {
+            ui->label_printFormHint->setStyleSheet(QStringLiteral(
+                "color: #7FA3BC; font-size: 12px; padding-top: 4px;"));
+        }
+    }
+
+    // 管理信息：顶部工具条做成轻卡片，表格占满剩余高度
+    if (ui->widget_Info_0) {
+        ui->widget_Info_0->setStyleSheet(QStringLiteral(
+            "QWidget#widget_Info_0 { background: #FFFFFF; border: 1px solid #DCE9F2; border-radius: 8px; }"));
+        ui->widget_Info_0->setMinimumHeight(56);
+        ui->widget_Info_0->setMaximumHeight(64);
+        if (QLayout *lay = ui->widget_Info_0->layout()) {
+            lay->setContentsMargins(12, 8, 12, 8);
+            lay->setSpacing(10);
+        }
+    }
+    if (ui->widget_Info) {
+        ui->widget_Info->setStyleSheet(QStringLiteral(
+            "QWidget#widget_Info { background: #FFFFFF; border: 1px solid #DCE9F2; border-radius: 8px; }"));
+        if (QLayout *lay = ui->widget_Info->layout()) {
+            lay->setContentsMargins(12, 8, 12, 8);
+            lay->setSpacing(10);
+        }
+    }
+    if (ui->widget_info2) {
+        if (QLayout *lay = ui->widget_info2->layout()) {
+            lay->setContentsMargins(0, 6, 0, 0);
+            lay->setSpacing(10);
+        }
+    }
+    if (ui->tabWidget_info) {
+        ui->tabWidget_info->setStyleSheet(QStringLiteral(
+            "QTabWidget::pane { border: none; background: transparent; }"
+            "QWidget { background: transparent; }"));
+        for (int i = 0; i < ui->tabWidget_info->count(); ++i) {
+            if (QWidget *page = ui->tabWidget_info->widget(i)) {
+                if (QLayout *lay = page->layout()) {
+                    lay->setContentsMargins(0, 8, 0, 0);
+                }
+            }
+        }
+    }
+    for (QTableWidget *table : m_tableList) {
+        if (table) {
+            table->setMinimumHeight(160);
+        }
+    }
+    // 管理信息底部“添加 / 删除”按钮：.ui 里把高度限死在 30–35，14px 字体下略被裁切
+    if (ui->widget_info2) {
+        ui->widget_info2->setMinimumHeight(52);
+        ui->widget_info2->setMaximumHeight(QWIDGETSIZE_MAX);
+        if (QLayout *lay = ui->widget_info2->layout()) {
+            lay->setContentsMargins(12, 8, 12, 4);
+            lay->setSpacing(12);
+        }
+    }
+    if (ui->toolButton_ADD) {
+        ui->toolButton_ADD->setMinimumSize(96, 36);
+        ui->toolButton_ADD->setMaximumHeight(40);
+        ui->toolButton_ADD->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    }
+    if (ui->toolButton_Delete) {
+        ui->toolButton_Delete->setMinimumSize(96, 36);
+        ui->toolButton_Delete->setMaximumHeight(40);
+        ui->toolButton_Delete->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    }
+
+    // 通道状态：开关卡片白底、圆角、内边距统一
+    if (ui->usechannel) {
+        ui->usechannel->setMaximumHeight(QWIDGETSIZE_MAX);
+        if (ui->gridLayout_11) {
+            ui->gridLayout_11->setContentsMargins(0, 0, 0, 0);
+            ui->gridLayout_11->setHorizontalSpacing(14);
+        }
+        const QList<QFrame *> cards = ui->usechannel->findChildren<QFrame *>(
+                    QStringLiteral("moduleChannelCard"));
+        for (QFrame *card : cards) {
+            card->setStyleSheet(QStringLiteral(
+                "QFrame#moduleChannelCard {"
+                " background: #FFFFFF;"
+                " border: 1px solid #DCE9F2;"
+                " border-radius: 10px;"
+                "}"));
+        }
+        const QList<QFrame *> heads = ui->usechannel->findChildren<QFrame *>(
+                    QStringLiteral("moduleHeadBar"));
+        for (QFrame *bar : heads) {
+            bar->setStyleSheet(QStringLiteral(
+                "QFrame#moduleHeadBar {"
+                " background: #EAF4FB;"
+                " border: none;"
+                " border-top-left-radius: 9px;"
+                " border-top-right-radius: 9px;"
+                "}"));
+        }
+    }
+    if (ui->disposition_value) {
+        ui->disposition_value->setMaximumHeight(QWIDGETSIZE_MAX);
+        ui->disposition_value->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+        if (ui->gridLayout) {
+            ui->gridLayout->setContentsMargins(14, 24, 14, 12);
+            ui->gridLayout->setHorizontalSpacing(12);
+            ui->gridLayout->setVerticalSpacing(8);
+        }
+        if (ui->horizontalLayout_13) {
+            ui->horizontalLayout_13->setSpacing(18);
+        }
+    }
+    if (ui->okandcancelbtn) {
+        ui->okandcancelbtn->setMaximumHeight(QWIDGETSIZE_MAX);
+        if (QLayout *lay = ui->okandcancelbtn->layout()) {
+            lay->setContentsMargins(0, 6, 0, 0);
+            lay->setSpacing(10);
+        }
+    }
+    if (ui->Machine_conf_save) {
+        ui->Machine_conf_save->setMinimumSize(120, 36);
+        ui->Machine_conf_save->setMaximumSize(160, 40);
+        ui->Machine_conf_save->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    }
+    if (ui->toolButton_Cancel) {
+        ui->toolButton_Cancel->setMinimumSize(120, 36);
+        ui->toolButton_Cancel->setMaximumSize(160, 40);
+        ui->toolButton_Cancel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    }
+
+    // 通道值：模组卡片白底、内边距统一
+    if (ui->ChannelVale_display) {
+        ui->ChannelVale_display->setStyleSheet(QStringLiteral(
+            "QWidget#ChannelVale_display { background: transparent; border: none; }"));
+        const QList<QWidget *> mods = ui->ChannelVale_display->findChildren<QWidget *>();
+        for (QWidget *mod : mods) {
+            if (!mod || !mod->property("channelRowCard").toBool()) {
+                continue;
+            }
+            mod->setStyleSheet(QStringLiteral(
+                "QWidget[channelRowCard=\"true\"] {"
+                " background: #FFFFFF;"
+                " border: 1px solid #DCE9F2;"
+                " border-radius: 10px;"
+                "}"));
+        }
+    }
+    if (QLabel *hint = findChild<QLabel *>(QStringLiteral("channelValuePageHint"))) {
+        hint->setStyleSheet(QStringLiteral(
+            "QLabel#channelValuePageHint {"
+            " color: #5A7F98; background: #FFFFFF; border: 1px solid #DCE9F2;"
+            " border-radius: 8px; padding: 9px 12px; font-size: 13px;"
+            "}"));
+    }
+    if (ui->label_displayReminder) {
+        ui->label_displayReminder->setStyleSheet(QStringLiteral(
+            "color: #2C5F8A; font-size: 13px; background: transparent; border: none;"));
+    }
+
+    // 维护参数内的二级页签：圆角胶囊页签
+    if (ui->tabWidget_config) {
+        if (QTabBar *bar = ui->tabWidget_config->tabBar()) {
+            bar->setExpanding(false);
+            bar->setUsesScrollButtons(false);
+        }
+        ui->tabWidget_config->setStyleSheet(QStringLiteral(
+            "QTabWidget::pane { border: none; background: transparent; margin-top: 10px; }"
+            "QTabBar { background: transparent; border: none; }"
+            "QTabBar::tab {"
+            " min-width: 108px; height: 34px; margin: 0 8px 0 0; padding: 0 14px;"
+            " background: #E3EEF6; border: 1px solid #D6E6F1; border-radius: 17px;"
+            " color: #4A728E; font-family: 'Microsoft YaHei'; font-size: 14px;"
+            "}"
+            "QTabBar::tab:hover:!selected { background: #EEF6FC; color: #1F4E79; }"
+            "QTabBar::tab:selected {"
+            " background: #FFFFFF; color: #1F4E79; border: 1px solid #7EC8F0; font-weight: 700;"
+            "}"));
+    }
+
+    // 校准页底部登录条：白色卡片 + 居中输入
+    if (ui->widget_loginpassword) {
+        ui->widget_loginpassword->setStyleSheet(QStringLiteral(
+            "QWidget#widget_loginpassword { background: #FFFFFF; border: none;"
+            " border-top: 1px solid #DCE9F2; }"));
+        // 把原来的两行网格（标签/输入框一行、按钮下方另起一行）改成单行水平布局，
+        // 让“维护密码”标签、输入框和“登入维护(F4)”按钮在同一水平线上对齐
+        if (QLayout *oldLoginLay = ui->widget_loginpassword->layout()) {
+            while (QLayoutItem *it = oldLoginLay->takeAt(0)) {
+                if (QLayout *nested = it->layout()) {
+                    while (QLayoutItem *sub = nested->takeAt(0)) {
+                        delete sub;
+                    }
+                    delete nested;
+                } else {
+                    delete it;
+                }
+            }
+            delete oldLoginLay;
+        }
+        ui->gridLayout_4 = nullptr;
+        ui->gridLayout_3 = nullptr;
+        QHBoxLayout *loginRow = new QHBoxLayout(ui->widget_loginpassword);
+        loginRow->setContentsMargins(12, 8, 12, 8);
+        loginRow->setSpacing(12);
+        loginRow->addStretch(1);
+        if (ui->label_maintenance) {
+            ui->label_maintenance->setText(gtr(u8"维护密码"));
+            ui->label_maintenance->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            ui->label_maintenance->setStyleSheet(QStringLiteral(
+                "QLabel { color: #1F4E79; font-size: 14px; background: transparent; border: none; padding-right: 4px; }"));
+            ui->label_maintenance->setMaximumWidth(QWIDGETSIZE_MAX);
+            ui->label_maintenance->setMinimumWidth(0);
+            loginRow->addWidget(ui->label_maintenance, 0, Qt::AlignVCenter);
+        }
+        if (ui->lineEdit_maintenance) {
+            ui->lineEdit_maintenance->setMinimumWidth(180);
+            ui->lineEdit_maintenance->setMaximumWidth(240);
+            ui->lineEdit_maintenance->setMinimumHeight(34);
+            loginRow->addWidget(ui->lineEdit_maintenance, 0, Qt::AlignVCenter);
+        }
+        if (ui->pushButton_maintenance) {
+            ui->pushButton_maintenance->setMinimumWidth(120);
+            ui->pushButton_maintenance->setMaximumWidth(140);
+            ui->pushButton_maintenance->setMinimumHeight(34);
+            loginRow->addWidget(ui->pushButton_maintenance, 0, Qt::AlignVCenter);
+        }
+        loginRow->addStretch(1);
+    }
+    if (ui->toolButton_Import) {
+        ui->toolButton_Import->setMinimumSize(96, 34);
+        ui->toolButton_Import->setMaximumHeight(38);
+    }
+    if (ui->toolButton_export) {
+        ui->toolButton_export->setMinimumSize(96, 34);
+        ui->toolButton_export->setMaximumHeight(38);
+    }
+    // 校准页：外包滚动区，避免维护模式固定高度时几组卡片被压扁挤在一起
+    if (ui->tab && ui->tabWidget_config && !ui->tab->property("calibInScroll").toBool()) {
+        const int calibIdx = ui->tabWidget_config->indexOf(ui->tab);
+        if (calibIdx >= 0) {
+            const QString title = ui->tabWidget_config->tabText(calibIdx);
+            ui->tabWidget_config->removeTab(calibIdx);
+            QScrollArea *scroll = new QScrollArea(ui->tabWidget_config);
+            scroll->setObjectName(QStringLiteral("calibScroll"));
+            scroll->setWidgetResizable(true);
+            scroll->setFrameShape(QFrame::NoFrame);
+            scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+            scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+            scroll->setStyleSheet(QStringLiteral(
+                "QScrollArea#calibScroll { background: transparent; border: none; }"
+                "QScrollArea#calibScroll > QWidget > QWidget { background: transparent; }"));
+            ui->tab->setProperty("calibInScroll", true);
+            scroll->setWidget(ui->tab);
+            ui->tabWidget_config->insertTab(calibIdx, scroll, title);
+        }
+    }
+    // 校准页：外层分组卡片留白收紧，避免嵌套分组把控件挤在一起
+    if (ui->gridLayout_7) {
+        ui->gridLayout_7->setContentsMargins(0, 0, 0, 0);
+        ui->gridLayout_7->setHorizontalSpacing(16);
+        ui->gridLayout_7->setVerticalSpacing(14);
+        ui->gridLayout_7->setColumnStretch(0, 1);
+        ui->gridLayout_7->setColumnStretch(1, 1);
+    }
+    if (ui->groupBox_curvepara) {
+        // 恢复最小高度，避免被二级页签的固定高度压缩后卡片挤成一团
+        ui->groupBox_curvepara->setMinimumHeight(460);
+        ui->groupBox_curvepara->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+        if (ui->verticalLayout_7) {
+            ui->verticalLayout_7->setContentsMargins(12, 10, 12, 12);
+            ui->verticalLayout_7->setSpacing(12);
+        }
+    }
+    const QList<QGroupBox *> innerCurveBoxes = {
+        ui->groupBox_4, ui->groupBox_3, ui->groupBox_6
+    };
+    for (QGroupBox *box : innerCurveBoxes) {
+        if (!box) {
+            continue;
+        }
+        box->setMinimumHeight(0);
+        box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+        box->setStyleSheet(QStringLiteral(
+            "QGroupBox {"
+            " background: #F7FBFE;"
+            " border: 1px solid #DCE9F2;"
+            " border-radius: 8px;"
+            " margin-top: 6px;"
+            " padding: 26px 10px 10px 10px;"
+            " font-family: 'Microsoft YaHei';"
+            " font-size: 14px;"
+            " font-weight: 700;"
+            " color: #1F4E79;"
+            "}"
+            "QGroupBox::title {"
+            " subcontrol-origin: padding;"
+            " subcontrol-position: top left;"
+            " left: 12px; top: 5px;"
+            " padding: 0 4px;"
+            " background: transparent;"
+            " color: #1F4E79;"
+            "}"
+            "QLabel { background: transparent; border: none; }"));
+    }
+    if (ui->horizontalLayout) {
+        ui->horizontalLayout->setContentsMargins(10, 8, 10, 8);
+        ui->horizontalLayout->setSpacing(10);
+    }
+    if (ui->verticalLayout_6) {
+        ui->verticalLayout_6->setContentsMargins(10, 8, 10, 8);
+        ui->verticalLayout_6->setSpacing(8);
+    }
+    if (ui->verticalLayout_9) {
+        ui->verticalLayout_9->setContentsMargins(10, 8, 10, 8);
+        ui->verticalLayout_9->setSpacing(8);
+    }
+    if (ui->groupBoxShowPPPinit) {
+        ui->groupBoxShowPPPinit->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+        ui->groupBoxShowPPPinit->setMinimumHeight(460);
+        if (QVBoxLayout *pppLay = qobject_cast<QVBoxLayout *>(ui->groupBoxShowPPPinit->layout())) {
+            // 注意：initshowPPPinit() 会重建 groupBoxShowPPPinit 的布局，ui->verticalLayout_5 已失效
+            pppLay->setContentsMargins(12, 10, 12, 12);
+            pppLay->setSpacing(8);
+        }
+    }
+    if (ui->groupBox_setfile) {
+        ui->groupBox_setfile->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+        if (ui->horizontalLayout_8) {
+            ui->horizontalLayout_8->setContentsMargins(12, 8, 12, 10);
+            ui->horizontalLayout_8->setSpacing(10);
+        }
+    }
+    // 校准页底部登录条已单独定位，避免与上方分组挤在一起
+    if (ui->tab && ui->tab->layout()) {
+        ui->tab->layout()->setContentsMargins(0, 0, 0, 0);
+    }
+    if (ui->groupBox_setfile) {
+        ui->groupBox_setfile->setMaximumHeight(QWIDGETSIZE_MAX);
+    }
+    // 修正 .ui 里几处最小尺寸大于最大尺寸的控件，避免布局挤压
+    if (ui->comboBox_Category) {
+        ui->comboBox_Category->setMinimumHeight(32);
+        ui->comboBox_Category->setMaximumHeight(36);
+    }
+    if (ui->toolButton_viewSQL) {
+        ui->toolButton_viewSQL->setMinimumHeight(32);
+        ui->toolButton_viewSQL->setMaximumHeight(36);
+        ui->toolButton_viewSQL->setMinimumWidth(96);
+    }
+    if (ui->pushButton_saved) {
+        ui->pushButton_saved->setMinimumWidth(140);
+        ui->pushButton_saved->setMaximumWidth(200);
+    }
+    if (ui->pushButtonBloodPinParasave) {
+        ui->pushButtonBloodPinParasave->setMinimumHeight(36);
+        ui->pushButtonBloodPinParasave->setMaximumHeight(40);
+        ui->pushButtonBloodPinParasave->setMinimumWidth(140);
+        ui->pushButtonBloodPinParasave->setMaximumWidth(180);
+    }
+    if (ui->pushButtonsavedimming) {
+        ui->pushButtonsavedimming->setMinimumSize(132, 34);
+        ui->pushButtonsavedimming->setMaximumSize(170, 36);
+    }
+    if (ui->toolButton_oopenall) {
+        ui->toolButton_oopenall->setMinimumSize(120, 34);
+        ui->toolButton_oopenall->setMaximumSize(170, 36);
+    }
+    if (ui->widget_bottom && ui->widget_bottom->layout()) {
+        ui->widget_bottom->layout()->setContentsMargins(4, 4, 4, 4);
+    }
+    if (ui->widgetbloodsave && ui->widgetbloodsave->layout()) {
+        ui->widgetbloodsave->layout()->setContentsMargins(0, 6, 0, 0);
+    }
+    if (ui->widget_makesure && ui->widget_makesure->layout()) {
+        ui->widget_makesure->layout()->setContentsMargins(0, 6, 0, 0);
+    }
+    if (ui->widget_gripperok && ui->widget_gripperok->layout()) {
+        ui->widget_gripperok->layout()->setContentsMargins(0, 6, 0, 0);
+    }
+    if (ui->tableWidget_controlChn) {
+        ui->tableWidget_controlChn->setStyleSheet(QStringLiteral(
+            "QTableWidget {"
+            " background: #FFFFFF; gridline-color: #E7F0F7; font-size: 13px; color: #1A4D6B;"
+            " border: 1px solid #DCE9F2; border-radius: 8px; outline: none;"
+            "}"
+            "QHeaderView::section {"
+            " background: #E8F3FB; color: #1F4E79; padding: 7px 6px;"
+            " border: none; border-right: 1px solid #D6E6F1; border-bottom: 1px solid #D6E6F1;"
+            " font-size: 13px; font-weight: 600;"
+            "}"));
+    }
+    if (QTableView *refTable = qobject_cast<QTableView *>(ui->tableWidgetReferencevalue)) {
+        refTable->setMinimumHeight(320);
+    }
+
+    // LIS 页根布局由 applyLisSettingsCards() 重排
+    if (ui->tab_LIS && ui->verticalLayout_19) {
+        ui->verticalLayout_19->setContentsMargins(0, 0, 0, 0);
+        ui->verticalLayout_19->setSpacing(12);
+    }
+}
+
+void MachineSetting::applyLisSettingsCards()
+{
+    // 把 LIS 页平铺的控件收进：
+    //   卡片1 启用与连接（启用 LIS / 允许医院取数 / 取数端口 / 取数地址）
+    //   卡片2 主动推送（LIS 地址 / 端口 / 编码 / 发送接收标识 / 超时 / 重试）
+    //   卡片3 发送队列（状态 + 表格 + 操作按钮）
+    QVBoxLayout *root = ui->verticalLayout_19;
+    if (!root) {
+        return;
+    }
+    QWidget *host = ui->tab_LIS;
+
+    // 取出根布局里所有项，按控件/布局重新分发
+    QList<QLayoutItem *> items;
+    while (root->count() > 0) {
+        items.append(root->takeAt(0));
+    }
+
+    const auto makeCard = [host](const QString &title) -> QPair<QFrame *, QVBoxLayout *> {
+        QFrame *card = new QFrame(host);
+        card->setObjectName(QStringLiteral("settingsCard"));
+        card->setStyleSheet(QStringLiteral(
+            "QFrame#settingsCard { background: #FFFFFF; border: 1px solid #DCE9F2; border-radius: 10px; }"
+            "QLabel { background: transparent; border: none; }"));
+        QVBoxLayout *lay = new QVBoxLayout(card);
+        lay->setContentsMargins(18, 12, 18, 14);
+        lay->setSpacing(10);
+        QLabel *head = new QLabel(title, card);
+        head->setStyleSheet(QStringLiteral(
+            "color: #1F4E79; font-size: 15px; font-weight: 700; background: transparent; border: none;"));
+        lay->addWidget(head);
+        return qMakePair(card, lay);
+    };
+
+    std::function<void(QLayout *, QWidget *)> reparentLayoutWidgets;
+    reparentLayoutWidgets = [&reparentLayoutWidgets](QLayout *lay, QWidget *newParent) {
+        if (!lay) {
+            return;
+        }
+        for (int i = 0; i < lay->count(); ++i) {
+            QLayoutItem *it = lay->itemAt(i);
+            if (!it) {
+                continue;
+            }
+            if (QWidget *w = it->widget()) {
+                // setParent() 会隐藏控件；仅当原控件未显式隐藏时才恢复显示，
+                // 避免破坏 LisSettingsPage::showRow() 设置的按需隐藏行
+                const bool explicitHide = w->isHidden()
+                        && w->testAttribute(Qt::WA_WState_ExplicitShowHide);
+                w->setParent(newParent);
+                if (!explicitHide) {
+                    w->show();
+                }
+            } else if (QLayout *child = it->layout()) {
+                reparentLayoutWidgets(child, newParent);
+            }
+        }
+    };
+
+    const auto moveItemInto = [&reparentLayoutWidgets](QVBoxLayout *lay, QWidget *card, QLayoutItem *it) {
+        if (!it) {
+            return;
+        }
+        if (QWidget *w = it->widget()) {
+            const bool explicitHide = w->isHidden()
+                    && w->testAttribute(Qt::WA_WState_ExplicitShowHide);
+            w->setParent(card);
+            lay->addWidget(w);
+            if (!explicitHide) {
+                w->show();
+            }
+            delete it;                  // 仅删除 QWidgetItem 包装，不拥有控件
+        } else if (QLayout *l = it->layout()) {
+            // takeAt() 返回的就是布局对象本身，不能 delete，否则子控件会失去布局并挤在 (0,0)
+            lay->addLayout(l);
+            reparentLayoutWidgets(l, card);
+        } else if (QSpacerItem *sp = it->spacerItem()) {
+            lay->addItem(sp);
+            delete it;
+        }
+    };
+
+    // 先建立三张卡片
+    QPair<QFrame *, QVBoxLayout *> connectCard = makeCard(gtr(u8"连接与取数"));
+    QPair<QFrame *, QVBoxLayout *> pushCard = makeCard(gtr(u8"主动推送"));
+    QPair<QFrame *, QVBoxLayout *> queueCard = makeCard(gtr(u8"发送队列与状态"));
+
+    // 归类现有控件
+    const QSet<QObject *> connectNames = {
+        ui->checkBox_lisEnabled, ui->checkBox_lisPull, ui->formLayout_lisPull
+    };
+    const QSet<QObject *> pushNames = {
+        ui->checkBox_lisPush, ui->checkBox_lisOnComplete, ui->checkBox_lisOnReview,
+        ui->formLayout_lisPush
+    };
+    const QSet<QObject *> queueNames = {
+        ui->horizontalLayout_lisButtons, ui->label_lisStatus, ui->tableWidget_lisOutbox
+    };
+
+    for (QLayoutItem *it : items) {
+        if (!it) {
+            continue;
+        }
+        QObject *key = nullptr;
+        if (QWidget *w = it->widget()) {
+            key = w;
+        } else if (QLayout *l = it->layout()) {
+            key = l;
+        }
+        if (key && connectNames.contains(key)) {
+            moveItemInto(connectCard.second, connectCard.first, it);
+        } else if (key && pushNames.contains(key)) {
+            moveItemInto(pushCard.second, pushCard.first, it);
+        } else if (key && queueNames.contains(key)) {
+            moveItemInto(queueCard.second, queueCard.first, it);
+        } else if (it->spacerItem()) {
+            delete it;
+            continue;
+        } else {
+            // 未知项保底放回连接卡片
+            moveItemInto(connectCard.second, connectCard.first, it);
+        }
+    }
+
+    // 把「推送」里的表单再分成左右两列，减少纵向高度
+    if (ui->formLayout_lisPush) {
+        ui->formLayout_lisPush->setHorizontalSpacing(14);
+        ui->formLayout_lisPush->setVerticalSpacing(10);
+        ui->formLayout_lisPush->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        ui->formLayout_lisPush->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        ui->formLayout_lisPush->setRowWrapPolicy(QFormLayout::DontWrapRows);
+    }
+    if (ui->formLayout_lisPull) {
+        ui->formLayout_lisPull->setHorizontalSpacing(14);
+        ui->formLayout_lisPull->setVerticalSpacing(10);
+        ui->formLayout_lisPull->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        ui->formLayout_lisPull->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        ui->formLayout_lisPull->setRowWrapPolicy(QFormLayout::DontWrapRows);
+    }
+    // 让卡片内的表单字段有合理宽度且不被压缩
+    const QList<QWidget *> lisFields = {
+        ui->spinBox_lisPullPort, ui->comboBox_lisProtocol, ui->lineEdit_lisHost,
+        ui->spinBox_lisPushPort, ui->comboBox_lisCharset, ui->lineEdit_lisSendApp,
+        ui->lineEdit_lisSendFacility, ui->lineEdit_lisRecvApp, ui->lineEdit_lisRecvFacility,
+        ui->spinBox_lisTimeout, ui->spinBox_lisRetry
+    };
+    for (QWidget *field : lisFields) {
+        if (field) {
+            field->setMinimumHeight(32);
+            field->setMinimumWidth(160);
+            field->setMaximumWidth(420);
+        }
+    }
+    if (ui->label_lisStatus) {
+        ui->label_lisStatus->setMinimumHeight(24);
+        ui->label_lisStatus->setWordWrap(true);
+    }
+    // 勾选项放在同一行（标题固定在 index 0，插到 index 1 紧跟标题）
+    if (QHBoxLayout *topFlags = new QHBoxLayout()) {
+        topFlags->setSpacing(16);
+        for (QCheckBox *box : { ui->checkBox_lisEnabled, ui->checkBox_lisPull }) {
+            if (!box) {
+                continue;
+            }
+            connectCard.second->removeWidget(box);
+            box->setParent(connectCard.first);
+            topFlags->addWidget(box);
+        }
+        topFlags->addStretch(1);
+        connectCard.second->insertLayout(1, topFlags);
+    }
+    if (QHBoxLayout *pushFlags = new QHBoxLayout()) {
+        pushFlags->setSpacing(16);
+        for (QCheckBox *box : { ui->checkBox_lisPush, ui->checkBox_lisOnComplete, ui->checkBox_lisOnReview }) {
+            if (!box) {
+                continue;
+            }
+            pushCard.second->removeWidget(box);
+            box->setParent(pushCard.first);
+            pushFlags->addWidget(box);
+        }
+        pushFlags->addStretch(1);
+        pushCard.second->insertLayout(1, pushFlags);
+    }
+
+    // 队列卡片：表格铺满剩余高度
+    if (ui->tableWidget_lisOutbox) {
+        ui->tableWidget_lisOutbox->setMinimumHeight(160);
+        queueCard.second->setStretchFactor(ui->tableWidget_lisOutbox, 1);
+    }
+    // 连接卡片与推送卡片左右并排，避免 10+ 行表单项纵向堆叠把页面挤满
+    QHBoxLayout *topRow = new QHBoxLayout();
+    topRow->setSpacing(14);
+    topRow->setContentsMargins(0, 0, 0, 0);
+    topRow->addWidget(connectCard.first, 1);
+    topRow->addWidget(pushCard.first, 1);
+    root->addLayout(topRow, 0);
+    root->addWidget(queueCard.first, 1);
+    root->setStretchFactor(queueCard.first, 1);
+}
+
+void MachineSetting::applySettingsButtonSizes()
+{
+    // 设置窗口内的文字按钮不要被公共 QSS 的固定 130x32 截断
+    const QList<QAbstractButton *> buttons = findChildren<QAbstractButton *>();
+    for (QAbstractButton *button : buttons) {
+        if (!button || qobject_cast<QRadioButton *>(button) || qobject_cast<QCheckBox *>(button)) {
+            continue;
+        }
+        if (button->property("settingsSized").toBool()) {
+            continue;
+        }
+        button->setProperty("settingsSized", true);
+        const QSizePolicy::Policy h = button->sizePolicy().horizontalPolicy();
+        if (h == QSizePolicy::Fixed) {
+            continue;
+        }
+        const QString text = button->text();
+        QFont font = button->font();
+        font.setPixelSize(14);
+        const QFontMetrics fm(font);
+        const int need = fm.width(text) + 36;
+        if (need > 100 && button->maximumWidth() >= need) {
+            button->setMinimumWidth(qMin(need, 220));
+        }
+        if (button->minimumHeight() < 32 && button->maximumHeight() >= 32) {
+            button->setMinimumHeight(32);
+        }
+    }
 }
 
 void MachineSetting::placeSettingsWindow()

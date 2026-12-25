@@ -365,6 +365,14 @@ void MachineSetting::_initpara()
 
     installParameterHints();
     applyClinicalSettingsChrome();
+    if (ui->tab_LIS && !ui->tab_LIS->property("lisChromeApplied").toBool()) {
+        ui->tab_LIS->setProperty("lisChromeApplied", true);
+        // 去掉 tab_LIS 内联旧样式（13px 字号/旧表头配色），交由统一主题接管
+        ui->tab_LIS->setStyleSheet(QStringLiteral("QWidget#tab_LIS { background: transparent; border: none; }"));
+        if (QLayout *lisLay = ui->tab_LIS->layout()) {
+            lisLay->setContentsMargins(0, 0, 0, 0);
+        }
+    }
 }
 
 
@@ -568,11 +576,11 @@ void MachineSetting::refreshChannelValuePageLayout()
 void MachineSetting::initSheet()
 {
 
-    QFile styleFile(":/Picture/SetPng/wholePushbutton.qss");
-    if(styleFile.open(QIODevice::ReadOnly)) {
-          m_settButtonQss = QLatin1String(styleFile.readAll());
-          styleFile.close();
-    }
+    // 设置窗口内的按钮统一由 applySettingsUnifiedTheme() 接管，
+    // 不再套用 wholePushbutton.qss / wholeToolButton.qss 的固定 130x32 宽高，
+    // 避免“写入血样针参数”“登录维护(F4)”等长文字按钮被截断。
+    m_settButtonQss.clear();
+    m_setToolButtonQss.clear();
 
     QHash<QPushButton*, QString> pushButtonList = {
          {ui->pushButton_ADD,    tr("添加用户")},
@@ -590,16 +598,11 @@ void MachineSetting::initSheet()
     for (auto it = pushButtonList.cbegin(); it != pushButtonList.cend(); ++it) {
          QPushButton* button = it.key();
          QString text = it.value();
-         // 使用button和text进行操作
-         button->setStyleSheet(m_settButtonQss);
+         // 统一主题接管样式，这里只设置按钮文字
+         button->setStyleSheet(QString());
          button->setText(text);
     }
 
-    QFile styleFileToolBtn(":/Picture/SetPng/wholeToolButton.qss");
-    if(styleFileToolBtn.open(QIODevice::ReadOnly)) {
-          m_setToolButtonQss = QLatin1String(styleFileToolBtn.readAll());
-          styleFileToolBtn.close();
-    }
     QHash<QToolButton*, QString> toolButtonList = {
          {ui->toolButton_Import,    tr("导入坐标文件")},
          {ui->toolButton_export, tr("导出坐标文件")},
@@ -615,7 +618,7 @@ void MachineSetting::initSheet()
     for (auto it = toolButtonList.cbegin(); it != toolButtonList.cend(); ++it) {
          QToolButton* toolbutton = it.key();
          QString text = it.value();
-         toolbutton->setStyleSheet(m_setToolButtonQss);
+         toolbutton->setStyleSheet(QString());
          toolbutton->setText(text);
     }
 

@@ -257,6 +257,10 @@ private:
     void installParameterHints();
     void relayoutEquipmentPages();
     void applyClinicalSettingsChrome();
+    void applySettingsUnifiedTheme();
+    void applySettingsPageCards();
+    void applySettingsButtonSizes();
+    void applyLisSettingsCards();
     void frameNeedleConfigPages();
     void relayoutCurveModePage();
     void refreshSettingsPageTitle(QTreeWidgetItem *item);

@@ -1,59 +1,69 @@
-/* QSpinBox 主控件样式 - 医疗浅蓝版（带图像按钮） */
+/* QSpinBox 主控件样式 - 医疗浅蓝版 */
 QSpinBox {
     padding-top: 2px;
     padding-bottom: 2px;
     padding-left: 8px;
-    padding-right: 25px;
+    padding-right: 24px;
     border: 1px solid #AACDE2;
     background-color: #FFFFFF;
     border-radius: 6px;
     selection-color: white;
     selection-background-color: #5FA8D3;
-    font-family: '微软雅黑', '楷体', 'KaiTi', sans-serif;
+    font-family: 'Microsoft YaHei';
     font-size: 14px;
     color: #1A4D6B;
 }
 
-/* 向上按钮样式 */
 QSpinBox::up-button {
     subcontrol-origin: border;
     subcontrol-position: top right;
-    image: url(:/Picture/cssup.png);
     width: 18px;
-    height: 16px;
+    height: 15px;
     background: transparent;
     border: none;
 }
 
 QSpinBox::up-button:hover {
-    background-color: rgba(95, 168, 211, 0.2);
-    border-radius: 3px;
+    background-color: #E3F1FB;
+    border-top-right-radius: 5px;
 }
 
-/* 向下按钮样式 */
+QSpinBox::up-arrow {
+    image: url(:/Picture/SetPng/ui_arrow_up.png);
+    width: 10px;
+    height: 10px;
+}
+
 QSpinBox::down-button {
     subcontrol-origin: border;
     subcontrol-position: bottom right;
-    image: url(:/Picture/cssdown.png);
     width: 18px;
-    height: 16px;
+    height: 15px;
     background: transparent;
     border: none;
 }
 
 QSpinBox::down-button:hover {
-    background-color: rgba(95, 168, 211, 0.2);
-    border-radius: 3px;
+    background-color: #E3F1FB;
+    border-bottom-right-radius: 5px;
 }
 
-/* 禁用状态 */
-QSpinBox:disabled {
-    background-color: #E8F0F5;
-    border: 1px solid #C8E0F0;
-    color: #6A8EAE;
+QSpinBox::down-arrow {
+    image: url(:/Picture/SetPng/ui_arrow_down.png);
+    width: 10px;
+    height: 10px;
 }
 
-/* 聚焦状态 */
+QSpinBox:hover {
+    border: 1px solid #5FA8D3;
+}
+
 QSpinBox:focus {
-    border: 2px solid #5FA8D3;
+    border: 1px solid #3A86A8;
+}
+
+QSpinBox:disabled {
+    background-color: #EEF4F9;
+    border: 1px solid #D5E3F0;
+    color: #7A99B3;
 }

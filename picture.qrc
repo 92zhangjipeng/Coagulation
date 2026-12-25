@@ -184,5 +184,15 @@
         <file>Picture/SetPng/wholeToolButton.qss</file>
         <file>Picture/SetPng/wholeSpinBox.qss</file>
         <file>Picture/SetPng/wholedoubleSpinBox.qss</file>
+        <file>Picture/SetPng/ui_check_unchecked.png</file>
+        <file>Picture/SetPng/ui_check_unchecked_hover.png</file>
+        <file>Picture/SetPng/ui_check_checked.png</file>
+        <file>Picture/SetPng/ui_check_checked_hover.png</file>
+        <file>Picture/SetPng/ui_check_disabled.png</file>
+        <file>Picture/SetPng/ui_check_checked_disabled.png</file>
+        <file>Picture/SetPng/ui_arrow_down.png</file>
+        <file>Picture/SetPng/ui_arrow_up.png</file>
+        <file>Picture/SetPng/ui_tree_closed.png</file>
+        <file>Picture/SetPng/ui_tree_open.png</file>
     </qresource>
 </RCC>
