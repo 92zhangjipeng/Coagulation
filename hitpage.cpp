@@ -1376,6 +1376,10 @@ public:
         m_plot->yAxis->setTickLabelFont(axisFont);
         m_plot->xAxis->grid()->setPen(QPen(QColor(220, 228, 236), 1, Qt::DotLine));
         m_plot->yAxis->grid()->setPen(QPen(QColor(220, 228, 236), 1, Qt::DotLine));
+        // Y 轴细刻度/细网格：按数据范围自适应范围与刻度间隔，显示更细致
+        m_plot->yAxis->grid()->setSubGridVisible(true);
+        m_plot->yAxis->grid()->setSubGridPen(QPen(QColor(236, 241, 246), 1, Qt::DotLine));
+        m_plot->yAxis->setSubTickCount(1);
         m_plot->legend->setVisible(true);
         m_plot->legend->setFont(QFont(QStringLiteral("Microsoft YaHei"), 10));
         m_plot->legend->setBrush(QBrush(QColor(255, 255, 255, 220)));
@@ -1647,12 +1651,35 @@ private:
         }
 
         m_plot->xAxis->setRange(0, axisSec);
-        if (!hasValue) {
-            m_plot->yAxis->setRange(0, 100);
-        } else {
-            const double pad = qMax(1.0, (yMax - yMin) * 0.08);
-            m_plot->yAxis->setRange(qMin(0.0, yMin - pad), qMax(100.0, yMax + pad));
+        double yLower = 0.0;
+        double yUpper = 100.0;
+        if (hasValue) {
+            const double span = qMax(0.001, yMax - yMin);
+            const double pad = qMax(0.5, span * 0.10);
+            yLower = qMin(0.0, yMin - pad);
+            // 不再强制拉到 100%，按曲线实际最大值留余量，让曲线细节更清楚
+            yUpper = qMax(yMax + pad, yLower + 5.0);
         }
+        const double rawStep = (yUpper - yLower) / 8.0;
+        const double steps[] = {0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0};
+        double tickStep = steps[sizeof(steps) / sizeof(steps[0]) - 1];
+        for (double candidate : steps) {
+            if (candidate >= rawStep) {
+                tickStep = candidate;
+                break;
+            }
+        }
+        // 让上下边界对齐到刻度整数倍，避免顶部/底部出现半截刻度
+        yLower = qFloor(yLower / tickStep) * tickStep;
+        yUpper = qCeil(yUpper / tickStep) * tickStep;
+        if (yUpper <= yLower)
+            yUpper = yLower + tickStep;
+        QSharedPointer<QCPAxisTickerFixed> yTicker(new QCPAxisTickerFixed);
+        yTicker->setTickStep(tickStep);
+        yTicker->setTickCount(12);
+        yTicker->setScaleStrategy(QCPAxisTickerFixed::ssNone);
+        m_plot->yAxis->setTicker(yTicker);
+        m_plot->yAxis->setRange(yLower, yUpper);
         m_plot->legend->setVisible(drawn > 0);
         if (drawn > 0) {
             m_hint->setText(QString::fromUtf8(

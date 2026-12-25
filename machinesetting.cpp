@@ -344,6 +344,13 @@ void MachineSetting::_initpara()
 
     connect(ui->toolButton_SaveCutnum,&QToolButton::clicked,this,[=](){
         auto &ini = INI_File();
+        // 滤波模式只在点击本页「确定」时保存，取消/关闭不生效
+        if (mResultMode) {
+            const int mode = mResultMode->id(mResultMode->checkedButton());
+            if (mode >= 0) {
+                ini.setFilteringMode(mode);
+            }
+        }
         ini.setexperimentalMode(ui->checkBoxExperimental->isChecked());
         ini.setBurnInMode(ui->checkBoxBurnInMode->isChecked());
         QUIUtils::isDirExist(QUIUtils::getappload("ExperimentalMode"));
@@ -781,12 +788,8 @@ void MachineSetting::initSheet()
 }
 
 void MachineSetting::handleButtonClicked(QAbstractButton* button){
-    const int indexMode = mResultMode->id(button);
-    QCheckBox* cb = qobject_cast<QCheckBox*>(button);
-    // 确保是QCheckBox且被选中
-    if (cb && cb->isChecked()) {
-        INI_File().setFilteringMode(indexMode);
-    }
+    Q_UNUSED(button);
+    // 曲线滤波模式仅为界面选择，点击「确定」(toolButton_SaveCutnum) 时再写入配置
 }
 
 void MachineSetting::intsignalsMable()
@@ -818,15 +821,7 @@ void MachineSetting::intsignalsMable()
            ui->doubleSpinBox_Moduletemperature_3
     };
 
-    for(int i = 0; i < ksetTempSpinboxList.size(); ++i) {
-        connect(ksetTempSpinboxList[i], &QDoubleSpinBox::editingFinished,
-                [this, i]() {
-                    emit temperatureChanged(i, ksetTempSpinboxList[i]->value());
-                });
-    }
-
-
-
+    // 模组目标温度只在点击配置参数页「保存」时写入配置并下发（取消/关闭恢复原值）
     connect(ui->Machine_conf_save,&QToolButton::clicked,this,[=](){
         sendmainbordBasicPara();
     });
@@ -896,7 +891,15 @@ void MachineSetting::showEvent(QShowEvent* event)
 {
     this->setAttribute(Qt::WA_Mapped);
     QWidget::showEvent(event);
+    // 重新打开设置窗口时按已保存配置刷新界面，丢弃上次未保存的修改
+    initSettinggeneralParameters();
     reloadMaintenanceParamsFromIni();
+    if (mResultMode) {
+        if (QAbstractButton* button = mResultMode->button(INI_File().getFilteringMode())) {
+            button->setChecked(true);
+        }
+    }
+    initdisplaymoduleChn(m_typedequipment);
     if (ui->tabWidget_config->isVisible()) {
         ensureChannelDimmingTabVisible();
     }
@@ -1017,6 +1020,8 @@ bool MachineSetting::engineerMode() const
 
 void MachineSetting::closeEvent(QCloseEvent *event)
 {
+    // 未点击保存直接关闭时重新载入已保存配置，避免未保存的修改残留/生效
+    ImportParameters(m_typedequipment);
     event->accept();
     Engineerinterfacelayout(false);
     m_engineerMode = false;
@@ -1064,43 +1069,9 @@ void MachineSetting::Instrument_configuration_channel_display(const quint8 equip
 
 void MachineSetting::ChannelSettingStatus()
 {
-    QList<QCheckBox*> checkBoxList = ui->usechannel->findChildren<QCheckBox*>();
-    std::sort(checkBoxList.begin(), checkBoxList.end(), subDevListSort);
-
-    // 预定义常量字符串
-    const QString enabledText = QString::fromUtf8("启用");
-    const QString disabledText = QString::fromUtf8("禁用");
-    const QString configKeyTemplate = "TestTheChanne1Opening_%1";
-    const QString logTemplate = QString::fromUtf8("主动设置通道%1[%2]");
-
-    for (QCheckBox* channelbox : checkBoxList)
-    {
-        // 在循环外计算通道索引（提高效率）
-        const quint8 indexChn = QUIUtils::StringFindintnum(channelbox->objectName());
-
-        // 使用传统信号连接方式（兼容 Qt 5.10）
-        connect(channelbox, &QCheckBox::stateChanged, [=](int state) {
-            // 直接使用信号传递的state参数（避免重复调用isChecked）
-            const bool ischeckedState = (state == Qt::Checked);
-            const QString wkey = configKeyTemplate.arg(indexChn);
-
-            // 写入配置
-            INI_File().wConfigPara(wkey, ischeckedState);
-
-            // 更新通道状态
-            const int status = ischeckedState ? CHN_STATUS_FREE : CHN_STATUS_DISABLE;
-            StructInstance::getInstance()->config_testChn_State(indexChn - 1, status);
-
-            // 通知状态变更
-            FullyAutomatedPlatelets::pinstanceTesting()->recv_NotifyChannleState(indexChn, ischeckedState);
-
-            // 记录日志
-            const QString& stateText = ischeckedState ? enabledText : disabledText;
-            const QString _printtext = logTemplate.arg(indexChn).arg(stateText);
-            FullyAutomatedPlatelets::pinstanceinfowidget()->InsertText(USERACTIONS, _printtext);
-            QLOG_DEBUG() << _printtext;
-         });
-    }
+    // 通道开关只改变界面勾选状态，点击「保存」时才写入配置、同步运行状态并下发主板；
+    // 取消或关闭设置窗口时由 ImportParameters() 重新载入已保存状态，
+    // 避免未保存的修改直接生效并在重启后保留（TC-MAIN-008）。
 }
 
 
@@ -2004,6 +1975,12 @@ void MachineSetting::ImportParameters(const quint8 equipmentIndex)
 
     ReagentConfigParaSetOrGet(false); //初始化参数部分
     loadBloodPinExtendedUiFromIni();
+    reloadMaintenanceParamsFromIni();
+    if (mResultMode) {
+        if (QAbstractButton* button = mResultMode->button(INI_File().getFilteringMode())) {
+            button->setChecked(true);
+        }
+    }
 
     initdisplaymoduleChn(equipmentIndex); //初始化显示模组通道&&模组温度
 
@@ -2475,6 +2452,24 @@ void MachineSetting::sendmainbordBasicPara()
     INI_File().wBatchConfigPara(configs);
     emit hitTestEnabledChanged(hitTestEnabled);
 
+    // 通道开关：与基础参数一起保存时才落配置、更新运行状态并通知测试界面
+    QList<QCheckBox*> checkbox_chn_list = ui->usechannel->findChildren<QCheckBox*>();
+    std::sort(checkbox_chn_list.begin(), checkbox_chn_list.end(), subDevListSort);
+    bool ChnState[12] = {false};
+    for(auto channelbox : checkbox_chn_list)
+    {
+        int index_chn = QUIUtils::StringFindintnum(channelbox->objectName());
+        const bool chnChecked = channelbox->isChecked();
+        ChnState[index_chn - 1] = chnChecked;
+        INI_File().wConfigPara(QString("TestTheChanne1Opening_%1").arg(index_chn), chnChecked);
+        const int status = chnChecked ? CHN_STATUS_FREE : CHN_STATUS_DISABLE;
+        StructInstance::getInstance()->config_testChn_State(index_chn - 1, status);
+        FullyAutomatedPlatelets::pinstanceTesting()->recv_NotifyChannleState(index_chn, chnChecked);
+        const QString _printtext = QString::fromUtf8("主动设置通道%1[%2]")
+                .arg(index_chn).arg(chnChecked ? QString::fromUtf8("启用") : QString::fromUtf8("禁用"));
+        FullyAutomatedPlatelets::pinstanceinfowidget()->InsertText(USERACTIONS, _printtext);
+        QLOG_DEBUG() << _printtext;
+    }
 
     QByteArray sycnmainboardArry;
     quint16 ModuleData[3] = {0};
@@ -2482,13 +2477,9 @@ void MachineSetting::sendmainbordBasicPara()
     ModuleData[1] = ui->doubleSpinBox_Moduletemperature_2->value()/TEMP_CONVERSION_RATIO;
     ModuleData[2] = ui->doubleSpinBox_Moduletemperature_3->value()/TEMP_CONVERSION_RATIO;
 
-    bool ChnState[12] = {false};
-    QList<QCheckBox*> checkbox_chn_list = ui->usechannel->findChildren<QCheckBox*>();
-    std::sort(checkbox_chn_list.begin(), checkbox_chn_list.end(), subDevListSort);
-    for(auto channelbox : checkbox_chn_list)
-    {
-        int index_chn = QUIUtils::StringFindintnum(channelbox->objectName());
-        ChnState[index_chn - 1] = channelbox->isChecked();
+    // 模组目标温度随基础参数保存写入配置并下发
+    for (int i = 0; i < ksetTempSpinboxList.size(); ++i) {
+        emit temperatureChanged(i, ksetTempSpinboxList[i]->value());
     }
 
     quint16 disused = 0;

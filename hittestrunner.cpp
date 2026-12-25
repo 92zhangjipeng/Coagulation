@@ -4000,17 +4000,20 @@ void HitTestRunner::savePpp()
 {
     if (!m_dbReady || m_runId < 0)
         return;
+    // HitRun.ppp 只记录本样本第一次读到的 PPP，后续项目通道重读不再覆盖；
+    // 各项目在自己通道上读到的 PPP 分别存入 HitChannel。
     QSqlQuery query(hitDb());
-    query.prepare(QStringLiteral("UPDATE HitRun SET ppp=? WHERE id=?"));
+    query.prepare(QStringLiteral(
+        "UPDATE HitRun SET ppp=? WHERE id=? AND (ppp IS NULL OR ppp <= 0)"));
     query.addBindValue(m_ppp);
     query.addBindValue(m_runId);
     if (!query.exec())
         QLOG_WARN() << "HIT save ppp" << query.lastError().text();
     const HitMixSpec *mix = currentMix();
     QSqlQuery channelQuery(hitDb());
+    // 自带 SQLite 3.20（Qt 5.10）不支持 ON CONFLICT(...) DO UPDATE，改用 INSERT OR REPLACE。
     channelQuery.prepare(QStringLiteral(
-        "INSERT INTO HitChannel(run_id,channel,project,ppp) VALUES(?,?,?,?) "
-        "ON CONFLICT(run_id,channel,project) DO UPDATE SET ppp=excluded.ppp"));
+        "INSERT OR REPLACE INTO HitChannel(run_id,channel,project,ppp) VALUES(?,?,?,?)"));
     channelQuery.addBindValue(m_runId);
     channelQuery.addBindValue(channel1());
     channelQuery.addBindValue(mix ? QString::fromLatin1(mix->key) : QString());
