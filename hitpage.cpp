@@ -1379,7 +1379,6 @@ public:
         // Y 轴细刻度/细网格：按数据范围自适应范围与刻度间隔，显示更细致
         m_plot->yAxis->grid()->setSubGridVisible(true);
         m_plot->yAxis->grid()->setSubGridPen(QPen(QColor(236, 241, 246), 1, Qt::DotLine));
-        m_plot->yAxis->setSubTickCount(1);
         m_plot->legend->setVisible(true);
         m_plot->legend->setFont(QFont(QStringLiteral("Microsoft YaHei"), 10));
         m_plot->legend->setBrush(QBrush(QColor(255, 255, 255, 220)));
