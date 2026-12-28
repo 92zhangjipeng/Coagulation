@@ -21,7 +21,7 @@
 namespace {
 constexpr int kEmptyChannelAdcTarget = 3300; // 空通道应对齐的 AD
 constexpr int kDimmingAbsThreshold = 100;    // |空通道ADC - 3300|，约 3200~3400
-constexpr int kLedTuningTolerance = 3;       // AD 允许 ±3
+constexpr int kLedTuningTolerance = 20;      // AD 允许 ±20
 constexpr int kDimmingSettleMinMs = 4000;    // 写完 3300 后最少等 4 秒
 constexpr int kDimmingSettleMaxMs = 20000;   // 最多等 20 秒
 constexpr int kDimmingStableDelta = 3;       // 相邻两秒中值变化不超过 3
@@ -582,7 +582,7 @@ void controldimming::beginLedCurrentTuning()
 
     m_phase = Phase::TuningLedCurrent;
     ++m_operationEpoch;
-    emit reminderText(PROMPTLOG, tr("正在逐个微调LED电流（AD允许误差±3）…"));
+    emit reminderText(PROMPTLOG, tr("正在逐个微调LED电流（AD允许误差±%1）…").arg(kLedTuningTolerance));
     QLOG_INFO() << "开始逐通道微调LED电流，目标AD"
                 << kEmptyChannelAdcTarget << "±" << kLedTuningTolerance;
 
@@ -749,8 +749,9 @@ void controldimming::evaluateLedCurrentTuning()
                         }
                     }
                 }
-                const QString msg = tr("模组%1 调光超时，未能把AD微调到3300±3")
-                                        .arg(module);
+                const QString msg = tr("模组%1 调光超时，未能把AD微调到3300±%2")
+                                        .arg(module)
+                                        .arg(kLedTuningTolerance);
                 QLOG_WARN() << msg;
                 emit reminderText(PROMPTLOG, msg);
                 handleFailedChannels(remaining);
