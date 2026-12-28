@@ -3791,8 +3791,9 @@ void MachineSetting::slotmoduleSpeedData(quint8 indexModule,int chnIData,int chn
        }
        const int reported = speedData[i];
        const int shown = qBound(kSpeedMin, reported, kSpeedMax);
-       // 模组回读的转速如果在合法范围内，就同步写回 INI（模组掉电保留的也是这个值）
-       if (reported >= kSpeedMin && reported <= kSpeedMax) {
+       // 模组回读的转速如果在合法运行范围内，就同步写回 INI（模组掉电保留的也是这个值）；
+       // 1028 是“停止”状态，不写回，否则会把用户配置的启动转速冲成停止值
+       if (reported >= kSpeedMin && reported < kSpeedMax) {
            INI_File().setChannelSpeedVal(static_cast<quint8>(row + 1), reported);
        }
        const QSignalBlocker blockSpin(spin);

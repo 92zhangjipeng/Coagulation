@@ -21,7 +21,7 @@
 namespace {
 constexpr int kEmptyChannelAdcTarget = 3300; // 空通道应对齐的 AD
 constexpr int kDimmingAbsThreshold = 100;    // |空通道ADC - 3300|，约 3200~3400
-constexpr int kLedTuningTolerance = 20;      // AD 允许 ±20
+constexpr int kLedTuningTolerance = 10;      // AD 允许 ±10
 constexpr int kDimmingSettleMinMs = 4000;    // 写完 3300 后最少等 4 秒
 constexpr int kDimmingSettleMaxMs = 20000;   // 最多等 20 秒
 constexpr int kDimmingStableDelta = 3;       // 相邻两秒中值变化不超过 3

@@ -63,9 +63,13 @@ void Monitor_TrayTest::applyConfiguredSpeeds(platelet::DetectionModule &module)
     auto &ini = INI_File();
     const int baseChannel = (static_cast<int>(module.slaveAddress()) - 1) * 4;
     for (int local = 1; local <= platelet::DetectionModule::ChannelCount; ++local) {
-        const int speed = qBound(static_cast<int>(platelet::DetectionModule::SpeedMin),
-                                 ini.getChannelSpeedVal(static_cast<quint8>(baseChannel + local)),
-                                 static_cast<int>(platelet::DetectionModule::SpeedMax));
+        int speed = qBound(static_cast<int>(platelet::DetectionModule::SpeedMin),
+                           ini.getChannelSpeedVal(static_cast<quint8>(baseChannel + local)),
+                           static_cast<int>(platelet::DetectionModule::SpeedMax));
+        // 1028 是协议里的“停止”值，不能当启动转速下发，否则转子不会转
+        if (speed >= static_cast<int>(platelet::DetectionModule::SpeedStop)) {
+            speed = static_cast<int>(platelet::DetectionModule::SpeedNormal);
+        }
         module.setSpeed(local, static_cast<quint16>(speed));
     }
 }
@@ -123,6 +127,8 @@ void Monitor_TrayTest::controlChnMotorRotating(quint8 controlIndexChn, bool brot
 
 void Monitor_TrayTest::open_orclose_chn(bool bopened)
 {
+    // 与单通道启停保持同一种帧格式：每条命令只带一个通道的值，
+    // 其余通道填 0（固件约定 0=不修改），避免一次写 4 路时部分固件不动作。
     QByteArrayList frames;
     QStringList descs;
     {
@@ -131,10 +137,14 @@ void Monitor_TrayTest::open_orclose_chn(bool bopened)
             platelet::DetectionModule &dev = moduleAt(module);
             refreshTargetTemperature(module);
             applyConfiguredSpeeds(dev);
-            frames.append(bopened ? dev.startAllChannels() : dev.stopAllChannels());
-            descs.append(bopened
-                         ? tr("启动模组%1全部通道").arg(module)
-                         : tr("停止模组%1全部通道").arg(module));
+            for (int local = 1; local <= platelet::DetectionModule::ChannelCount; ++local) {
+                frames.append(bopened ? dev.startChannel(local)
+                                      : dev.stopChannel(local));
+                const int globalChn = (static_cast<int>(module) - 1) * 4 + local;
+                descs.append(bopened
+                             ? tr("启动模组%1通道%2转动").arg(module).arg(globalChn)
+                             : tr("停止模组%1通道%2转动").arg(module).arg(globalChn));
+            }
         }
     }
     for (int i = 0; i < frames.size(); ++i) {

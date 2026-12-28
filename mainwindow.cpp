@@ -28,7 +28,6 @@
 
 #include "CalibratCoordinateLoc/coordinatepposit.h"
 #include "Custommovements/performanceverification.h"
-#include "custom_style/custommessagebox.h"
 
 
 #if defined(_MSC_VER) && (_MSC_VER >= 1900)
