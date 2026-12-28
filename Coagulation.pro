@@ -255,7 +255,8 @@ SOURCES += \
     displaylogstext.cpp \
     instrumentalarmprompt.cpp \
     equipmenttaskactive.cpp \
-    thetestmoduleprotocol.cpp \
+    thetestmoduleprotocol.cpp \\
+    DetectionModule.cpp \
     maincontrolboardprotocol.cpp \
     passparameterinterface.cpp \
     mydatabase.cpp \
@@ -416,7 +417,8 @@ HEADERS += \
     displaylogstext.h \
     instrumentalarmprompt.h \
     equipmenttaskactive.h \
-    thetestmoduleprotocol.h \
+    thetestmoduleprotocol.h \\
+    DetectionModule.h \
     maincontrolboardprotocol.h \
     passparameterinterface.h \
     mydatabase.h \

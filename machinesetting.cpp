@@ -2366,6 +2366,13 @@ void MachineSetting::initdisplaymoduleChn( const quint8 equipmentIndex)
 	QDoubleSpinBox *pmodulTempA = ui->doubleSpinBox_Moduletemperature_1;
 	QDoubleSpinBox *pmodulTempB = ui->doubleSpinBox_Moduletemperature_2;
 	QDoubleSpinBox *pmodulTempC = ui->doubleSpinBox_Moduletemperature_3;
+    QDoubleSpinBox *tempSpins[3] = { pmodulTempA, pmodulTempB, pmodulTempC };
+    for (QDoubleSpinBox *spin : tempSpins) {
+        if (!spin) continue;
+        spin->setRange(0.0, 100.0);
+        spin->setDecimals(2);
+        spin->setSingleStep(0.5);
+    }
 
     //模组通道
     QList<QCheckBox*> QCheckBoxList = ui->usechannel->findChildren<QCheckBox*>();
@@ -2387,7 +2394,7 @@ void MachineSetting::initdisplaymoduleChn( const quint8 equipmentIndex)
             }
             if(binitactiv == false)
             {
-				pmodulTempA->setValue(ini.rConfigPara(QString("ModuleTemperature%1").arg(MODULE_1)).toDouble());
+				pmodulTempA->setValue(GlobalData::ModuleTargetTemperature(MODULE_1));
 				pmodulTempB->hide();
                 pmodulTempC->hide();
                 ui->label_Moduletemperature_2->hide();
@@ -2405,7 +2412,7 @@ void MachineSetting::initdisplaymoduleChn( const quint8 equipmentIndex)
             if(binitactiv == false)
             {
 				pmodulTempA->setValue(ini.rConfigPara(QString("ModuleTemperature%1").arg(MODULE_1)).toDouble());
-				pmodulTempB->setValue(ini.rConfigPara(QString("ModuleTemperature%1").arg(MODULE_2)).toDouble());
+				pmodulTempB->setValue(GlobalData::ModuleTargetTemperature(MODULE_2));
 				pmodulTempC->hide();
                 ui->label_Moduletemperature_3->hide();
                 binitactiv = true;
@@ -2417,7 +2424,7 @@ void MachineSetting::initdisplaymoduleChn( const quint8 equipmentIndex)
             {
 				pmodulTempA->setValue(ini.rConfigPara(QString("ModuleTemperature%1").arg(MODULE_1)).toDouble());
 				pmodulTempB->setValue(ini.rConfigPara(QString("ModuleTemperature%1").arg(MODULE_2)).toDouble());
-				pmodulTempC->setValue(ini.rConfigPara(QString("ModuleTemperature%1").arg(MODULE_3)).toDouble());
+				pmodulTempC->setValue(GlobalData::ModuleTargetTemperature(MODULE_3));
                 binitactiv = true;
             }
         }
@@ -2476,13 +2483,20 @@ void MachineSetting::sendmainbordBasicPara()
 
     QByteArray sycnmainboardArry;
     quint16 ModuleData[3] = {0};
-    ModuleData[0] = ui->doubleSpinBox_Moduletemperature_1->value()/TEMP_CONVERSION_RATIO;
-    ModuleData[1] = ui->doubleSpinBox_Moduletemperature_2->value()/TEMP_CONVERSION_RATIO;
-    ModuleData[2] = ui->doubleSpinBox_Moduletemperature_3->value()/TEMP_CONVERSION_RATIO;
+    ModuleData[0] = static_cast<quint16>(qBound(0, qRound(ui->doubleSpinBox_Moduletemperature_1->value()/TEMP_CONVERSION_RATIO), 65535));
+    ModuleData[1] = static_cast<quint16>(qBound(0, qRound(ui->doubleSpinBox_Moduletemperature_2->value()/TEMP_CONVERSION_RATIO), 65535));
+    ModuleData[2] = static_cast<quint16>(qBound(0, qRound(ui->doubleSpinBox_Moduletemperature_3->value()/TEMP_CONVERSION_RATIO), 65535));
 
-    // 模组目标温度随基础参数保存写入配置并下发
+    // 模组目标温度：与新项目一致，保存到配置后按协议 setTemperature 逐模组下发
     for (int i = 0; i < ksetTempSpinboxList.size(); ++i) {
-        emit temperatureChanged(i, ksetTempSpinboxList[i]->value());
+        const double target = qBound(0.0, ksetTempSpinboxList[i]->value(), 100.0);
+        emit temperatureChanged(i, target);
+        const QByteArray tempFrame = GlobalData::SetModuleTemperature(
+                    static_cast<quint8>(i + 1), target);
+        if (!tempFrame.isEmpty()) {
+            emit WriteArryCommand(tempFrame,
+                                  tr("设置模组%1目标温度 %2℃").arg(i + 1).arg(target, 0, 'f', 2));
+        }
     }
 
     quint16 disused = 0;

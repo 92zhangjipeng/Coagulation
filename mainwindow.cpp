@@ -3289,7 +3289,6 @@ void MainWindow::openSettingsDialog()
 
 bool MainWindow::requiresTemperatureControl(quint8 equipmentType){
 
-    constexpr float kBaseTemp = 36.50f;
     const std::unordered_map<quint8, std::vector<QString>> kDeviceModules {
         {KS600,  { "label_showModule1_value" }},
         {KS800,  { "label_showModule1_value", "label_showModule2_value_2" }},
@@ -3299,11 +3298,15 @@ bool MainWindow::requiresTemperatureControl(quint8 equipmentType){
     const auto& modules = kDeviceModules.find(equipmentType);
     if (modules == kDeviceModules.end()) return false;
 
-    auto checkTemp = [this, kBaseTemp](const QString& label) {
-        return ui->StatusBar->findChild<QLabel*>(label)->text().toDouble() < kBaseTemp;
-    };
-
-    return std::any_of(modules->second.begin(), modules->second.end(), checkTemp);
+    for (size_t i = 0; i < modules->second.size(); ++i) {
+        QLabel *label = ui->StatusBar->findChild<QLabel*>(modules->second.at(i));
+        if (!label) continue;
+        const double target = GlobalData::ModuleTargetTemperature(static_cast<quint8>(i + 1));
+        if (label->text().toDouble() < target - 0.001) {
+            return true;
+        }
+    }
+    return false;
 }
 
 
@@ -4811,7 +4814,7 @@ void MainWindow::updateTemperatureDisplay(quint8 moduleIndex, const QString& dis
 void MainWindow::setTemperatureColorSafe(QLabel* label, double temperature)
 {
     const QString color = getTemperatureColor(temperature);
-    const bool abnormal = (temperature >= 1.0) && (temperature < 36.5 || temperature > 37.5);
+    const bool abnormal = (temperature >= 1.0) && (temperature < 35.0 || temperature > 39.0);
     const QString newStyle = QStringLiteral(
                 "QLabel{color:%1;font-weight:%2;border:none;background:transparent;"
                 "font-family:'Microsoft YaHei';font-size:%3px;}")
@@ -4828,16 +4831,14 @@ QString MainWindow::getTemperatureColor(double temperature)
 {
     if (temperature < 1.0)  return QStringLiteral("#8AA0B0");
     if (temperature < 35.0) return QStringLiteral("#2F6FED");
-    if (temperature < 36.5) return QStringLiteral("#4A8CFF");
-    if (temperature <= 37.5) return QStringLiteral("#1B8A4A");
-    if (temperature <= 38.0) return QStringLiteral("#D48A00");
+    if (temperature <= 39.0) return QStringLiteral("#1B8A4A");
     if (temperature <= 40.0) return QStringLiteral("#E85D04");
     return QStringLiteral("#C62828");
 }
 int MainWindow::getFontSizeForTemperature(double temperature)
 {
     // 异常温度使用更大字号提醒
-    if (temperature < 35.0 || temperature > 38.0) {
+    if (temperature < 35.0 || temperature > 39.0) {
         return 18; // 异常温度，更大字号
     }
     return 16; // 正常温度，标准大字

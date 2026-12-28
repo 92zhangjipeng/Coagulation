@@ -94,57 +94,75 @@ int theTestModuleProtocol::combineHexValues(const QString& highByte, const QStri
     return (high << 8) | low;
 }
 
-// 处理模块命令的独立函数
+// 处理模块命令的独立函数：与新项目一致，按 ctrl 的 func/type/status 分发，
+// 不再依赖固定命令编号（命令号由 DetectionModule/轮询自动轮转）。
 void theTestModuleProtocol::handleModuleCommand(int slaveAddr, quint8 cmd_num,
                                                const std::vector<int>& moduledata,
                                                const QStringList& moduleData)
 {
-    switch (cmd_num) {
-        case MODULE_1:
-        case MODULE_2:
-        case MODULE_3:
-            if (GlobalData::isModuleChannelAdcFrame(moduleData)) {
-                if (m_parameterInterface != nullptr) {
-                    m_parameterInterface->ChannelValueshow(moduleData);
-                }
-            }
-            Test_module_data(slaveAddr, moduleData);
-            break;
+    Q_UNUSED(cmd_num);
+    if (moduleData.size() < 15) {
+        return;
+    }
+    QByteArray frame;
+    frame.reserve(15);
+    for (int i = 0; i < 15; ++i) {
+        bool ok = false;
+        const int value = moduleData.at(i).toInt(&ok, HEX_SWITCH);
+        if (!ok) {
+            return;
+        }
+        frame.append(static_cast<char>(value));
+    }
+    QString error;
+    const platelet::DetectionModule::Frame parsed =
+            platelet::DetectionModule::parse(frame, &error);
+    if (!parsed.valid) {
+        QLOG_WARN() << "模组帧解析失败:" << error;
+        return;
+    }
 
-        case W_MODULE_SPEED:
+    if (parsed.isError()) {
+        return;   // 命令错误/从机掉线已由 modulecaseconnectstate 处理
+    }
+
+    if (parsed.isChannelReport()) {
+        if (m_parameterInterface != nullptr) {
+            m_parameterInterface->ChannelValueshow(moduleData);
+        }
+        Test_module_data(slaveAddr, parsed);
+        return;
+    }
+
+    if (parsed.isSpeedReport()) {
+        recvReadDimmingSpeed(slaveAddr, moduledata.data(),
+                             static_cast<int>(moduledata.size()));
+        return;
+    }
+
+    if (parsed.isLedCurrentReport()) {
+        recvReadDimmingLed(slaveAddr, moduledata.data(),
+                           static_cast<int>(moduledata.size()));
+        return;
+    }
+
+    if (parsed.type == platelet::DetectionModule::FrameType::Command) {
+        switch (parsed.func) {
+        case platelet::DetectionModule::Func::MotorSpeed:
             recvWritedDimmingSpeed(slaveAddr);
             break;
-        case W_MODULE_LED_CURRENT:
-            recvWriteLedCurrent(slaveAddr);
-        break;
-
-        case R_MODULE_SPEED:
-            recvReadDimmingSpeed(slaveAddr, moduledata.data(),static_cast<int>( moduledata.size()));
-            break;
-
-        case W_MODULE_LED:
+        case platelet::DetectionModule::Func::LedLight:
             recvWritedDimmingLed(slaveAddr);
             break;
-
-        case R_MODULE_LED:
-            recvReadDimmingLed(slaveAddr, moduledata.data(), static_cast<int>(moduledata.size()));
+        case platelet::DetectionModule::Func::LedCurrent:
+            recvWriteLedCurrent(slaveAddr);
             break;
-
-        case W_SAVEMODULESETTING:
+        case platelet::DetectionModule::Func::Save:
             handleSaveModuleSetting(slaveAddr);
             break;
-
-        case W_MODULE_LED_DIMMING:
-            recvDimmingLed(slaveAddr); // 使用slaveAddr而不是_indexModule
-            break;
-
-        case W_SAVEMODULESETTING_DIMMING:
-            handleSaveModuleSettingDimming(slaveAddr);
-            break;
-
         default:
-            QLOG_DEBUG() << "Unknown command number:" << cmd_num;
             break;
+        }
     }
 }
 
@@ -432,10 +450,11 @@ void theTestModuleProtocol::modulecaseconnectstate(int slaveaddr,quint8 bit, QSt
             break;
         default: break;
         }
-		QString data_ = ordrerr.join(" ");
-        QString title_ = QString("模组%1接收异常指令").arg(slaveaddr);
+        // 与新项目一致：状态为命令错误/从机掉线时只记录日志，
+        // 周期轮询/调光过程中不再弹模态“模组异常”提示。
+        QString data_ = ordrerr.join(" ");
         QString data_out = QString("模组%1[命令错误从机掉线] 收到数据:%2 异常字节:%3").arg(slaveaddr).arg(data_).arg(disbit);
-        emit errmodule(title_,data_out);
+        QLOG_WARN() << data_out;
     }
     else
     {
@@ -457,79 +476,46 @@ void theTestModuleProtocol::modulecaseconnectstate(int slaveaddr,quint8 bit, QSt
 }
 
 
-void theTestModuleProtocol::Test_module_data(const int slave_address,const QStringList Machinedata)
+void theTestModuleProtocol::Test_module_data(const int slave_address,
+                                                    const platelet::DetectionModule::Frame &frame)
 {
-    QString recv_data;
-    quint8 Index_Data_Hbit = 6;
-    quint8 Index_Data_Lowbit = 5;
-    double Moduletemperature = 0.00f;
-    auto &ini = INI_File();
-
-    double ModulTemp_1 = ini.rConfigPara(MODULETEMPA).toDouble() - 37.00;
-    double ModulTemp_2 = ini.rConfigPara(MODULETEMPB).toDouble() - 37.00;
-    double ModulTemp_3 = ini.rConfigPara(MODULETEMPC).toDouble() - 37.00;
-    quint32  temp_= 0;
-    switch(slave_address)
-    {
-        case MODULE_1:
-            recv_data = Machinedata.at(Index_Data_Hbit) + Machinedata.at(Index_Data_Lowbit);
-            temp_ =  recv_data.toUInt(nullptr, HEX_SWITCH);
-            Moduletemperature = temp_*TEMP_CONVERSION_RATIO - ModulTemp_1 ;
-        break;
-        case MODULE_2:
-            recv_data = Machinedata.at(Index_Data_Hbit) + Machinedata.at(Index_Data_Lowbit);
-            temp_ =  recv_data.toUInt(nullptr, HEX_SWITCH);
-            Moduletemperature = temp_* TEMP_CONVERSION_RATIO - ModulTemp_2 ;
-        break;
-        case MODULE_3:
-            recv_data = Machinedata.at(Index_Data_Hbit) + Machinedata.at(Index_Data_Lowbit);
-            temp_ =  recv_data.toUInt(nullptr, HEX_SWITCH);
-            Moduletemperature = temp_* TEMP_CONVERSION_RATIO - ModulTemp_3 ;
-        break;
-        default:
-            break;
+    // 与新项目一致：实际温度 = 原始值 × 0.0625，不再按 INI 目标温度做 37℃ 补偿
+    const double moduleTemperature = frame.temperatureCelsius;
+    if (m_parameterInterface != nullptr) {
+        m_parameterInterface->displayPara(slave_address, moduleTemperature);
     }
-    if(m_parameterInterface != nullptr)
-    {
-        m_parameterInterface->displayPara(slave_address,Moduletemperature);
-    }
-
-
-    getTemperatureDimming(Moduletemperature,slave_address);
-
-
-
-    return ;
+    getTemperatureDimming(moduleTemperature, static_cast<quint8>(slave_address));
 }
 
 void theTestModuleProtocol::getTemperatureDimming(const double moduleTEMP, const quint8 indexModule)
 {
-    if (m_completeTemp)
-            return;  // 提前返回，避免冗余操作
-
-    if (moduleTEMP >= mbasictemp)
-    {
-        if (m_moduleCommTemp.contains(indexModule))
-        {
-            auto it = m_moduleCommTemp.find(indexModule);
-            if (!it.value())  // 仅当模块未完成时更新
-            {
-                it.value() = true;  // 标记为完成
-                m_remainingModules--;  // 减少未完成计数
-                QLOG_DEBUG()<<"模组"<<indexModule<<"控温到达"<<moduleTEMP;
-                if (m_remainingModules <= 0)
-                {
-                    m_completeTemp = true;  // 所有模块完成
-                }
-                // 由 mainwindow 以 QueuedConnection 转到调光对象，避免跨线程改状态
-                emit moduleTempReached(indexModule);
-            }
-        }
+    if (m_completeTemp) {
+        return;
+    }
+    if (indexModule < MODULE_1 || indexModule > MODULE_3) {
+        return;
+    }
+    if (!m_moduleCommTemp.contains(indexModule)) {
+        return;
     }
 
+    // 与新项目一致：达到该模组设定目标温度（默认 35℃）即视为升温完成
+    const double target = GlobalData::ModuleTargetTemperature(indexModule);
+    if (moduleTEMP + 0.001 < target) {
+        return;
+    }
 
-
-
+    auto it = m_moduleCommTemp.find(indexModule);
+    if (!it.value()) {
+        it.value() = true;
+        m_remainingModules--;
+        QLOG_DEBUG() << "模组" << indexModule << "控温到达" << moduleTEMP
+                     << "目标" << target;
+        if (m_remainingModules <= 0) {
+            m_completeTemp = true;
+        }
+        // 由 mainwindow 以 QueuedConnection 转到调光对象，避免跨线程改状态
+        emit moduleTempReached(indexModule);
+    }
 }
-
 

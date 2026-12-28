@@ -1555,8 +1555,8 @@ public:
         doubleSpinBox_Moduletemperature_1->setFont(font4);
         doubleSpinBox_Moduletemperature_1->setAlignment(Qt::AlignCenter);
         doubleSpinBox_Moduletemperature_1->setButtonSymbols(QAbstractSpinBox::NoButtons);
-        doubleSpinBox_Moduletemperature_1->setMinimum(35);
-        doubleSpinBox_Moduletemperature_1->setMaximum(40);
+        doubleSpinBox_Moduletemperature_1->setMinimum(0);
+        doubleSpinBox_Moduletemperature_1->setMaximum(100);
 
         gridLayout_18->addWidget(doubleSpinBox_Moduletemperature_1, 1, 0, 1, 1);
 
@@ -1567,8 +1567,8 @@ public:
         doubleSpinBox_Moduletemperature_3->setFont(font4);
         doubleSpinBox_Moduletemperature_3->setAlignment(Qt::AlignCenter);
         doubleSpinBox_Moduletemperature_3->setButtonSymbols(QAbstractSpinBox::NoButtons);
-        doubleSpinBox_Moduletemperature_3->setMinimum(35);
-        doubleSpinBox_Moduletemperature_3->setMaximum(40);
+        doubleSpinBox_Moduletemperature_3->setMinimum(0);
+        doubleSpinBox_Moduletemperature_3->setMaximum(100);
 
         gridLayout_18->addWidget(doubleSpinBox_Moduletemperature_3, 3, 0, 1, 1);
 
@@ -1579,8 +1579,8 @@ public:
         doubleSpinBox_Moduletemperature_2->setFont(font4);
         doubleSpinBox_Moduletemperature_2->setAlignment(Qt::AlignCenter);
         doubleSpinBox_Moduletemperature_2->setButtonSymbols(QAbstractSpinBox::NoButtons);
-        doubleSpinBox_Moduletemperature_2->setMinimum(35);
-        doubleSpinBox_Moduletemperature_2->setMaximum(40);
+        doubleSpinBox_Moduletemperature_2->setMinimum(0);
+        doubleSpinBox_Moduletemperature_2->setMaximum(100);
 
         gridLayout_18->addWidget(doubleSpinBox_Moduletemperature_2, 1, 2, 1, 1);
 

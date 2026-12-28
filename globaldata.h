@@ -205,6 +205,14 @@ public:
     static QByteArray intToQByteArray(int input,bool isEndianTyped);
     static QByteArray GrabTheCupUnderTheGripper(double downHeight, int &indexNum, bool backOriginLoc, bool bGrab);
 
+    /** 读取模组配置的目标温度（℃），无配置时用协议默认值 35℃ */
+    static double ModuleTargetTemperature(quint8 indexModule);
+
+    /**
+     * @brief SetModuleTemperature  设置模组目标温度（协议：电机转速写命令携带温度，通道 0）
+     */
+    static QByteArray SetModuleTemperature(quint8 indexModule, double celsius);
+
     /**
      * @brief ConfigEachChannelSpeed  设置模组通道转速
      * @param indexModule             模组号

@@ -15,6 +15,7 @@
 #include "cglobal.h"
 #include "ini_file.h"
 #include "quiutils.h"
+#include "DetectionModule.h"
 #include "custom_struct.h"
 #include "transformeddata.h"
 #include <QDateTime>
@@ -935,44 +936,41 @@ QByteArray GlobalData::GrabTheCupUnderTheGripper(double downHeight,int &indexNum
 
 
 
-QByteArray GlobalData::ConfigEachChannelLedCurrent(quint8 indexModule,quint8 indexChn,quint16 setCurrent)
+double GlobalData::ModuleTargetTemperature(quint8 indexModule)
 {
-    QByteArray driverarry;
-
-    // 模组地址：两位十六进制，避免奇数长度 fromHex 的隐患
-    driverarry = QByteArray::fromHex(
-               QString("%1").arg(indexModule, 2, 16, QLatin1Char('0')).toUtf8());
-
-    driverarry.push_back(0x17);
-
-    // 命令编号：LED 电流写命令（按你协议里的宏替换，下面用 W_MODULE_LED_CURRENT 占位）
-    const QString strHex = QString::number(W_MODULE_LED_CURRENT, HEX_SWITCH);
-    driverarry.push_back(QByteArray::fromHex(strHex.toUtf8()));
-
-    driverarry.push_back(QByteArray::fromHex(QString::number(0, HEX_SWITCH).toUtf8())); // 缓存容量
-
-    // 第 4 字节：cmd_func(5bit) | cmd_status(2bit) | type(1bit)
-    // 和转速同一拼法，只把功能位换成 00100 设 LED 电流 → 0x20
-    const quint8 cmdFunc   = 4;   // 00100 设 LED 电流
-    const quint8 cmdStatus = 0;   // 00 等待
-    const quint8 type      = 0;   // 0 命令(写)
-    const quint8 ctrlByte  = static_cast<quint8>(
-        ((cmdFunc & 0x1F) << 3) | ((cmdStatus & 0x03) << 1) | (type & 0x01));
-    driverarry.push_back(static_cast<char>(ctrlByte));
-    QLOG_DEBUG() << "写模组LED电流" << indexModule
-                     << "4thbit=0x" << QString::number(ctrlByte, 16).toUpper();
-
-    // 目标模组温度（大端）
-    auto &ini = INI_File();
-    static const char *const kTempKeys[] = { MODULETEMPA, MODULETEMPB, MODULETEMPC };
-    double inimoduleTemp = 0.0;
-    if (indexModule >= 1 && indexModule <= 3) {
-        inimoduleTemp = ini.rConfigPara(kTempKeys[indexModule - 1]).toDouble();
+    if (indexModule < 1 || indexModule > 3) {
+        return platelet::DetectionModule::defaultTargetTemperature();
     }
-    const quint16 moduleTemp = static_cast<quint16>(inimoduleTemp / TEMP_CONVERSION_RATIO);
-    driverarry.push_back(QUIUtils::qint16ToQByteArray(moduleTemp, false)); // 5 - 6 th
+    static const char *const kTempKeys[] = { MODULETEMPA, MODULETEMPB, MODULETEMPC };
+    auto &ini = INI_File();
+    bool ok = false;
+    double target = ini.rConfigPara(kTempKeys[indexModule - 1]).toDouble(&ok);
+    if (!ok || target <= 0.0) {
+        target = platelet::DetectionModule::defaultTargetTemperature();
+    }
+    return target;
+}
 
-    // 设置模组通道电流：只填目标路，其余 0（依赖固件“0=不修改”约定）
+QByteArray GlobalData::SetModuleTemperature(quint8 indexModule, double celsius)
+{
+    if (indexModule < 1 || indexModule > 3) {
+        QLOG_WARN() << "SetModuleTemperature 非法模组:" << indexModule;
+        return {};
+    }
+    platelet::DetectionModule dev(indexModule);
+    dev.setTargetTemperature(celsius);
+    const QByteArray frame = dev.setTemperature(celsius);
+    QLOG_INFO() << "设置模组" << indexModule << "目标温度" << celsius
+                << "命令" << frame.toHex(' ').trimmed().toUpper();
+    return frame;
+}
+
+QByteArray GlobalData::ConfigEachChannelLedCurrent(quint8 indexModule, quint8 indexChn, quint16 setCurrent)
+{
+    if (indexModule < 1 || indexModule > 3) {
+        QLOG_WARN() << "ConfigEachChannelLedCurrent 非法模组:" << indexModule;
+        return {};
+    }
     if (indexChn < 1 || indexChn > 12) {
         QLOG_WARN() << "ConfigEachChannelLedCurrent 非法通道:" << indexChn;
         return {};
@@ -982,105 +980,47 @@ QByteArray GlobalData::ConfigEachChannelLedCurrent(quint8 indexModule,quint8 ind
         QLOG_WARN() << "通道" << indexChn << "不属于模组" << indexModule;
         return {};
     }
-
-    // 电流写命令必须钳位，防止把回读到的调光值(2000~3300)误当电流下发
-    const quint16 clampedCurrent = static_cast<quint16>(
-        qBound(static_cast<int>(MIN_LEDDRIVECURRENT),
-               static_cast<int>(setCurrent),
-               static_cast<int>(MAX_LEDDRIVECURRENT)));
-    if (clampedCurrent != setCurrent) {
-        QLOG_WARN() << "设置模组LED电流" << setCurrent << "超出范围["
-                    << MIN_LEDDRIVECURRENT << "," << MAX_LEDDRIVECURRENT
-                    << "]，已钳位为" << clampedCurrent;
+    platelet::DetectionModule dev(indexModule);
+    dev.setTargetTemperature(ModuleTargetTemperature(indexModule));
+    const int localChannel = (indexChn - 1) % 4 + 1;
+    const QByteArray frame = dev.setChannelLedCurrent(localChannel, setCurrent);
+    if (!dev.lastError().isEmpty()) {
+        QLOG_WARN() << dev.lastError();
     }
-
-    std::array<quint16, 4> ledCurrent{};
-    ledCurrent[(indexChn - 1) % 4] = clampedCurrent;
-    for (int k = 0; k < 4; ++k) {
-        driverarry.push_back(QUIUtils::qint16ToQByteArray(ledCurrent[k], false));
-    }
-
-    if (driverarry.size() != PROTOCOL_LENGTH) {
-        QLOG_WARN() << "写模组LED电流帧长度异常:" << driverarry.size();
+    if (frame.size() != PROTOCOL_LENGTH) {
+        QLOG_WARN() << "写模组LED电流帧长度异常:" << frame.size();
     }
     QLOG_INFO() << "设置模组" << indexModule << "通道" << indexChn
-                 << "电流命令" << driverarry.toHex(' ').trimmed().toUpper() << endl;
-    return driverarry;
+                << "电流命令" << frame.toHex(' ').trimmed().toUpper();
+    return frame;
 }
-
 
 QByteArray GlobalData::ConfigEachChannelSpeed(quint8 indexModule, quint8 indexChn, quint16 setspeed)
 {
-    QByteArray driverarry;
-    driverarry = QByteArray::fromHex(
-                    QString("%1").arg(indexModule, 2, 16, QLatin1Char('0')).toUtf8());
-
-    driverarry.push_back(0x17);
-
-    QString strHex = QString::number(W_MODULE_SPEED,HEX_SWITCH);
-    driverarry.push_back(QByteArray::fromHex(strHex.toUtf8())); //命令编号
-
-    driverarry.push_back(QByteArray::fromHex(QString::number(0,HEX_SWITCH).toUtf8())); //缓存容量
-
-
-    // 第 4 字节：cmd_func(5bit) | cmd_status(2bit) | type(1bit)
-    const quint8 cmdFunc   = 2;   // 00010 设电机转速
-    const quint8 cmdStatus = 0;   // 00 等待
-    const quint8 type      = 0;   // 0 命令(写)
-    const quint8 ctrlByte  = static_cast<quint8>(
-        ((cmdFunc & 0x1F) << 3) | ((cmdStatus & 0x03) << 1) | (type & 0x01));
-    driverarry.push_back(static_cast<char>(ctrlByte));
-    QLOG_DEBUG() << "写模组速度" << indexModule
-                 << "4thbit=0x" << QString::number(ctrlByte, 16).toUpper();
-
-//    //高位在前 低位在后
-//    QString loc_end = QString("%1").arg(2, 5, 2,QLatin1Char('0')); //模组转速
-//    QString loc_min = QString("%1").arg(0, 2, 2,QLatin1Char('0'));
-//    QString loc_top = QString("%1").arg(0, 1, 2,QLatin1Char('0')); //写
-//    QString hexstr = QString("%1%2%3").arg(loc_end).arg(loc_min).arg(loc_top);
-//    quint8 numtmp = hexstr.toInt(nullptr,2);
-//    QLOG_DEBUG()<<"写模组速度"<<indexModule<<"4thbit="<<hexstr<<"16进制="<<numtmp;
-//    QString HexParastr = QString::number(numtmp,HEX_SWITCH);
-//    driverarry.push_back(QByteArray::fromHex(HexParastr.toUtf8()));
-
-   // 设置目标模组温度（大端）
-   auto &ini = INI_File();
-   static const char *const kTempKeys[] = { MODULETEMPA, MODULETEMPB, MODULETEMPC };
-   double inimoduleTemp = 0.0;
-   if (indexModule >= 1 && indexModule <= 3) {
-       inimoduleTemp = ini.rConfigPara(kTempKeys[indexModule - 1]).toDouble();
-   }
-   const quint16 moduleTemp = static_cast<quint16>(inimoduleTemp / TEMP_CONVERSION_RATIO);
-   driverarry.push_back(QUIUtils::qint16ToQByteArray(moduleTemp, false)); // 5 - 6 th
-
-   // 设置模组通道转速：目标路填新值，其余 3 路填 INI 里保存的值（默认 936），
-   // 避免固件把 0 当作有效转速把别的通道改掉
-   if (indexChn < 1 || indexChn > 12) {
-       QLOG_WARN() << "ConfigEachChannelSpeed 非法通道:" << indexChn;
-       return {};
-   }
-   const quint8 expectModule = static_cast<quint8>((indexChn - 1) / 4 + 1);
-   if (expectModule != indexModule) {
-       QLOG_WARN() << "通道" << indexChn << "不属于模组" << indexModule;
-       return {};
-   }
-
-   std::array<quint16, 4> chnSpeed{};
-   for (int k = 0; k < 4; ++k) {
-       const quint8 chn = static_cast<quint8>((indexModule - 1) * 4 + k + 1);
-       chnSpeed[k] = static_cast<quint16>(
-           qBound(700, ini.getChannelSpeedVal(chn), 1028));
-   }
-   chnSpeed[(indexChn - 1) % 4] = setspeed;
-   for (int k = 0; k < 4; ++k) {
-       driverarry.push_back(QUIUtils::qint16ToQByteArray(chnSpeed[k], false));
-   }
-
-   QLOG_DEBUG() << "设置模组" << indexModule << "通道" << indexChn
-                << "转速命令" << driverarry.toHex(' ').trimmed().toUpper() << endl;
-   return driverarry;
+    if (indexModule < 1 || indexModule > 3) {
+        QLOG_WARN() << "ConfigEachChannelSpeed 非法模组:" << indexModule;
+        return {};
+    }
+    if (indexChn < 1 || indexChn > 12) {
+        QLOG_WARN() << "ConfigEachChannelSpeed 非法通道:" << indexChn;
+        return {};
+    }
+    const quint8 expectModule = static_cast<quint8>((indexChn - 1) / 4 + 1);
+    if (expectModule != indexModule) {
+        QLOG_WARN() << "通道" << indexChn << "不属于模组" << indexModule;
+        return {};
+    }
+    platelet::DetectionModule dev(indexModule);
+    dev.setTargetTemperature(ModuleTargetTemperature(indexModule));
+    const int localChannel = (indexChn - 1) % 4 + 1;
+    const QByteArray frame = dev.setSpeed(localChannel, setspeed);
+    if (!dev.lastError().isEmpty()) {
+        QLOG_WARN() << dev.lastError();
+    }
+    QLOG_DEBUG() << "设置模组" << indexModule << "通道" << indexChn
+                 << "转速命令" << frame.toHex(' ').trimmed().toUpper();
+    return frame;
 }
-
 
 QByteArray GlobalData::ConfigModuleSpeed(quint8 indexModule, quint16 chn1, quint16 chn2,
                                          quint16 chn3, quint16 chn4)
@@ -1089,267 +1029,94 @@ QByteArray GlobalData::ConfigModuleSpeed(quint8 indexModule, quint16 chn1, quint
         QLOG_WARN() << "ConfigModuleSpeed 非法模组:" << indexModule;
         return {};
     }
-
-    QByteArray driverarry;
-    driverarry.push_back(static_cast<char>(indexModule));
-    driverarry.push_back(0x17);
-    driverarry.push_back(static_cast<char>(W_MODULE_SPEED));
-    driverarry.push_back(static_cast<char>(0x00));
-
-    // 第 4 字节：cmd_func(5bit) | cmd_status(2bit) | type(1bit)
-    const quint8 cmdFunc   = 2;   // 00010 设电机转速
-    const quint8 cmdStatus = 0;   // 00 等待
-    const quint8 type      = 0;   // 0 命令(写)
-    const quint8 ctrlByte  = static_cast<quint8>(
-        ((cmdFunc & 0x1F) << 3) | ((cmdStatus & 0x03) << 1) | (type & 0x01));
-    driverarry.push_back(static_cast<char>(ctrlByte));
-
-    auto &ini = INI_File();
-    static const char *const kTempKeys[] = { MODULETEMPA, MODULETEMPB, MODULETEMPC };
-    const double inimoduleTemp = ini.rConfigPara(kTempKeys[indexModule - 1]).toDouble();
-    const quint16 moduleTemp = static_cast<quint16>(inimoduleTemp / TEMP_CONVERSION_RATIO);
-    driverarry.push_back(QUIUtils::qint16ToQByteArray(moduleTemp, false));
-
-    const quint16 speeds[4] = { chn1, chn2, chn3, chn4 };
-    for (int k = 0; k < 4; ++k) {
-        driverarry.push_back(QUIUtils::qint16ToQByteArray(speeds[k], false));
+    platelet::DetectionModule dev(indexModule);
+    dev.setTargetTemperature(ModuleTargetTemperature(indexModule));
+    const QByteArray frame = dev.setSpeeds(chn1, chn2, chn3, chn4);
+    if (!dev.lastError().isEmpty()) {
+        QLOG_WARN() << dev.lastError();
     }
-
     QLOG_DEBUG() << "设置模组" << indexModule << "四路转速命令"
-                 << driverarry.toHex(' ').trimmed().toUpper() << endl;
-    return driverarry;
+                 << frame.toHex(' ').trimmed().toUpper();
+    return frame;
 }
-
 
 QByteArray GlobalData::ReadEachChannelSpeed(quint8 indexModule)
 {
-    QByteArray driverarry;
-    driverarry = QByteArray::fromHex(QString::number(indexModule).toUtf8());
-
-    driverarry.push_back(0x17);
-
-    QString strHex = QString::number(R_MODULE_SPEED,HEX_SWITCH);
-    driverarry.push_back(QByteArray::fromHex(strHex.toUtf8())); //命令编号
-
-    driverarry.push_back(QByteArray::fromHex(QString::number(0,HEX_SWITCH).toUtf8())); //缓存容量
-
-    //高位在前 低位在后
-    QString loc_end = QString("%1").arg(2, 5, 2,QLatin1Char('0')); // 模组转速
-    QString loc_min = QString("%1").arg(0, 2, 2,QLatin1Char('0'));
-    QString loc_top = QString("%1").arg(1, 1, 2,QLatin1Char('0')); //读
-    QString hexstr = QString("%1%2%3").arg(loc_end).arg(loc_min).arg(loc_top);
-    quint8 numtmp = hexstr.toInt(nullptr,2);
-    QLOG_DEBUG()<<"读模组速度"<<indexModule<<"4thbit="<<hexstr<<"16进制="<<numtmp;
-    QString HexParastr = QString::number(numtmp,HEX_SWITCH);
-    driverarry.push_back(QByteArray::fromHex(HexParastr.toUtf8()));
-
-    // 读命令也要携带温控目标；发 0 会把模组目标温度改成 0
-    auto &ini = INI_File();
-    static const char *const kTempKeys[] = { MODULETEMPA, MODULETEMPB, MODULETEMPC };
-    double inimoduleTemp = 0.0;
-    if (indexModule >= 1 && indexModule <= 3) {
-        inimoduleTemp = ini.rConfigPara(kTempKeys[indexModule - 1]).toDouble();
+    if (indexModule < 1 || indexModule > 3) {
+        QLOG_WARN() << "ReadEachChannelSpeed 非法模组:" << indexModule;
+        return {};
     }
-    const quint16 moduleTemp = static_cast<quint16>(inimoduleTemp / TEMP_CONVERSION_RATIO);
-    QByteArray dataTemp = QUIUtils::qint16ToQByteArray(moduleTemp, false);
-    driverarry.push_back(dataTemp);  //5 - 6 th
-
-    QByteArray modulechn =  QUIUtils::qint16ToQByteArray(0, false);
-    driverarry.push_back(modulechn);
-
-    modulechn =  QUIUtils::qint16ToQByteArray(0, false);
-    driverarry.push_back(modulechn);
-
-    modulechn =  QUIUtils::qint16ToQByteArray(0, false);
-    driverarry.push_back(modulechn);
-
-    modulechn =  QUIUtils::qint16ToQByteArray(0, false);
-    driverarry.push_back(modulechn);
-    if (driverarry.size() != PROTOCOL_LENGTH) {
-        QLOG_WARN() << "读模组转速帧长度异常:" << driverarry.size();
-    }
-    QLOG_DEBUG()<<"读模组通道转速"<<indexModule<<"命令"<< driverarry.toHex(' ').trimmed().toUpper()<<endl;
-    return driverarry;
+    platelet::DetectionModule dev(indexModule);
+    dev.setTargetTemperature(ModuleTargetTemperature(indexModule));
+    const QByteArray frame = dev.readSpeed();
+    QLOG_DEBUG() << "读模组通道转速" << indexModule
+                 << "命令" << frame.toHex(' ').trimmed().toUpper();
+    return frame;
 }
-
 
 QByteArray GlobalData::WriteModuleLedData(quint8 indexModule, quint8 FcunNum, quint16 Ledval)
 {
-    // 检测模组协议 V1.1.0（15字节）：
-    // slave(1)+0x17(1)+cmd_num(1)+cmd_size(1)+ctrl(1)+temp(2)+ch1..ch4(8)
-    // ctrl: type(1bit写0)+status(2bit)+cmd_func(5bit=00001 设置LED调光)
-    // ch1..ch4：此时为调光值，有效范围 2000~3300
-    if (Ledval < MODULE_LED_DIMMING_MIN || Ledval > MODULE_LED_DIMMING_MAX) {
-        QLOG_WARN() << "写模组LED值" << Ledval << "超出协议范围["
-                    << MODULE_LED_DIMMING_MIN << "," << MODULE_LED_DIMMING_MAX << "]，已钳位";
-        Ledval = static_cast<quint16>(qBound(MODULE_LED_DIMMING_MIN,
-                                            static_cast<int>(Ledval),
-                                            MODULE_LED_DIMMING_MAX));
+    Q_UNUSED(FcunNum);
+    if (indexModule < 1 || indexModule > 3) {
+        QLOG_WARN() << "WriteModuleLedData 非法模组:" << indexModule;
+        return {};
     }
-
-    QByteArray driverarry;
-    driverarry = QByteArray::fromHex(QString::number(indexModule).toUtf8());
-
-    driverarry.push_back(0x17);
-
-    QString strHex = QString::number(FcunNum,HEX_SWITCH);
-    driverarry.push_back(QByteArray::fromHex(strHex.toUtf8())); //命令编号
-
-    driverarry.push_back(QByteArray::fromHex(QString::number(0,HEX_SWITCH).toUtf8())); //缓存容量
-
-    QString loc_end = QString("%1").arg(1, 5, 2,QLatin1Char('0')); // cmd_func=00001 LED调光
-    QString loc_min = QString("%1").arg(0, 2, 2,QLatin1Char('0')); // status=00
-    QString loc_top = QString("%1").arg(0, 1, 2,QLatin1Char('0')); // type=0 写
-    QString hexstr = QString("%1%2%3").arg(loc_end).arg(loc_min).arg(loc_top);
-    quint8 numtmp = hexstr.toInt(nullptr,2);
-    QLOG_DEBUG()<<"写模组LED"<<indexModule<<"4thbit="<<hexstr<<"16进制="<<numtmp;
-    QString HexParastr = QString::number(numtmp,HEX_SWITCH);
-    driverarry.push_back(QByteArray::fromHex(HexParastr.toUtf8()));
-
-    //设置目标模组温度
-    auto &ini = INI_File();
-    double inimoduleTemp = 0.00;
-    switch(indexModule){
-    case MODULE_1: inimoduleTemp = ini.rConfigPara(MODULETEMPA).toDouble();break;
-    case MODULE_2: inimoduleTemp = ini.rConfigPara(MODULETEMPB).toDouble();break;
-    case MODULE_3: inimoduleTemp = ini.rConfigPara(MODULETEMPC).toDouble();break;
-    default: break;
+    platelet::DetectionModule dev(indexModule);
+    dev.setTargetTemperature(ModuleTargetTemperature(indexModule));
+    const QByteArray frame = dev.setDimming(Ledval);
+    if (!dev.lastError().isEmpty()) {
+        QLOG_WARN() << dev.lastError();
     }
-    quint16 moduleTemp  =   inimoduleTemp/TEMP_CONVERSION_RATIO;
-    QByteArray dataTemp =   QUIUtils::qint16ToQByteArray(moduleTemp, false);
-    driverarry.push_back(dataTemp);  //5 - 6 th
-
-    // 4 通道写入同一调光值（协议允许 0~4095）
-    for (int i = 0; i < 4; ++i) {
-        driverarry.push_back(QUIUtils::qint16ToQByteArray(Ledval, false));
-    }
-    if (driverarry.size() != PROTOCOL_LENGTH) {
-        QLOG_WARN() << "写模组LED帧长度异常:" << driverarry.size();
-    }
-    QLOG_DEBUG()<<"写模组LED"<<indexModule<<"调光值"<<Ledval
-                <<"命令"<< driverarry.toHex(' ').trimmed().toUpper()<<endl;
-    return driverarry;
+    QLOG_DEBUG() << "写模组LED" << indexModule << "调光值" << Ledval
+                 << "命令" << frame.toHex(' ').trimmed().toUpper();
+    return frame;
 }
 
 bool GlobalData::isModuleChannelAdcFrame(const QStringList &moduleData)
 {
-    if (moduleData.size() < 5) {
+    if (moduleData.size() < 15) {
         return false;
     }
-    bool ok = false;
-    const int ctrl = moduleData.at(4).toInt(&ok, HEX_SWITCH);
-    if (!ok) {
-        return false;
+    QByteArray frame;
+    for (int i = 0; i < 15; ++i) {
+        bool ok = false;
+        const int value = moduleData.at(i).toInt(&ok, HEX_SWITCH);
+        if (!ok) {
+            return false;
+        }
+        frame.append(static_cast<char>(value));
     }
-    // ctrl: cmd_func(5bit) + status(2bit) + type(1bit)
-    const int cmdFunc = (ctrl >> 3) & 0x1F;
-    const int typeBit = ctrl & 0x01;
-    return (cmdFunc == 0 && typeBit == 1);
+    const platelet::DetectionModule::Frame parsed = platelet::DetectionModule::parse(frame);
+    return parsed.valid && parsed.isChannelReport();
 }
 
 QByteArray GlobalData::ReadModuleLedData(quint8 indexModule)
 {
-    QByteArray driverarry;
-    driverarry = QByteArray::fromHex(QString::number(indexModule).toUtf8());
-
-    driverarry.push_back(0x17);
-
-    QString strHex = QString::number(R_MODULE_LED,HEX_SWITCH);
-    driverarry.push_back(QByteArray::fromHex(strHex.toUtf8())); //命令编号
-
-    driverarry.push_back(QByteArray::fromHex(QString::number(0,HEX_SWITCH).toUtf8())); //缓存容量
-
-    //高位在前 低位在后
-    QString loc_end = QString("%1").arg(1, 5, 2,QLatin1Char('0')); // 模组LED
-    QString loc_min = QString("%1").arg(0, 2, 2,QLatin1Char('0'));
-    QString loc_top = QString("%1").arg(1, 1, 2,QLatin1Char('0')); //读
-    QString hexstr = QString("%1%2%3").arg(loc_end).arg(loc_min).arg(loc_top);
-    quint8 numtmp = hexstr.toInt(nullptr,2);
-    QLOG_DEBUG()<<"读模组LED"<<indexModule<<"4thbit="<<hexstr<<"16进制="<<numtmp;
-    QString HexParastr = QString::number(numtmp,HEX_SWITCH);
-    driverarry.push_back(QByteArray::fromHex(HexParastr.toUtf8()));
-
-    // 读命令也要携带温控目标；发 0 会把模组目标温度改成 0
-    auto &ini = INI_File();
-    static const char *const kTempKeys[] = { MODULETEMPA, MODULETEMPB, MODULETEMPC };
-    double inimoduleTemp = 0.0;
-    if (indexModule >= 1 && indexModule <= 3) {
-        inimoduleTemp = ini.rConfigPara(kTempKeys[indexModule - 1]).toDouble();
+    if (indexModule < 1 || indexModule > 3) {
+        QLOG_WARN() << "ReadModuleLedData 非法模组:" << indexModule;
+        return {};
     }
-    const quint16 moduleTemp = static_cast<quint16>(inimoduleTemp / TEMP_CONVERSION_RATIO);
-    QByteArray dataTemp = QUIUtils::qint16ToQByteArray(moduleTemp, false);
-    driverarry.push_back(dataTemp);  //5 - 6 th
-
-    QByteArray modulechn =  QUIUtils::qint16ToQByteArray(0, false);
-    driverarry.push_back(modulechn);
-
-    modulechn =  QUIUtils::qint16ToQByteArray(0, false);
-    driverarry.push_back(modulechn);
-
-    modulechn =  QUIUtils::qint16ToQByteArray(0, false);
-    driverarry.push_back(modulechn);
-
-    modulechn =  QUIUtils::qint16ToQByteArray(0, false);
-    driverarry.push_back(modulechn);
-    if (driverarry.size() != PROTOCOL_LENGTH) {
-        QLOG_WARN() << "读模组LED帧长度异常:" << driverarry.size();
-    }
-    QLOG_DEBUG()<<"读模组led"<<indexModule<<"命令"<< driverarry.toHex(' ').trimmed().toUpper()<<endl;
-    return driverarry;
+    platelet::DetectionModule dev(indexModule);
+    dev.setTargetTemperature(ModuleTargetTemperature(indexModule));
+    const QByteArray frame = dev.readLedCurrent();
+    QLOG_DEBUG() << "读模组led" << indexModule
+                 << "命令" << frame.toHex(' ').trimmed().toUpper();
+    return frame;
 }
 
-
-QByteArray GlobalData::SaveConfigModuleData(quint8 indexModule,quint8 fucnNum)
+QByteArray GlobalData::SaveConfigModuleData(quint8 indexModule, quint8 fucnNum)
 {
-	QByteArray driverArray;
-
-	// 第 1 字节：模组索引
-	driverArray.push_back(static_cast<char>(indexModule));
-
-	// 第 2 字节：固定 0x17
-	driverArray.push_back(static_cast<char>(0x17));
-
-	// 第 3 字节：命令编号
-	driverArray.push_back(static_cast<char>(fucnNum));
-
-	// 第 4 字节：缓存容量 0
-	driverArray.push_back(static_cast<char>(0x00));
-
-	// 第 5 字节：cmd_func(5bit) | cmd_status(2bit) | type(1bit)
-	// 与 LED 电流那段同一拼法：功能位=3 保存，状态=0 等待，类型=0 写
-	const quint8 cmdFunc = 3;   // 00011 保存
-	const quint8 cmdStatus = 0;   // 00 等待
-	const quint8 type = 0;   // 0 命令(写)
-	const quint8 ctrlByte = static_cast<quint8>(
-		((cmdFunc & 0x1F) << 3) | ((cmdStatus & 0x03) << 1) | (type & 0x01));
-	driverArray.push_back(static_cast<char>(ctrlByte));
-	QLOG_DEBUG() << "保存模组调整" << indexModule
-		<< "4thbit=0x" << QString::number(ctrlByte, 16).toUpper();
-
-	// 第 6-7 字节：目标模组温度（大端）
-	if (indexModule < 1 || indexModule > 3) {
-		QLOG_WARN() << "SaveConfigModuleData: invalid indexModule" << indexModule;
-		return{};
-	}
-
-	static const char *const kTempKeys[] = { MODULETEMPA, MODULETEMPB, MODULETEMPC };
-	auto ini = INI_File();   // 若 INI_File() 返回引用，可改为 auto &
-	const double targetTemp =
-		ini.rConfigPara(kTempKeys[indexModule - 1]).toDouble();
-
-	const quint16 moduleTemp =
-		static_cast<quint16>(targetTemp / TEMP_CONVERSION_RATIO);
-	driverArray.append(QUIUtils::qint16ToQByteArray(moduleTemp, false));
-
-	// 4 个通道各 2 字节 0，共 8 字节；整帧必须正好 15 字节
-	driverArray.append(QByteArray(8, '\0'));
-
-	if (driverArray.size() != PROTOCOL_LENGTH) {
-		QLOG_WARN() << "保存模组帧长度异常:" << driverArray.size();
-	}
-	QLOG_INFO() << "保存模组设置" << indexModule
-		<< "命令" << driverArray.toHex(' ').trimmed().toUpper();
-	return driverArray;
+    Q_UNUSED(fucnNum);
+    if (indexModule < 1 || indexModule > 3) {
+        QLOG_WARN() << "SaveConfigModuleData: invalid indexModule" << indexModule;
+        return {};
+    }
+    platelet::DetectionModule dev(indexModule);
+    dev.setTargetTemperature(ModuleTargetTemperature(indexModule));
+    const QByteArray frame = dev.saveParameters();
+    QLOG_INFO() << "保存模组设置" << indexModule
+                << "命令" << frame.toHex(' ').trimmed().toUpper();
+    return frame;
 }
 
 

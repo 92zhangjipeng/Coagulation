@@ -6,6 +6,7 @@
 #include <QThread>
 #include <QSet>
 #include "passparameterinterface.h"
+#include "DetectionModule.h"
 
 class theTestModuleProtocol : public QObject
 {
@@ -59,7 +60,7 @@ private:
      * @param slave_address
      * @param Machinedata
      */
-    void Test_module_data(const int slave_address,const QStringList Machinedata);
+    void Test_module_data(const int slave_address, const platelet::DetectionModule::Frame &frame);
 
     //模组连接状态
     void modulecaseconnectstate(int slaveaddr, quint8 bit_, QStringList ordrerr, QString disbit);
@@ -94,7 +95,6 @@ private:
 
     quint8 m_equipmentType;
 
-    const float mbasictemp = 37.00f;
     bool m_completeTemp;
 
     PassparameterInterface *m_parameterInterface = nullptr;

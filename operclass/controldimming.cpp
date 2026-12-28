@@ -246,27 +246,14 @@ void controldimming::restartAlignment(const QString &reason)
 
     QByteArrayList frames;
     const int count = moduleCount();
-    auto &ini = INI_File();
     for (int module = 1; module <= count; ++module) {
         frames.append(GlobalData::WriteModuleLedData(
                           static_cast<quint8>(module), W_MODULE_LED,
                           static_cast<quint16>(kEmptyChannelAdcTarget)));
     }
-    // 开机把 INI 里保存的各通道转速重新下发给模组，避免模组掉电后恢复成旧值
-    for (int module = 1; module <= count; ++module) {
-        quint16 speeds[4] = {936, 936, 936, 936};
-        for (int k = 0; k < 4; ++k) {
-            const quint8 chn = static_cast<quint8>((module - 1) * 4 + k + 1);
-            speeds[k] = static_cast<quint16>(
-                qBound(700, ini.getChannelSpeedVal(chn), 1028));
-        }
-        frames.append(GlobalData::ConfigModuleSpeed(
-                          static_cast<quint8>(module),
-                          speeds[0], speeds[1], speeds[2], speeds[3]));
-    }
-    sendFrameGroup(frames, tr("开机调光：写入3300及通道转速"));
+    sendFrameGroup(frames, tr("开机调光：写入调光值3300"));
     QLOG_INFO() << "开机调光：向" << count << "个模组写入调光值"
-                << kEmptyChannelAdcTarget << "并重发已保存的通道转速";
+                << kEmptyChannelAdcTarget;
 
     m_settleClock.start();
     m_evalTimer.start();
@@ -510,7 +497,7 @@ void controldimming::beginLedCurrentRead()
     emit reminderText(PROMPTLOG, tr("通道AD已对齐3300附近，正在读取LED电流并微调…"));
     QLOG_INFO() << "开始读取各模组LED电流，等待回读";
 
-    QTimer::singleShot(1500, this, [this, epoch]() {
+    QTimer::singleShot(1200, this, [this, epoch]() {
         if (cglobal::g_controldimmingfinished.load()
                 || epoch != m_operationEpoch) {
             return;
@@ -539,7 +526,6 @@ void controldimming::recvModuleLedCurrent(quint8 module,
     }
 
     const int values[4] = { chnIData, chnIIData, chnIIIData, chnIVData };
-    bool allZero = true;
     for (int i = 0; i < 4; ++i) {
         if (values[i] < 0 || values[i] > MAX_LEDDRIVECURRENT) {
             // 可能是调光写命令的回执(2000~3300)，整帧丢弃，从 300 起调
@@ -547,13 +533,6 @@ void controldimming::recvModuleLedCurrent(quint8 module,
                         << values[i] << "，整帧忽略";
             return;
         }
-        if (values[i] != 0) {
-            allZero = false;
-        }
-    }
-    if (allZero) {
-        QLOG_WARN() << "模组" << module << "电流回读全0，忽略";
-        return;
     }
 
     for (int i = 0; i < 4; ++i) {
@@ -627,13 +606,8 @@ void controldimming::beginLedCurrentTuning()
 
 int controldimming::stepForError(int error) const
 {
-    const int magnitude = qAbs(error);
-    if (magnitude > 200) {
-        return 8;   // 离目标很远时粗调，避免 ±1 走几十分钟
-    }
-    if (magnitude > 50) {
-        return 3;
-    }
+    Q_UNUSED(error);
+    // 与新项目一致：每轮按误差方向逐点 ±1 调整
     return 1;
 }
 

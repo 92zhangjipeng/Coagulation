@@ -1098,13 +1098,13 @@ void MachineSetting::installParameterHints()
         ui->usechannel->setToolTip(channelTip);
     }
 
-    const QString temp1 = gtr(u8"模组 1 的目标温度，单位℃，管通道 1 到 4。点保存后写入主板，模组按这个温度重新锁温。");
-    const QString temp2 = gtr(u8"模组 2 的目标温度，单位℃，管通道 5 到 8。点保存后写入主板，模组按这个温度重新锁温。");
-    const QString temp3 = gtr(u8"模组 3 的目标温度，单位℃，管通道 9 到 12。点保存后写入主板，模组按这个温度重新锁温。");
+    const QString temp1 = gtr(u8"模组 1 的目标温度，单位℃，管通道 1 到 4。点保存后按模组协议下发目标温度，模组按这个温度重新锁温。");
+    const QString temp2 = gtr(u8"模组 2 的目标温度，单位℃，管通道 5 到 8。点保存后按模组协议下发目标温度，模组按这个温度重新锁温。");
+    const QString temp3 = gtr(u8"模组 3 的目标温度，单位℃，管通道 9 到 12。点保存后按模组协议下发目标温度，模组按这个温度重新锁温。");
     tip(ui->label_Moduletemperature_1, ui->doubleSpinBox_Moduletemperature_1, temp1);
     tip(ui->label_Moduletemperature_2, ui->doubleSpinBox_Moduletemperature_2, temp2);
     tip(ui->label_Moduletemperature_3, ui->doubleSpinBox_Moduletemperature_3, temp3);
-    tip(ui->Machine_conf_save, nullptr, gtr(u8"把通道开关、上面几个勾选和三块模组温度写到本机，并下发主板。"));
+    tip(ui->Machine_conf_save, nullptr, gtr(u8"把通道开关、上面几个勾选和三块模组温度写到本机并下发给主板/模组。"));
 
     ui->label_EmptyTubeHeigh->setText(gtr(u8"试杯吐样下针"));
     tip(ui->label_EmptyTubeHeigh, ui->EmptyHeigh, gtr(u8"样本针把血样吐进空试杯时的固定下降高度，单位毫米，不做液面探测。\n点击后到试管盘四角各下一次这个高度，看会不会扎底或够不着。"));
