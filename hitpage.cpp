@@ -12,6 +12,7 @@
 #include "loadequipmentpos.h"
 #include "operclass/fullyautomatedplatelets.h"
 #include "quiutils.h"
+#include "Custommovements/performanceverification.h"
 #include "suoweiserialport.h"
 
 #include "custom_style/custommessagebox.h"
@@ -2255,6 +2256,12 @@ HitPage::HitPage(QWidget *parent)
     updateCurveFromTable();
 
     // 查询界面默认空白，点击 本日/本周/本月 或精确查询后再加载结果。
+    // 任务表格默认加载当天已保存的 HIT 样本记录。
+    const QDate today = QDate::currentDate();
+    loadRuns(QString(),
+             QDateTime(today, QTime(0, 0, 0)),
+             QDateTime(today, QTime(23, 59, 59)),
+             false);
 }
 
 void HitPage::switchToTab(int index)
@@ -4309,6 +4316,13 @@ void HitPage::startPendingTest()
 {
     if (!m_runner || m_runner->running())
         return;
+    if (cglobal::g_StartTesting.load() || cglobal::g_quality_start.load()
+            || (Performanceverification::instance()
+                && Performanceverification::instance()->returnPerformanceTestFlag())) {
+        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("其它测试模式正在运行，请结束后再开始HIT测试"));
+        return;
+    }
     QList<HitPlaceMark> marks;
     QVector<HitSampleJob> jobs;
     collectPendingHit(m_table, channelCount(), marks, jobs);

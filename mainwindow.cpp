@@ -3801,6 +3801,15 @@ void MainWindow::begingTesting()
         CustomMessageBox::warning(this, tr("开始失败"), tr("HIT测试进行中，请结束后再开始!"));
         return;
     }
+    if (cglobal::g_quality_start.load()) {
+        CustomMessageBox::warning(this, tr("开始失败"), tr("质控测试进行中，请结束后再开始!"));
+        return;
+    }
+    if (Performanceverification::instance()
+            && Performanceverification::instance()->returnPerformanceTestFlag()) {
+        CustomMessageBox::warning(this, tr("开始失败"), tr("性能验证进行中，请结束后再开始!"));
+        return;
+    }
     if (CustomMessageBox::question(this, tr("开始测试"),
             tr("请确认样本、试剂、试管都已准备好。\n确定开始测试吗？"),
             QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok) {

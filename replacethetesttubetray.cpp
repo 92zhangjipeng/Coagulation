@@ -513,6 +513,14 @@ void ReplaceTheTestTubeTray::on_toolButton_clicked()
             { tr("性能测试启动失败"), tr("仪器PE测试中,请等待测试PE完成!") }
         },
         {
+            cglobal::g_hitTesting.load(),
+            { tr("性能测试启动失败"), tr("HIT测试进行中!") }
+        },
+        {
+            cglobal::g_quality_start.load(),
+            { tr("性能测试启动失败"), tr("质控测试进行中!") }
+        },
+        {
             tablEmpty,
             {tr("性能测试启动失败"),tr("请先添加测试通道!")}
         }
