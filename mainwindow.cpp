@@ -3461,6 +3461,11 @@ void MainWindow::on_toolButton_quality_reset_clicked()
                                   tr("仪器正在测试中，不能复位。"));
         return;
     }
+    if (cglobal::g_hitTesting.load() || cglobal::g_quality_start.load()) {
+        CustomMessageBox::warning(this, tr("操作禁止"),
+                                  tr("其它测试还在进行，不能复位。"));
+        return;
+    }
 
     m_manualMotionOwnsBus = true;
     pauseObtainmodulecommand(tr("手动复位"), true);

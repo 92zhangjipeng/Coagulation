@@ -8,6 +8,8 @@
 #include "customcreatsql.h"
 #include "globaldata.h"
 #include "ini_file.h"
+#include "hitnegativeref.h"
+#include "hitreagentstock.h"
 #include "loadequipmentpos.h"
 #include "mainwindow.h"
 #include "monitor_traytest.h"
@@ -50,6 +52,9 @@ HitTestRunner::HitTestRunner(QObject *parent)
 {
     connect(m_timer, &QTimer::timeout, this, &HitTestRunner::onTimer);
     connect(m_service, &QTimer::timeout, this, &HitTestRunner::serviceLanes);
+    m_ackWatchdog = new QTimer(this);
+    m_ackWatchdog->setSingleShot(true);
+    connect(m_ackWatchdog, &QTimer::timeout, this, &HitTestRunner::onAckTimeout);
 }
 
 HitTestRunner::~HitTestRunner()
@@ -66,7 +71,12 @@ bool HitTestRunner::running() const
 
 bool HitTestRunner::paused() const
 {
-    return m_paused;
+    return m_paused || !m_pausedJobs.isEmpty();
+}
+
+bool HitTestRunner::anyPaused() const
+{
+    return paused();
 }
 
 bool HitTestRunner::offlineHeld() const
@@ -86,24 +96,214 @@ void HitTestRunner::setRemeasureNegative(bool remeasure)
 
 void HitTestRunner::setPaused(bool paused)
 {
-    if (m_paused == paused)
+    if (!m_running || m_stopped)
         return;
-    m_paused = paused;
+    QList<int> rows;
+    for (int i = 0; i < m_jobs.size(); ++i)
+        rows.append(m_jobs.at(i).row);
+    QString reason;
+    setRowsPaused(rows, paused, &reason);
+}
+
+int HitTestRunner::jobIndexForRow(int row) const
+{
+    for (int i = 0; i < m_jobs.size(); ++i) {
+        if (m_jobs.at(i).row == row)
+            return i;
+    }
+    return -1;
+}
+
+bool HitTestRunner::jobPaused(int jobIndex) const
+{
+    return m_pausedJobs.contains(jobIndex);
+}
+
+bool HitTestRunner::lanePaused(const HitLane &lane) const
+{
+    return jobPaused(lane.jobIndex);
+}
+
+bool HitTestRunner::rowInRun(int row) const
+{
+    if (!m_running || m_stopped)
+        return false;
+    return jobIndexForRow(row) >= 0;
+}
+
+bool HitTestRunner::rowPaused(int row) const
+{
+    const int job = jobIndexForRow(row);
+    return job >= 0 && jobPaused(job);
+}
+
+bool HitTestRunner::setRowsPaused(const QList<int> &rows, bool paused, QString *reason)
+{
+    if (!m_running || m_stopped) {
+        if (reason)
+            *reason = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe6\xad\xa3\xe5\x9c\xa8\xe8\xbf\x9b\xe8\xa1\x8c\xe7\x9a\x84HIT\xe4\xbb\xbb\xe5\x8a\xa1");
+        return false;
+    }
+    if (m_offlineHeld || m_linkDown) {
+        if (reason)
+            *reason = u8("\xe4\xbb\xaa\xe5\x99\xa8\xe6\x8e\x89\xe7\xba\xbf\xe5\xb7\xb2\xe6\x9a\x82\xe5\x81\x9c\xef\xbc\x8c\xe9\x87\x8d\xe8\xbf\x9e\xe5\x90\x8e\xe8\xaf\xb7\xe7\x82\xb9\xe3\x80\x8c\xe7\xbb\xad\xe6\xb5\x8b\xe3\x80\x8d");
+        return false;
+    }
+    QList<int> jobs;
+    for (int i = 0; i < rows.size(); ++i) {
+        const int job = jobIndexForRow(rows.at(i));
+        if (job < 0 || jobs.contains(job))
+            continue;
+        bool hasUnfinished = false;
+        for (int k = 0; k < m_lanes.size(); ++k) {
+            const HitLane &lane = m_lanes.at(k);
+            if (lane.jobIndex == job && !lane.finished) {
+                hasUnfinished = true;
+                break;
+            }
+        }
+        if (!hasUnfinished)
+            continue;
+        jobs.append(job);
+    }
+    if (jobs.isEmpty()) {
+        if (reason)
+            *reason = u8("\xe9\x80\x89\xe4\xb8\xad\xe7\x9a\x84\xe8\xa1\x8c\xe4\xb8\x8d\xe5\x9c\xa8\xe5\xbd\x93\xe5\x89\x8d\xe6\xb5\x8b\xe8\xaf\x95\xe4\xb8\xad\xe6\x88\x96\xe5\xb7\xb2\xe5\xae\x8c\xe6\x88\x90");
+        return false;
+    }
+    for (int i = 0; i < jobs.size(); ++i) {
+        if (paused)
+            pauseJob(jobs.at(i));
+        else
+            resumeJob(jobs.at(i));
+    }
+    return true;
+}
+
+void HitTestRunner::stopStirForJob(int jobIndex)
+{
+    Monitor_TrayTest *monitor = FullyAutomatedPlatelets::pinstanceobtainModuledata();
+    if (!monitor)
+        return;
+    for (int i = 0; i < m_lanes.size(); ++i) {
+        const HitLane &lane = m_lanes.at(i);
+        if (lane.jobIndex != jobIndex || !lane.started || lane.finished || !lane.cupInChannel)
+            continue;
+        const int ch0 = lane.channel - 1;
+        if (ch0 >= 0 && ch0 < 12)
+            monitor->controlChnMotorRotating(static_cast<quint8>(ch0), false);
+    }
+}
+
+void HitTestRunner::restoreStirForJob(int jobIndex)
+{
+    Monitor_TrayTest *monitor = FullyAutomatedPlatelets::pinstanceobtainModuledata();
+    if (!monitor)
+        return;
+    for (int i = 0; i < m_lanes.size(); ++i) {
+        const HitLane &lane = m_lanes.at(i);
+        if (lane.jobIndex != jobIndex || !lane.started || lane.finished || !lane.cupInChannel)
+            continue;
+        const int ch0 = lane.channel - 1;
+        if (ch0 >= 0 && ch0 < 12)
+            monitor->controlChnMotorRotating(static_cast<quint8>(ch0), true);
+    }
+}
+
+void HitTestRunner::pauseJob(int jobIndex)
+{
+    if (m_pausedJobs.contains(jobIndex))
+        return;
+    const qint64 now = (m_clock && m_clock->isValid()) ? m_clock->elapsed() : 0;
+    m_pausedJobs.insert(jobIndex);
+    m_pausedAtMs.insert(jobIndex, now);
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && m_lanes.at(m_motionLane).jobIndex == jobIndex)
+        captureMotionLane();
+    if (m_timer->isActive() && m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && m_lanes.at(m_motionLane).jobIndex == jobIndex) {
+        m_timer->stop();
+        m_resumeTimerMode = m_timerMode;
+        m_resumeTimerStage = m_stage;
+        m_resumeTimerLane = m_motionLane;
+        m_timerMode = TimerNone;
+        m_phase = PhaseIdle;
+    }
+    stopStirForJob(jobIndex);
+    if (jobIndex >= 0 && jobIndex < m_jobs.size())
+        emit rowPauseChanged(m_jobs.at(jobIndex).row, true);
+    const QString sampleId = (jobIndex >= 0 && jobIndex < m_jobs.size())
+            ? m_jobs.at(jobIndex).sampleId : QString();
+    QLOG_INFO() << "HIT pause job" << jobIndex << sampleId;
     if (!m_lastAction.isEmpty())
         showMotionFor(m_lastActionJob, m_lastAction);
-    if (paused || !m_running || m_offlineHeld || m_linkDown)
+}
+
+void HitTestRunner::resumeJob(int jobIndex)
+{
+    if (!m_pausedJobs.contains(jobIndex))
         return;
-    if (m_holdAdvance) {
-        m_holdAdvance = false;
-        onBatchDone();
+    const qint64 pausedAt = m_pausedAtMs.take(jobIndex);
+    const qint64 now = (m_clock && m_clock->isValid()) ? m_clock->elapsed() : 0;
+    const qint64 frozen = (pausedAt > 0 && now > pausedAt) ? (now - pausedAt) : 0;
+    if (frozen > 0) {
+        for (int i = 0; i < m_lanes.size(); ++i) {
+            HitLane &lane = m_lanes[i];
+            if (lane.jobIndex != jobIndex)
+                continue;
+            if (lane.deadlineMs > 0)
+                lane.deadlineMs += frozen;
+            if (lane.nextRecordMs > 0)
+                lane.nextRecordMs += frozen;
+            if (lane.recordOriginMs > 0)
+                lane.recordOriginMs += frozen;
+            if (lane.stepTotalMs > 0)
+                lane.stepOriginMs += frozen;
+            if (lane.addStartMs >= 0)
+                lane.addStartMs += frozen;
+        }
+    }
+    m_pausedJobs.remove(jobIndex);
+    restoreStirForJob(jobIndex);
+    if (jobIndex >= 0 && jobIndex < m_jobs.size())
+        emit rowPauseChanged(m_jobs.at(jobIndex).row, false);
+    QLOG_INFO() << "HIT resume job" << jobIndex;
+    const bool motionThisJob = m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && m_lanes.at(m_motionLane).jobIndex == jobIndex;
+    // 恢复被暂停停掉的搅拌电机：暂停时该 job 的通道可能被释放回空闲（motionLane=-1）。
+    restoreStirForJob(jobIndex);
+    if (motionThisJob) {
+        if (m_holdAdvance) {
+            m_holdAdvance = false;
+            onBatchDone();
+            return;
+        }
+        if (m_holdPos >= 0) {
+            const int pos = m_holdPos;
+            m_holdPos = -1;
+            sendAt(pos);
+            return;
+        }
+    }
+    const int tMode = m_resumeTimerMode;
+    const int tLane = m_resumeTimerLane;
+    m_resumeTimerMode = TimerNone;
+    m_resumeTimerStage = StageIdle;
+    m_resumeTimerLane = -1;
+    if (tMode != TimerNone && tLane >= 0 && tLane < m_lanes.size()
+            && m_lanes.at(tLane).jobIndex == jobIndex
+            && (m_motionLane < 0 || motionThisJob)) {
+        restoreMotionLane(tLane);
+        m_timerMode = tMode;
+        m_phase = PhaseWait;
+        if (tMode == TimerPppWait || tMode == TimerPppRetry)
+            readPpp();
+        else if (tMode == TimerRead0Retry)
+            readPrp0();
         return;
     }
-    if (m_holdPos >= 0) {
-        const int pos = m_holdPos;
-        m_holdPos = -1;
-        sendAt(pos);
-        return;
-    }
+    if (!m_lastAction.isEmpty())
+        showMotionFor(m_lastActionJob, m_lastAction);
     pump();
 }
 
@@ -157,6 +357,7 @@ void HitTestRunner::holdForOffline()
         }
     }
 
+    disarmAckWatchdog();
     m_timer->stop();
     if (m_service)
         m_service->stop();
@@ -186,6 +387,8 @@ void HitTestRunner::restoreStirAll()
         const HitLane &lane = m_lanes.at(i);
         if (!lane.started || lane.finished || !lane.cupInChannel)
             continue;
+        if (jobPaused(lane.jobIndex))
+            continue;
         const int ch0 = lane.channel - 1;
         if (ch0 < 0 || ch0 >= 12)
             continue;
@@ -200,6 +403,9 @@ void HitTestRunner::finishResumeAfterOffline()
     if (frozen > 0) {
         for (int i = 0; i < m_lanes.size(); ++i) {
             HitLane &lane = m_lanes[i];
+            // 暂停中的样本在 resumeJob 里按暂停起始时间统一补偿，避免掉线时段重复加。
+            if (jobPaused(lane.jobIndex))
+                continue;
             if (lane.deadlineMs > 0)
                 lane.deadlineMs += frozen;
             if (lane.nextRecordMs > 0)
@@ -234,6 +440,29 @@ void HitTestRunner::finishResumeAfterOffline()
 
     if (m_service)
         m_service->start(200);
+
+    // 掉线前本来就暂停的样本继续保持暂停，仅记住它待续的步骤/计时。
+    const int pausedJob = (timerLane >= 0 && timerLane < m_lanes.size())
+            ? m_lanes.at(timerLane).jobIndex
+            : ((pendingLane >= 0 && pendingLane < m_lanes.size())
+               ? m_lanes.at(pendingLane).jobIndex : -1);
+    if (pausedJob >= 0 && jobPaused(pausedJob)) {
+        if ((timerMode == TimerPppWait || timerMode == TimerPppRetry
+             || timerMode == TimerRead0Retry)
+                && timerLane >= 0 && timerLane < m_lanes.size()) {
+            m_resumeTimerMode = timerMode;
+            m_resumeTimerStage = (timerMode == TimerRead0Retry) ? StageRead0 : StageGripPpp;
+            m_resumeTimerLane = timerLane;
+            m_lanes[timerLane].needsMotion = false;
+            m_lanes[timerLane].stage = m_resumeTimerStage;
+        } else if (pendingStage != StageIdle && pendingLane >= 0
+                   && pendingLane < m_lanes.size()) {
+            m_lanes[pendingLane].needsMotion = true;
+            m_lanes[pendingLane].stage = pendingStage;
+        }
+        pump();
+        return;
+    }
 
     if ((timerMode == TimerPppWait || timerMode == TimerPppRetry)
             && timerLane >= 0 && timerLane < m_lanes.size()) {
@@ -293,6 +522,8 @@ bool HitTestRunner::resumeAfterOffline(QString *reason)
         return true;
     m_offlineHeld = false;
     m_paused = false;
+    m_abortThrowLanes.clear();
+    disarmAckWatchdog();
     ++m_batchEpoch;
     m_phase = PhaseIdle;
     m_pos = -1;
@@ -301,6 +532,44 @@ bool HitTestRunner::resumeAfterOffline(QString *reason)
     QLOG_INFO() << "HIT resume after offline: home then continue";
     enter(StageResumeHome);
     emit offlineStateChanged(false, false);
+    return true;
+}
+
+bool HitTestRunner::cancel(QString *reason)
+{
+    if (!m_running || m_stopped) {
+        if (reason)
+            *reason = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe6\xad\xa3\xe5\x9c\xa8\xe8\xbf\x9b\xe8\xa1\x8c\xe7\x9a\x84HIT\xe4\xbb\xbb\xe5\x8a\xa1");
+        return false;
+    }
+    if (m_cancelRequested)
+        return true;
+    m_cancelRequested = true;
+    m_cancelled = true;
+    m_paused = false;
+    clearPausedJobs();
+    m_timer->stop();
+    QLOG_INFO() << "HIT cancel requested stage" << m_stage << "phase" << m_phase;
+    if (m_offlineHeld || m_linkDown || !cglobal::gserialConnecStatus.load()) {
+        // 掉线时无法发弃杯/回原点指令，直接结束并标记取消。
+        m_failed = false;
+        disarmAckWatchdog();
+        for (int i = 0; i < m_lanes.size(); ++i)
+            retireLaneCups(m_lanes[i]);
+        cleanup(u8("\xe5\xb7\xb2\xe5\x8f\x96\xe6\xb6\x88\xe6\xb5\x8b\xe8\xaf\x95"));
+        return true;
+    }
+    if (m_phase == PhaseAck || m_homeGripBeforePrompt || m_promptingGrab) {
+        // 指令已发出，等主板应答后由 onSerial/onBatchDone 进入弃杯回原点；
+        // 主板无应答由应答超时看门狗兜底。
+        armAckWatchdog();
+        return true;
+    }
+    // 计时等待或动作后的延时等待没有待应答指令，直接进入弃杯回原点。
+    m_holdAdvance = false;
+    m_holdPos = -1;
+    disarmAckWatchdog();
+    fail(u8("\xe7\x94\xa8\xe6\x88\xb7\xe5\x8f\x96\xe6\xb6\x88"));
     return true;
 }
 
@@ -395,7 +664,7 @@ void HitTestRunner::showMotionFor(int jobIndex, const QString &action)
                 .arg(m_jobs.at(jobIndex).sampleId)
                 .arg(action);
     }
-    if (m_paused)
+    if (m_paused || jobPaused(jobIndex))
         text += QString::fromUtf8("  \xef\xbc\x88\xe5\xb7\xb2\xe6\x9a\x82\xe5\x81\x9c\xef\xbc\x89");
     if (m_offlineHeld)
         text += QString::fromUtf8("  \xef\xbc\x88\xe6\x8e\x89\xe7\xba\xbf\xe6\x9a\x82\xe5\x81\x9c\xef\xbc\x89");
@@ -427,6 +696,55 @@ void HitTestRunner::ensureWired()
                 [this]() { onConnectionStateChanged(true); }, Qt::QueuedConnection);
     }
     m_wired = true;
+}
+
+bool HitTestRunner::pickNegativeRef(qlonglong *id, double *percent) const
+{
+    QSqlDatabase db = hitDb();
+    if (!db.isOpen())
+        return false;
+    const QString today = QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"));
+    const QString done = u8("\xe5\xae\x8c\xe6\x88\x90");
+    const qlonglong selected = hitnegative::selectedRefId();
+    if (selected > 0) {
+        QSqlQuery query(db);
+        query.prepare(QStringLiteral(
+            "SELECT id, percent FROM HitNegative "
+            "WHERE id=? AND test_date=? AND status=? LIMIT 1"));
+        query.addBindValue(selected);
+        query.addBindValue(today);
+        query.addBindValue(done);
+        if (query.exec() && query.next() && !query.value(1).isNull()) {
+            if (id) *id = query.value(0).toLongLong();
+            if (percent) *percent = query.value(1).toDouble();
+            return true;
+        }
+    }
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral(
+        "SELECT id, percent FROM HitNegative "
+        "WHERE test_date=? AND status=? "
+        "ORDER BY shared DESC, id ASC LIMIT 1"));
+    query.addBindValue(today);
+    query.addBindValue(done);
+    if (!query.exec() || !query.next() || query.value(1).isNull())
+        return false;
+    if (id) *id = query.value(0).toLongLong();
+    if (percent) *percent = query.value(1).toDouble();
+    return true;
+}
+
+double HitTestRunner::deductHitReagent(int mixIndex, int reagentHole, double usedUl)
+{
+    Q_UNUSED(mixIndex);
+    hitstock::Kind kind = hitstock::LowHeparin;
+    if (reagentHole == 0)
+        kind = hitstock::Buffer;
+    else if (reagentHole == 2)
+        kind = hitstock::HighHeparin;
+    const double remain = hitstock::consume(kind, usedUl);
+    emit reagentStockChanged();
+    return remain;
 }
 
 void HitTestRunner::loadSettings()
@@ -637,17 +955,10 @@ bool HitTestRunner::addJobs(const QVector<HitSampleJob> &jobs, QString *reason)
         if (jobs.at(i).negativeControl)
             continue;
         const int jobIndex = baseJobIndex + i;
-        QSqlQuery negativeQuery(hitDb());
-        negativeQuery.prepare(QStringLiteral(
-            "SELECT id, percent FROM HitNegative "
-            "WHERE test_date=? AND status=? "
-            "ORDER BY shared DESC, id ASC LIMIT 1"));
-        negativeQuery.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
-        negativeQuery.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
-        if (!negativeQuery.exec() || !negativeQuery.next())
+        qlonglong refId = -1;
+        double percent = 0;
+        if (!pickNegativeRef(&refId, &percent))
             continue;
-        const qlonglong refId = negativeQuery.value(0).toLongLong();
-        const double percent = negativeQuery.value(1).toDouble();
         for (int laneIndex = 0; laneIndex < m_lanes.size(); ++laneIndex) {
             HitLane &lane = m_lanes[laneIndex];
             if (lane.jobIndex != jobIndex)
@@ -717,7 +1028,7 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
     if (laneCount > channelCountMax) {
         if (reason)
             *reason = u8("\xe5\xbd\x93\xe5\x89\x8d\xe9\x80\x9a\xe9\x81\x93\xe6\x95\xb0\xe4\xb8\x8d\xe8\xb6\xb3")
-                    + QStringLiteral("，本批需要%1个通道").arg(laneCount);
+                    + QStringLiteral("\xef\xbc\x8c\xe6\x9c\xac\xe6\x89\xb9\xe9\x9c\x80\xe8\xa6\x81%1\xe4\xb8\xaa\xe9\x80\x9a\xe9\x81\x93").arg(laneCount);
         m_jobs.clear();
         return false;
     }
@@ -791,16 +1102,9 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
             }
         }
         if (!m_jobs.at(i).negativeControl && runId > 0) {
-            QSqlQuery negativeQuery(hitDb());
-            negativeQuery.prepare(QStringLiteral(
-                "SELECT id, percent FROM HitNegative "
-                "WHERE test_date=? AND status=? "
-                "ORDER BY shared DESC, id ASC LIMIT 1"));
-            negativeQuery.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
-            negativeQuery.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
-            if (negativeQuery.exec() && negativeQuery.next()) {
-                const qlonglong refId = negativeQuery.value(0).toLongLong();
-                const double percent = negativeQuery.value(1).toDouble();
+            qlonglong refId = -1;
+            double percent = 0;
+            if (pickNegativeRef(&refId, &percent)) {
                 QSqlQuery updateQuery(hitDb());
                 updateQuery.prepare(QStringLiteral(
                     "UPDATE HitRun SET negative_percent=?, negative_ref_id=? WHERE id=?"));
@@ -822,11 +1126,17 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
     m_phase = PhaseIdle;
     m_failed = false;
     m_stopped = false;
+    m_cancelRequested = false;
+    m_cancelled = false;
     m_promptingGrab = false;
     m_homeGripBeforePrompt = false;
     m_paused = false;
+    m_pausedJobs.clear();
+    m_pausedAtMs.clear();
+    m_abortThrowLanes.clear();
     m_holdAdvance = false;
     m_holdPos = -1;
+    disarmAckWatchdog();
     m_failText.clear();
     m_running = true;
     m_linkDown = false;
@@ -926,19 +1236,14 @@ void HitTestRunner::beginSample()
             if (lane.jobIndex >= 0 && lane.jobIndex < m_jobs.size()
                     && !m_jobs.at(lane.jobIndex).negativeControl) {
                 ensureDb();
-                QSqlQuery negativeQuery(hitDb());
-                negativeQuery.prepare(QStringLiteral(
-                    "SELECT id, percent FROM HitNegative "
-                    "WHERE test_date=? AND status=? "
-                    "ORDER BY shared DESC, id ASC LIMIT 1"));
-                negativeQuery.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
-                negativeQuery.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
-                if (negativeQuery.exec() && negativeQuery.next()) {
+                qlonglong refId = -1;
+                double percent = 0;
+                if (pickNegativeRef(&refId, &percent)) {
                     QSqlQuery updateQuery(hitDb());
                     updateQuery.prepare(QStringLiteral(
                         "UPDATE HitRun SET negative_percent=?, negative_ref_id=? WHERE id=?"));
-                    updateQuery.addBindValue(negativeQuery.value(1));
-                    updateQuery.addBindValue(negativeQuery.value(0));
+                    updateQuery.addBindValue(percent);
+                    updateQuery.addBindValue(refId);
                     updateQuery.addBindValue(m_runId);
                     updateQuery.exec();
                 }
@@ -1301,6 +1606,8 @@ int HitTestRunner::pickLane()
         HitLane &lane = m_lanes[i];
         if (lane.finished || lane.jobIndex < 0 || lane.jobIndex >= m_jobs.size())
             continue;
+        if (jobPaused(lane.jobIndex))
+            continue;
         const bool busy = channelBusy(lane.channel, i);
         if (!lane.started) {
             if (!busy) {
@@ -1527,7 +1834,7 @@ bool HitTestRunner::lanesWaiting() const
 
 void HitTestRunner::pump()
 {
-    if (!m_running || m_failed || m_stopped || m_paused || m_promptingGrab
+    if (!m_running || m_failed || m_stopped || m_promptingGrab
             || m_offlineHeld || m_linkDown)
         return;
     if (m_motionLane >= 0)
@@ -1581,6 +1888,8 @@ void HitTestRunner::serviceLanes()
             return;
         HitLane &lane = m_lanes[i];
         if (lane.finished)
+            continue;
+        if (jobPaused(lane.jobIndex))
             continue;
         if (lane.waitKind == TimerIncubate && now >= lane.deadlineMs)
             serviceIncubate(lane);
@@ -1773,7 +2082,7 @@ void HitTestRunner::finishParkedRecord(HitLane &lane)
         {
             const bool jobShared = lane.jobIndex >= 0 && lane.jobIndex < m_jobs.size()
                     && m_jobs.at(lane.jobIndex).negativeShared;
-            if (jobShared) {
+            if (jobShared && hitnegative::selectedRefId() <= 0) {
                 QSqlQuery sharedExisting(hitDb());
                 sharedExisting.prepare(QStringLiteral(
                     "SELECT 1 FROM HitNegative WHERE test_date=? AND status=? AND shared=1 LIMIT 1"));
@@ -1814,6 +2123,9 @@ void HitTestRunner::finishParkedRecord(HitLane &lane)
                 if (hasOwnNegative && !ownNegative)
                     continue;
                 if (!ownNegative && !isSharedNegative)
+                    continue;
+                // 用户已在界面指定当日阴性对照时，新测出的共享阴性不覆盖已有样本采用的参考。
+                if (!ownNegative && hitnegative::selectedRefId() > 0)
                     continue;
                 QSqlQuery updateQuery(hitDb());
                 if (ownNegative) {
@@ -2217,9 +2529,11 @@ void HitTestRunner::sendAt(int pos)
 {
     if (!m_running || m_offlineHeld || m_linkDown)
         return;
-    if (m_paused) {
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && jobPaused(m_lanes.at(m_motionLane).jobIndex)) {
         m_holdPos = pos;
         m_holdAdvance = false;
+        m_phase = PhaseIdle;
         return;
     }
     while (pos < m_batch.size() && m_batch.at(pos).cmd.size() <= GET_COMMAND_INDEX)
@@ -2232,6 +2546,7 @@ void HitTestRunner::sendAt(int pos)
     const QByteArray &cmd = m_batch.at(pos).cmd;
     m_expectIndex = static_cast<quint8>(cmd.at(GET_COMMAND_INDEX));
     m_phase = PhaseAck;
+    armAckWatchdog();
     QByteArrayList one;
     one.append(cmd);
     emit sendOrderList(one, QStringLiteral("HIT"));
@@ -2241,7 +2556,13 @@ void HitTestRunner::onBatchDone()
 {
     if (!m_running || m_offlineHeld)
         return;
-    if (m_paused) {
+    if (m_cancelRequested && m_stage != StageAbortThrow && m_stage != StageAbortHome
+            && m_stage != StageHome) {
+        fail(u8("\xe7\x94\xa8\xe6\x88\xb7\xe5\x8f\x96\xe6\xb6\x88"));
+        return;
+    }
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && jobPaused(m_lanes.at(m_motionLane).jobIndex)) {
         m_holdAdvance = true;
         m_holdPos = -1;
         return;
@@ -2252,9 +2573,11 @@ void HitTestRunner::onBatchDone()
     }
     if (m_stage == StageAbortThrow) {
         markCupUsed();
+        if (m_motionLane >= 0 && m_motionLane < m_lanes.size())
+            m_lanes[m_motionLane].cupInChannel = false;
         m_cupInChannel = false;
         setStir(false);
-        startAbortHome();
+        startNextAbortThrow();
         return;
     }
     if (m_stage == StageAbortHome || m_stage == StageHome) {
@@ -2284,15 +2607,8 @@ void HitTestRunner::onBatchDone()
     case StagePrepPrp:
         if (m_cups[1] >= 0)
             m_cupFilled[1] = true;
-        {
-            const HitMixSpec *projectMix = currentMix();
-            if (projectMix && projectMix->serumUl > 0) {
-                enter(StageSuckSerum);
-            } else {
-                markSampleLoaded();
-                enter(StageGripMix);
-            }
-        }
+        // PRP transfer done: blood pin still holds PRP, wash it before serum/grip.
+        enter(StageWashPrp);
         break;
     case StageGripPpp:
         m_cupInChannel = true;
@@ -2374,8 +2690,18 @@ void HitTestRunner::onBatchDone()
         break;
     case StageWashPrp:
         deductClean(BLOOD_PIN);
-        if (!yieldIfReagentDue(StageGripMix))
-            enter(StageGripMix);
+        {
+            const HitMixSpec *prpMix = currentMix();
+            const bool needSerum = prpMix && prpMix->serumUl > 0;
+            if (!needSerum)
+                markSampleLoaded();
+            if (!yieldIfReagentDue(needSerum ? StageSuckSerum : StageGripMix)) {
+                if (needSerum)
+                    enter(StageSuckSerum);
+                else
+                    enter(StageGripMix);
+            }
+        }
         break;
     case StageGripMix:
         markSampleLoaded();
@@ -2390,6 +2716,8 @@ void HitTestRunner::onBatchDone()
         }
         break;
     case StageSuckReagent:
+        if (mix && mix->reagentUl > 0)
+            deductHitReagent(m_mixIndex, mix->reagentHole, mix->reagentUl);
         armPrp0Watch();
         enter(StageWashReagent);
         break;
@@ -2456,6 +2784,7 @@ void HitTestRunner::onSerial(const QStringList &recv)
         return;
     if (index != m_expectIndex)
         return;
+    disarmAckWatchdog();
     if (m_homeGripBeforePrompt) {
         m_homeGripBeforePrompt = false;
         m_phase = PhaseIdle;
@@ -2469,6 +2798,10 @@ void HitTestRunner::onSerial(const QStringList &recv)
         fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8 ") + err);
         return;
     }
+    if (m_cancelRequested) {
+        fail(u8("\xe7\x94\xa8\xe6\x88\xb7\xe5\x8f\x96\xe6\xb6\x88"));
+        return;
+    }
 
     const CmdStep step = m_batch.at(m_pos);
     if (step.grabOpen) {
@@ -2476,7 +2809,15 @@ void HitTestRunner::onSerial(const QStringList &recv)
         const int openPos = m_pos;
         const int waitMs = GlobalData::gripperGrabDelayMs();
         QTimer::singleShot(waitMs, this, [this, openPos]() {
-            if (!m_running || m_phase != PhaseWait || m_pos != openPos)
+            if (!m_running || m_offlineHeld || m_linkDown)
+                return;
+            if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+                    && jobPaused(m_lanes.at(m_motionLane).jobIndex)) {
+                m_holdPos = openPos + 1;
+                m_phase = PhaseIdle;
+                return;
+            }
+            if (m_phase != PhaseWait || m_pos != openPos)
                 return;
             sendAt(openPos + 1);
         });
@@ -2488,7 +2829,15 @@ void HitTestRunner::onSerial(const QStringList &recv)
         const int releasePos = m_pos;
         const int waitMs = GlobalData::gripperThrowDelayMs();
         QTimer::singleShot(waitMs, this, [this, releasePos]() {
-            if (!m_running || m_phase != PhaseWait || m_pos != releasePos)
+            if (!m_running || m_offlineHeld || m_linkDown)
+                return;
+            if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+                    && jobPaused(m_lanes.at(m_motionLane).jobIndex)) {
+                m_holdPos = releasePos + 1;
+                m_phase = PhaseIdle;
+                return;
+            }
+            if (m_phase != PhaseWait || m_pos != releasePos)
                 return;
             sendAt(releasePos + 1);
         });
@@ -2531,6 +2880,7 @@ void HitTestRunner::onSerial(const QStringList &recv)
                 return;
             }
             m_expectIndex = static_cast<quint8>(deepen.at(GET_COMMAND_INDEX));
+            armAckWatchdog();
             QByteArrayList one;
             one.append(deepen);
             emit sendOrderList(one, QStringLiteral("HIT"));
@@ -2576,7 +2926,15 @@ void HitTestRunner::onSerial(const QStringList &recv)
         const int at = m_pos;
         const int waitMs = step.waitAfterMs;
         QTimer::singleShot(waitMs, this, [this, at]() {
-            if (!m_running || m_phase != PhaseWait || m_pos != at)
+            if (!m_running || m_offlineHeld || m_linkDown)
+                return;
+            if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+                    && jobPaused(m_lanes.at(m_motionLane).jobIndex)) {
+                m_holdPos = at + 1;
+                m_phase = PhaseIdle;
+                return;
+            }
+            if (m_phase != PhaseWait || m_pos != at)
                 return;
             sendAt(at + 1);
         });
@@ -2589,6 +2947,16 @@ void HitTestRunner::onTimer()
 {
     if (!m_running || m_failed || m_offlineHeld || m_linkDown)
         return;
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && jobPaused(m_lanes.at(m_motionLane).jobIndex)) {
+        m_timer->stop();
+        m_phase = PhaseIdle;
+        m_resumeTimerMode = m_timerMode;
+        m_resumeTimerStage = m_stage;
+        m_resumeTimerLane = m_motionLane;
+        m_timerMode = TimerNone;
+        return;
+    }
     if (m_timerMode == TimerPppWait || m_timerMode == TimerPppRetry)
         readPpp();
     else if (m_timerMode == TimerIncubate) {
@@ -2608,6 +2976,7 @@ void HitTestRunner::armTimer(int mode, int ms, bool repeat)
     }
     if (m_offlineHeld || m_linkDown)
         return;
+    disarmAckWatchdog();
     m_timerMode = mode;
     m_phase = PhaseWait;
     m_timer->stop();
@@ -2854,6 +3223,11 @@ void HitTestRunner::promptGrab()
     const bool retry = dlg.exec() == QDialog::Accepted;
     if (!m_running)
         return;
+    if (m_cancelRequested) {
+        m_promptingGrab = false;
+        fail(u8("\xe7\x94\xa8\xe6\x88\xb7\xe5\x8f\x96\xe6\xb6\x88"));
+        return;
+    }
     m_promptingGrab = false;
     if (retry) {
         m_deepen = 0;
@@ -2866,6 +3240,7 @@ void HitTestRunner::promptGrab()
 void HitTestRunner::fail(const QString &why)
 {
     m_timer->stop();
+    disarmAckWatchdog();
     QLOG_WARN() << "HIT fail" << why << "stage" << m_stage;
     if (m_stage == StageAbortHome || m_stage == StageHome) {
         if (m_failText.isEmpty())
@@ -2876,17 +3251,26 @@ void HitTestRunner::fail(const QString &why)
     }
     if (m_stage == StageAbortThrow) {
         m_cupInChannel = false;
+        if (m_motionLane >= 0 && m_motionLane < m_lanes.size())
+            m_lanes[m_motionLane].cupInChannel = false;
         if (m_failText.isEmpty())
             m_failText = why;
-        startAbortHome();
+        startNextAbortThrow();
         return;
     }
     m_failed = true;
+    m_paused = false;
+    clearPausedJobs();
+    m_holdAdvance = false;
+    m_holdPos = -1;
+    m_phase = PhaseIdle;
     if (m_failText.isEmpty())
         m_failText = why;
+    const QString stopStatus = m_cancelled ? u8("\xe5\xb7\xb2\xe5\x8f\x96\xe6\xb6\x88")
+                                           : u8("\xe5\xa4\xb1\xe8\xb4\xa5");
     if (m_sampleIndex >= 0 && m_sampleIndex < m_jobs.size()) {
-        publish(u8("\xe5\xa4\xb1\xe8\xb4\xa5"), QString(), nowText());
-        closeRun(u8("\xe5\xa4\xb1\xe8\xb4\xa5"));
+        publish(stopStatus, QString(), nowText());
+        closeRun(stopStatus);
     }
     if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
         captureMotionLane();
@@ -2903,28 +3287,116 @@ void HitTestRunner::fail(const QString &why)
         m_cupClaimed = lane.cupClaimed;
     }
     setStir(false);
-    if (m_cupInChannel) {
+    // 取消/失败时可能有多个样本的试杯还在各自通道内：按顺序逐杯夹出丢弃再回原点。
+    m_abortThrowLanes.clear();
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && m_lanes.at(m_motionLane).cupInChannel)
+        m_abortThrowLanes.append(m_motionLane);
+    for (int i = 0; i < m_lanes.size(); ++i) {
+        if (i == m_motionLane)
+            continue;
+        if (m_lanes.at(i).cupInChannel && !m_abortThrowLanes.contains(i))
+            m_abortThrowLanes.append(i);
+    }
+    startNextAbortThrow();
+}
+
+void HitTestRunner::startNextAbortThrow()
+{
+    while (!m_abortThrowLanes.isEmpty()) {
+        const int index = m_abortThrowLanes.takeFirst();
+        if (index < 0 || index >= m_lanes.size())
+            continue;
+        if (!m_lanes.at(index).cupInChannel)
+            continue;
+        restoreMotionLane(index);
+        m_lanes[index].finished = true;
+        m_cupInChannel = true;
+        setStir(false);
         m_stage = StageAbortThrow;
+        m_phase = PhaseIdle;
         QString err;
         if (!buildThrow(&err)) {
+            QLOG_WARN() << "HIT abort throw build failed channel" << channel1() << err;
             m_cupInChannel = false;
-            startAbortHome();
-            return;
+            m_lanes[index].cupInChannel = false;
+            continue;
         }
         sendAt(0);
         return;
     }
+    m_cupInChannel = false;
     startAbortHome();
 }
 
 void HitTestRunner::startAbortHome()
 {
     m_stage = StageAbortHome;
+    m_phase = PhaseIdle;
     if (!buildHome()) {
         cleanup(m_failText);
         return;
     }
     sendAt(0);
+}
+
+void HitTestRunner::clearPausedJobs()
+{
+    if (m_pausedJobs.isEmpty())
+        return;
+    const QList<int> paused = m_pausedJobs.values();
+    m_pausedJobs.clear();
+    m_pausedAtMs.clear();
+    for (int i = 0; i < paused.size(); ++i) {
+        const int job = paused.at(i);
+        if (job >= 0 && job < m_jobs.size())
+            emit rowPauseChanged(m_jobs.at(job).row, false);
+    }
+}
+
+void HitTestRunner::armAckWatchdog()
+{
+    if (!m_ackWatchdog)
+        return;
+    if (!m_running || m_stopped || m_offlineHeld || m_linkDown
+            || !cglobal::gserialConnecStatus.load()) {
+        m_ackWatchdog->stop();
+        return;
+    }
+    int waitMs = 20000;
+    if (m_stage == StageHome || m_stage == StageAbortHome || m_stage == StageAbortThrow) {
+        const int washMs = static_cast<int>(GlobalData::washTimeMs());
+        if (washMs > 0)
+            waitMs = qMax(waitMs, washMs + 10000);
+        waitMs = qMax(waitMs, 45000);
+    }
+    m_ackWatchdog->start(waitMs);
+}
+
+void HitTestRunner::disarmAckWatchdog()
+{
+    if (m_ackWatchdog)
+        m_ackWatchdog->stop();
+}
+
+void HitTestRunner::onAckTimeout()
+{
+    if (!m_running || m_stopped || m_offlineHeld || m_linkDown)
+        return;
+    if (m_promptingGrab || m_homeGripBeforePrompt)
+        return;
+    if (m_phase != PhaseAck)
+        return;
+    QLOG_WARN() << "HIT ack timeout stage" << m_stage << "phase" << m_phase
+                << "expect" << m_expectIndex << "pos" << m_pos;
+    // 主板长时间无应答：取消则直接进入弃杯回原点，否则按动作异常结束当前样本。
+    m_phase = PhaseIdle;
+    m_pos = -1;
+    m_batch.clear();
+    if (m_cancelRequested)
+        fail(u8("\xe7\x94\xa8\xe6\x88\xb7\xe5\x8f\x96\xe6\xb6\x88"));
+    else
+        fail(u8("\xe4\xb8\xbb\xe6\x9d\xbf\xe5\xba\x94\xe7\xad\x94\xe8\xb6\x85\xe6\x97\xb6"));
 }
 
 void HitTestRunner::cleanup(const QString &message)
@@ -2946,19 +3418,24 @@ void HitTestRunner::cleanup(const QString &message)
     m_resumeTimerStage = StageIdle;
     m_resumeTimerLane = -1;
     m_phase = PhaseIdle;
+    clearPausedJobs();
+    m_abortThrowLanes.clear();
+    disarmAckWatchdog();
     m_timer->stop();
     if (m_service)
         m_service->stop();
     cglobal::g_hitTesting = false;
-    if (m_failed) {
+    if (m_failed || m_cancelled) {
+        const QString stopStatus = m_cancelled ? u8("\xe5\xb7\xb2\xe5\x8f\x96\xe6\xb6\x88")
+                                               : u8("\xe5\xa4\xb1\xe8\xb4\xa5");
         for (int i = 0; i < m_lanes.size(); ++i) {
             HitLane &lane = m_lanes[i];
             if (!lane.started || lane.finished || lane.runId < 0)
                 continue;
             m_sampleIndex = lane.jobIndex;
             m_runId = lane.runId;
-            publish(u8("\xe5\xa4\xb1\xe8\xb4\xa5"), QString(), nowText());
-            closeRun(u8("\xe5\xa4\xb1\xe8\xb4\xa5"));
+            publish(stopStatus, QString(), nowText());
+            closeRun(stopStatus);
             lane.finished = true;
         }
     }

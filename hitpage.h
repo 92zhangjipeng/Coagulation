@@ -1,16 +1,27 @@
+#pragma execution_character_set("utf-8")
 #ifndef HITPAGE_H
 #define HITPAGE_H
 
 #include <QDateTime>
 #include <QList>
+#include <QPoint>
 #include <QShowEvent>
 #include <QWidget>
 
+class QComboBox;
+class QDateTimeEdit;
 class QDialog;
+class QLabel;
+class QLineEdit;
+class QListWidget;
 class QPushButton;
+class QStackedWidget;
+class QTabBar;
 class QTableWidget;
 class QTableWidgetItem;
 class QWidget;
+class HitCurveWidget;
+struct HitSettingsWidgets;
 
 struct HitDraftPick {
     int hole = 0;
@@ -29,9 +40,23 @@ public:
 private:
     void buildTable();
     void buildDelegates();
-    void showAddMap();
+    QWidget *buildPlacePage();
+    QWidget *buildSettingsPage();
+    QWidget *buildCurvePage();
+    QWidget *buildNegativePage();
+    QWidget *buildQueryPage();
+    void switchToTab(int index);
+    void reloadSettingsPage();
+    void refreshSettingsStock();
+    void refreshNegativeList();
+    void updateCurveFromTable();
+    void showCurveForSample(const QString &sampleId);
+    void loadQueryResult(const QString &sampleId, const QDate &fromDate, const QDate &toDate);
+    void cancelTesting();
+    void showTableContextMenu(const QPoint &globalPos);
     void startPendingTest();
     void appendPendingRow(const QString &sampleId, int channel, int hole, bool negativeControl);
+    void commitPlacePick(const QString &sampleId, int hole, bool negativeControl);
     void refreshPlaceMap();
     void onPlaceHole(int hole);
     bool askPlaceChoice(int hole, int currentChannel, const QString &currentId,
@@ -43,11 +68,6 @@ private:
     void resumeAfterOffline();
     void updateResumeButton();
     void commitSampleId(QTableWidgetItem *item);
-    void showHitSettings();
-    void ensurePlaceDialog();
-    void syncPlaceDialog(bool testing);
-    void showViewCurve();
-    void showQuery();
     void loadRuns(const QString &sampleId, const QDateTime &from, const QDateTime &to, bool tellEmpty);
     void setRunBusy(bool busy);
     void installStepBars(int row);
@@ -67,20 +87,25 @@ private:
 
     QTableWidget *m_table = nullptr;
     HitTestRunner *m_runner = nullptr;
-    QPushButton *m_settingsButton = nullptr;
-    QPushButton *m_startButton = nullptr;
-    QPushButton *m_pauseButton = nullptr;
-    QPushButton *m_resumeButton = nullptr;
-    QPushButton *m_addButton = nullptr;
+    QTabBar *m_tabs = nullptr;
+    QStackedWidget *m_pages = nullptr;
+    QWidget *m_placePage = nullptr;
+    QWidget *m_settingsPage = nullptr;
+    QWidget *m_curvePage = nullptr;
+    QWidget *m_negativePage = nullptr;
+    QWidget *m_queryPage = nullptr;
+    HitSettingsWidgets *m_settingsWidgets = nullptr;
     bool m_sampleEditLock = false;
-    QPushButton *m_deleteButton = nullptr;
-    QPushButton *m_viewButton = nullptr;
-    QPushButton *m_queryButton = nullptr;
     WidgetDelegate *m_channelDelegate = nullptr;
-    QDialog *m_placeDialog = nullptr;
     QWidget *m_placeMap = nullptr;
-    QPushButton *m_placeConfirm = nullptr;
+    QLabel *m_placeStockLabel = nullptr;
     QList<HitDraftPick> m_placeDraft;
+    HitCurveWidget *m_curveWidget = nullptr;
+    QString m_curveSampleId;
+    QListWidget *m_negativeList = nullptr;
+    QLabel *m_negativeCurrent = nullptr;
+    QPushButton *m_negativeUseButton = nullptr;
+    QTableWidget *m_queryTable = nullptr;
 };
 
 #endif

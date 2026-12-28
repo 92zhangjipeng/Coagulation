@@ -6,6 +6,8 @@
 
 #include "cglobal.h"
 #include "custom_style/widgetdelegate.h"
+#include "hitnegativeref.h"
+#include "hitreagentstock.h"
 #include "hittestrunner.h"
 #include "loadequipmentpos.h"
 #include "operclass/fullyautomatedplatelets.h"
@@ -23,6 +25,7 @@
 #include <QCoreApplication>
 #include <QDate>
 #include <QDateTimeEdit>
+#include <QDateEdit>
 #include <QTime>
 #include <QLineEdit>
 #include <QDialog>
@@ -37,6 +40,7 @@
 #include <QList>
 #include <QVector>
 #include <QMap>
+#include <QMenu>
 #include <QSet>
 #include "qcustomplot.h"
 
@@ -47,6 +51,11 @@
 #include <QCheckBox>
 #include <QSettings>
 #include <QSpinBox>
+#include <QStackedWidget>
+#include <QTabBar>
+#include <QListWidget>
+#include <QScrollArea>
+#include <QApplication>
 #include <QStringList>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -78,6 +87,7 @@ const int kStepElapsedRole = Qt::UserRole + 11;
 const int kStepPhaseRole = Qt::UserRole + 12;
 const int kNegativeSharedRole = Qt::UserRole + 13;
 const int kProjectPppRole = Qt::UserRole + 14;
+const int kPausedRole = Qt::UserRole + 15;
 
 QString stepClockText(int ms);
 void paintHitStepBar(QPainter *painter, const QRect &cell, int elapsed, int total, int phase,
@@ -136,29 +146,57 @@ void paintHitStepBar(QPainter *painter, const QRect &cell, int elapsed, int tota
         return;
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
+    // 预孵与正式记录用不同配色/形状区分：预孵=青绿色细条+虚线槽，记录=蓝色粗条实心槽。
+    const bool recordPhase = phase == 1;
+    const QColor trackColor = recordPhase ? QColor(214, 226, 244) : QColor(220, 240, 233);
+    const QColor fillColor = recordPhase ? QColor(46, 111, 181) : QColor(46, 155, 120);
+    const QColor fillTop = recordPhase ? QColor(70, 138, 208) : QColor(70, 181, 145);
+    const QColor textColor = recordPhase ? QColor(20, 62, 110) : QColor(20, 96, 74);
+    const QColor pppColor = recordPhase ? QColor(46, 111, 181) : QColor(46, 155, 120);
     if (hasPpp) {
-        painter->setPen(QColor(74, 122, 181));
+        painter->setPen(pppColor);
         QFont pppFont(QString::fromUtf8("楷体"));
         pppFont.setPixelSize(12);
         painter->setFont(pppFont);
         const QRect pppRect(cell.left() + 4, cell.top() + 1, cell.width() - 8, 16);
         painter->drawText(pppRect, Qt::AlignCenter, pppLabel.trimmed());
     }
-    painter->setPen(QPen(QColor(197, 213, 226)));
-    painter->setBrush(QColor(238, 243, 247));
-    painter->drawRoundedRect(bar, 6, 6);
+    if (recordPhase) {
+        painter->setPen(QPen(QColor(170, 196, 228), 1.2));
+        painter->setBrush(trackColor);
+        painter->drawRoundedRect(bar, 6, 6);
+    } else {
+        QPen dashPen(QColor(150, 198, 178), 1.2, Qt::DashLine);
+        painter->setPen(dashPen);
+        painter->setBrush(trackColor);
+        painter->drawRoundedRect(bar, 6, 6);
+    }
     const int chunkW = bar.width() * elapsed / total;
     if (chunkW > 0) {
-        painter->setPen(Qt::NoPen);
-        painter->setBrush(QColor(74, 122, 181));
+        painter->setPen(recordPhase ? QPen(QColor(36, 95, 160)) : QPen(QColor(36, 134, 104)));
+        painter->setBrush(fillColor);
         const QRect chunk(bar.left() + 1, bar.top() + 1, qMax(1, chunkW - 2), bar.height() - 2);
-        painter->drawRoundedRect(chunk, 5, 5);
+        painter->drawRoundedRect(chunk, recordPhase ? 5 : 4, recordPhase ? 5 : 4);
+        if (recordPhase && chunk.height() >= 8) {
+            painter->setPen(QPen(fillTop, 1));
+            const int glossY = chunk.top() + qMax(2, chunk.height() / 4);
+            painter->drawLine(chunk.left() + 4, glossY, chunk.right() - 4, glossY);
+        } else if (!recordPhase && chunk.height() >= 8) {
+            // 预孵条内部画斜纹，进一步与记录条区分
+            painter->save();
+            painter->setClipRect(chunk);
+            painter->setPen(QPen(QColor(190, 230, 212), 1));
+            for (int x = chunk.left() - chunk.height(); x < chunk.right() + chunk.height(); x += 8)
+                painter->drawLine(x, chunk.bottom(), x + chunk.height(), chunk.top());
+            painter->restore();
+        }
     }
-    painter->setPen(QColor(26, 77, 107));
+    painter->setPen(textColor);
     QFont font(QString::fromUtf8("楷体"));
     font.setPixelSize(14);
+    font.setBold(recordPhase);
     painter->setFont(font);
-    const QString title = phase == 1
+    const QString title = recordPhase
             ? QString::fromUtf8("记录 ")
             : QString::fromUtf8("预孵 ");
     painter->drawText(bar, Qt::AlignCenter,
@@ -283,6 +321,22 @@ public:
         }
         QStyleOptionViewItem opt(option);
         opt.state &= ~QStyle::State_HasFocus;
+        const bool pausedRow = index.column() == ColStatus
+                && index.data(kPausedRole).toBool();
+        if (pausedRow) {
+            painter->fillRect(opt.rect, (opt.features & QStyleOptionViewItem::Alternate)
+                              ? QColor(238, 245, 250) : QColor(246, 250, 253));
+            if (opt.state & QStyle::State_Selected)
+                painter->fillRect(opt.rect, QColor(214, 232, 244));
+            QFont f = opt.font;
+            f.setBold(true);
+            painter->setFont(f);
+            painter->setPen(QColor(74, 122, 181));
+            painter->drawText(opt.rect, Qt::AlignCenter,
+                              QString::fromUtf8("已暂停"));
+            paintHitRowFrame(painter, opt, index);
+            return;
+        }
         QStyledItemDelegate::paint(painter, opt, index);
         paintHitRowFrame(painter, opt, index);
     }
@@ -1133,6 +1187,10 @@ private:
             QString(),
             QString()
         };
+        const hitstock::Kind kinds[] = {
+            hitstock::Buffer, hitstock::LowHeparin, hitstock::HighHeparin,
+            hitstock::Buffer, hitstock::Buffer
+        };
         const QString physical[] = {
             QStringLiteral("AA"), QStringLiteral("ADP"), QStringLiteral("EPI"),
             QStringLiteral("COL"), QStringLiteral("RIS")
@@ -1152,8 +1210,14 @@ private:
         for (int row = 0; row < 5; ++row) {
             const qreal cy = area.top() + 28 + row * rowPitch + rowPitch / 2.0;
             const bool marked = !marks[row].isEmpty();
-            const QColor markedFill(214, 230, 245);
-            const QColor markedRim(74, 122, 181);
+            hitstock::Info stockInfo;
+            bool stockAlarm = false;
+            if (marked) {
+                stockInfo = hitstock::load(kinds[row]);
+                stockAlarm = hitstock::isAlarm(stockInfo);
+            }
+            const QColor markedFill = stockAlarm ? QColor(250, 219, 216) : QColor(214, 230, 245);
+            const QColor markedRim = stockAlarm ? QColor(192, 57, 43) : QColor(74, 122, 181);
             const QColor emptyFill(255, 255, 255);
             const QColor emptyRim(183, 197, 211);
             drawRing(painter, QPointF(leftX, cy), radius,
@@ -1167,8 +1231,18 @@ private:
             }
             painter.setFont(physicalFont);
             painter.setPen(QColor(138, 160, 176));
-            painter.drawText(QRectF(rightX + radius + 6, cy - 10, 36, 20),
+            painter.drawText(QRectF(rightX + radius + 6, cy - 15, 60, 15),
                              Qt::AlignLeft | Qt::AlignVCenter, physical[row]);
+            if (marked) {
+                const QString remainText = QString::fromUtf8("余%1ul")
+                        .arg(QString::number(stockInfo.remainUl, 'f', 1));
+                QFont remainFont(hitFamily());
+                remainFont.setPixelSize(11);
+                painter.setFont(remainFont);
+                painter.setPen(stockAlarm ? QColor(192, 57, 43) : QColor(26, 77, 107));
+                painter.drawText(QRectF(leftX - 46, cy + radius + 1, 92, 14),
+                                 Qt::AlignHCenter | Qt::AlignTop, remainText);
+            }
         }
     }
 
@@ -1189,8 +1263,6 @@ private:
     {
         qreal x = area.left();
         const qreal cy = area.center().y();
-        paintLegendItem(painter, &x, cy, QColor(255, 236, 196), QColor(184, 122, 20),
-                        QString::fromUtf8("可放PPP"));
         paintLegendItem(painter, &x, cy, QColor(214, 230, 245), QColor(47, 95, 147),
                         QString::fromUtf8("供体PPP"));
         paintLegendItem(painter, &x, cy, QColor(253, 231, 208), QColor(196, 122, 58),
@@ -1260,13 +1332,30 @@ bool latestTodayNegative(double &percent)
     QSqlDatabase db = hitCurveDb();
     if (!db.isOpen())
         return false;
+    const QString today = QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"));
+    const QString done = QString::fromUtf8("完成");
+    const qlonglong selected = hitnegative::selectedRefId();
+    if (selected > 0) {
+        QSqlQuery selectedQuery(db);
+        selectedQuery.prepare(QStringLiteral(
+            "SELECT percent FROM HitNegative "
+            "WHERE id=? AND test_date=? AND status=? LIMIT 1"));
+        selectedQuery.addBindValue(selected);
+        selectedQuery.addBindValue(today);
+        selectedQuery.addBindValue(done);
+        if (selectedQuery.exec() && selectedQuery.next()
+                && !selectedQuery.value(0).isNull()) {
+            percent = selectedQuery.value(0).toDouble();
+            return true;
+        }
+    }
     QSqlQuery query(db);
     query.prepare(QStringLiteral(
         "SELECT percent FROM HitNegative "
         "WHERE test_date=? AND status=? "
         "ORDER BY shared DESC, id ASC LIMIT 1"));
-    query.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
-    query.addBindValue(QString::fromUtf8("完成"));
+    query.addBindValue(today);
+    query.addBindValue(done);
     if (!query.exec() || !query.next() || query.value(0).isNull())
         return false;
     percent = query.value(0).toDouble();
@@ -1348,17 +1437,190 @@ void deleteHitSampleData(const QString &sampleId)
     runQuery.exec();
 }
 
-class HitCurveDialog : public QDialog
+} // namespace
+
+// 左侧竖排标签栏：标签文字按对联方向逐字竖排。
+class VerticalTabBar : public QTabBar
 {
 public:
-    explicit HitCurveDialog(const QString &sampleId, QWidget *parent)
-        : QDialog(parent)
-        , m_sampleId(sampleId)
+    explicit VerticalTabBar(QWidget *parent = nullptr)
+        : QTabBar(parent)
     {
-        setWindowTitle(QString::fromUtf8("查看曲线  ") + sampleId);
-        setModal(true);
-        resize(980, 700);
-        setStyleSheet(QStringLiteral("QDialog{background:#E7F0F7;}"));
+        setShape(QTabBar::RoundedWest);
+        setDrawBase(false);
+        setExpanding(false);
+        setElideMode(Qt::ElideNone);
+        setUsesScrollButtons(false);
+        setMouseTracking(true);
+        setAttribute(Qt::WA_Hover, true);
+        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+        if (parentWidget())
+            parentWidget()->installEventFilter(this);
+    }
+
+    QSize tabSizeHint(int index) const override
+    {
+        Q_UNUSED(index);
+        // 所有竖直标签统一尺寸，高度按当前可用高度均分，避免超出主界面高度。
+        return QSize(kTabWidth, m_tabHeight);
+    }
+
+    QSize minimumTabSizeHint(int index) const override
+    {
+        return tabSizeHint(index);
+    }
+
+    static const int kTabWidth = 76;
+    static const int kTabMaxHeight = 148;
+    static const int kTabMinHeight = 56;
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (watched == parentWidget() && (event->type() == QEvent::Resize
+                                          || event->type() == QEvent::Show
+                                          || event->type() == QEvent::LayoutRequest)) {
+            const int old = m_tabHeight;
+            updateTabHeight();
+            if (old != m_tabHeight) {
+                updateGeometry();
+                update();
+            }
+        }
+        return QTabBar::eventFilter(watched, event);
+    }
+
+    void showEvent(QShowEvent *event) override
+    {
+        updateTabHeight();
+        QTabBar::showEvent(event);
+    }
+
+    void resizeEvent(QResizeEvent *event) override
+    {
+        updateTabHeight();
+        QTabBar::resizeEvent(event);
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        const int index = tabAt(event->pos());
+        if (index != m_hover) {
+            m_hover = index;
+            update();
+        }
+        QTabBar::mouseMoveEvent(event);
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        if (m_hover != -1) {
+            m_hover = -1;
+            update();
+        }
+        QTabBar::leaveEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setRenderHint(QPainter::TextAntialiasing, true);
+        const QFont font = tabFont();
+        painter.setFont(font);
+        const QFontMetrics fm(font);
+        int maxChars = 1;
+        for (int i = 0; i < count(); ++i) {
+            const int len = tabText(i).size();
+            if (len > maxChars)
+                maxChars = len;
+        }
+        const int step = qMin(charStep(fm), (m_tabHeight - 26) / qMax(1, maxChars));
+        for (int i = 0; i < count(); ++i) {
+            const QRect r = tabRect(i);
+            const bool selected = (i == currentIndex());
+            const bool hover = (i == m_hover) && !selected;
+            const QRectF box = QRectF(r).adjusted(6, 5, -5, -5);
+
+            // 底部柔和阴影
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(26, 77, 107, 18));
+            painter.drawRoundedRect(box.translated(0, 2), 12, 12);
+
+            // 卡片主体
+            QLinearGradient grad(box.topLeft(), box.bottomRight());
+            if (selected) {
+                grad.setColorAt(0.0, QColor(30, 124, 186));
+                grad.setColorAt(1.0, QColor(22, 95, 148));
+            } else if (hover) {
+                grad.setColorAt(0.0, QColor(244, 250, 253));
+                grad.setColorAt(1.0, QColor(226, 240, 249));
+            } else {
+                grad.setColorAt(0.0, QColor(255, 255, 255));
+                grad.setColorAt(1.0, QColor(240, 247, 252));
+            }
+            painter.setPen(QPen(selected ? QColor(22, 95, 148)
+                                         : (hover ? QColor(120, 170, 205) : QColor(200, 216, 230)), 1));
+            painter.setBrush(grad);
+            painter.drawRoundedRect(box, 12, 12);
+
+            // 选中时左侧高亮条
+            if (selected) {
+                QRectF bar(box.left() + 4, box.top() + 14, 4, box.height() - 28);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(QColor(255, 255, 255, 220));
+                painter.drawRoundedRect(bar, 2, 2);
+            }
+
+            const QString text = tabText(i);
+            const int totalH = text.size() * step;
+            qreal y = box.center().y() - totalH / 2.0;
+            painter.setPen(selected ? QColor(Qt::white) : QColor(26, 77, 107));
+            for (int c = 0; c < text.size(); ++c) {
+                const QString ch = text.mid(c, 1);
+                painter.drawText(QRectF(box.left(), y, box.width(), step),
+                                 Qt::AlignCenter, ch);
+                y += step;
+            }
+        }
+    }
+
+private:
+    void updateTabHeight()
+    {
+        const QWidget *host = parentWidget() ? parentWidget() : this;
+        // HitPage 根布局上下边距 8+12，留出余量避免 6 个标签总高超过主界面。
+        const int avail = qMax(0, host->height() - 24);
+        const int countMax = qMax(1, count());
+        // 每个标签间还留 2px 间隙，按 count 均分后再扣掉。
+        int h = avail / countMax - 2;
+        h = qBound(kTabMinHeight, h, kTabMaxHeight);
+        m_tabHeight = h;
+    }
+
+    static QFont tabFont()
+    {
+        QFont font(QStringLiteral("Microsoft YaHei"));
+        font.setPixelSize(17);
+        font.setBold(true);
+        return font;
+    }
+
+    static int charStep(const QFontMetrics &fm)
+    {
+        return fm.height() + 5;
+    }
+
+    int m_hover = -1;
+    int m_tabHeight = 112;
+};
+
+class HitCurveWidget : public QWidget
+{
+public:
+    explicit HitCurveWidget(QWidget *parent = nullptr)
+        : QWidget(parent)
+    {
 
         m_hint = new QLabel(this);
         m_hint->setWordWrap(true);
@@ -1453,29 +1715,37 @@ public:
             placeCursor();
         });
 
-        QPushButton *closeButton = new QPushButton(
-            QString::fromUtf8("关闭"), this);
-        closeButton->setStyleSheet(buttonStyle());
-        connect(closeButton, &QPushButton::clicked, this, &QDialog::accept);
-
-        QHBoxLayout *buttons = new QHBoxLayout;
-        buttons->addStretch(1);
-        buttons->addWidget(closeButton);
-
         QVBoxLayout *layout = new QVBoxLayout(this);
-        layout->setContentsMargins(16, 16, 16, 16);
+        layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(10);
         layout->addWidget(m_hint);
         layout->addWidget(m_plot, 1);
         layout->addWidget(m_cursorLabel);
         layout->addLayout(curveBar);
-        layout->addLayout(buttons);
 
         m_timer = new QTimer(this);
         m_timer->setInterval(1000);
         connect(m_timer, &QTimer::timeout, this, [this] { reload(); });
         reload();
         m_timer->start();
+    }
+
+    void setSampleId(const QString &sampleId)
+    {
+        m_sampleId = sampleId;
+        m_cursorSec = 0;
+        reload();
+    }
+
+    void setNegativeRefId(qlonglong negativeRefId)
+    {
+        m_negativeRefId = negativeRefId;
+        reload();
+    }
+
+    qlonglong negativeRefId() const
+    {
+        return m_negativeRefId;
     }
 
 private:
@@ -1566,13 +1836,15 @@ private:
                         }
                     };
                     qlonglong negativeRunId = -1;
-                    qlonglong negativeRefId = -1;
-                    QSqlQuery refQuery(db);
-                    refQuery.prepare(QStringLiteral(
-                        "SELECT negative_ref_id FROM HitRun WHERE id=?"));
-                    refQuery.addBindValue(runId);
-                    if (refQuery.exec() && refQuery.next() && !refQuery.value(0).isNull())
-                        negativeRefId = refQuery.value(0).toLongLong();
+                    qlonglong negativeRefId = m_negativeRefId;
+                    if (negativeRefId <= 0) {
+                        QSqlQuery refQuery(db);
+                        refQuery.prepare(QStringLiteral(
+                            "SELECT negative_ref_id FROM HitRun WHERE id=?"));
+                        refQuery.addBindValue(runId);
+                        if (refQuery.exec() && refQuery.next() && !refQuery.value(0).isNull())
+                            negativeRefId = refQuery.value(0).toLongLong();
+                    }
                     if (negativeRefId > 0) {
                         QSqlQuery negRunQuery(db);
                         negRunQuery.prepare(QStringLiteral(
@@ -1650,6 +1922,24 @@ private:
         }
 
         m_plot->xAxis->setRange(0, axisSec);
+        // 横轴固定刻度：按总记录时长等分，保证最右端刻度（如 30 分钟=1800 秒）完整显示，
+        // 不会因自适应 ticker 只显示到 1750 之类的中间值。
+        {
+            double xStep = 60.0;
+            const double xSteps[] = {30.0, 60.0, 120.0, 180.0, 300.0, 600.0};
+            const double target = qMax(0.001, static_cast<double>(axisSec) / 6.0);
+            for (double candidate : xSteps) {
+                if (candidate >= target) {
+                    xStep = candidate;
+                    break;
+                }
+            }
+            QSharedPointer<QCPAxisTickerFixed> xTicker(new QCPAxisTickerFixed);
+            xTicker->setTickStep(xStep);
+            xTicker->setTickCount(0);
+            xTicker->setScaleStrategy(QCPAxisTickerFixed::ssNone);
+            m_plot->xAxis->setTicker(xTicker);
+        }
         double yLower = 0.0;
         double yUpper = 100.0;
         if (hasValue) {
@@ -1685,6 +1975,9 @@ private:
                 "样本 %1：横轴按记录时间，一秒一个点。"
                 "移动鼠标，竖线停在对应时间，显示各曲线聚集率。")
                             .arg(m_sampleId));
+        } else if (m_sampleId.isEmpty()) {
+            m_hint->setText(QString::fromUtf8(
+                "请在任务表格中选中一个样本查看曲线。"));
         } else {
             m_hint->setText(QString::fromUtf8(
                 "样本 %1 还没有曲线点。")
@@ -1798,11 +2091,43 @@ private:
     QTimer *m_timer = nullptr;
     HitDrawnCurve m_curves[4];
     double m_cursorSec = 0;
+    qlonglong m_negativeRefId = -1;
     bool m_showArea = false;
     bool m_showCurve[4] = {true, true, true, true};
 };
 
-} // namespace
+struct HitSettingsWidgets
+{
+    QSpinBox *pppRef = nullptr;
+    QSpinBox *serumSuckOffset = nullptr;
+    QSpinBox *serumSpitOffset = nullptr;
+    QSpinBox *serumFail = nullptr;
+    QSpinBox *spontaneousSerum = nullptr;
+    QSpinBox *spontaneousPrp = nullptr;
+    QSpinBox *spontaneousBuffer = nullptr;
+    QSpinBox *spontaneousIncubate = nullptr;
+    QSpinBox *spontaneousRecord = nullptr;
+    QSpinBox *lowSerum = nullptr;
+    QSpinBox *lowPrp = nullptr;
+    QSpinBox *lowHeparin = nullptr;
+    QSpinBox *lowIncubate = nullptr;
+    QSpinBox *lowRecord = nullptr;
+    QSpinBox *highSerum = nullptr;
+    QSpinBox *highPrp = nullptr;
+    QSpinBox *highHeparin = nullptr;
+    QSpinBox *highIncubate = nullptr;
+    QSpinBox *highRecord = nullptr;
+    QSpinBox *negativePrp = nullptr;
+    QSpinBox *negativeHeparin = nullptr;
+    QSpinBox *negativeIncubate = nullptr;
+    QSpinBox *negativeRecord = nullptr;
+    QSpinBox *positiveDiff = nullptr;
+    QSpinBox *invalidPercent = nullptr;
+    QSpinBox *stockCapacity[3] = {nullptr, nullptr, nullptr};
+    QSpinBox *stockAlarm[3] = {nullptr, nullptr, nullptr};
+    QLabel *stockRemain[3] = {nullptr, nullptr, nullptr};
+    QLabel *stockState[3] = {nullptr, nullptr, nullptr};
+};
 
 HitPage::HitPage(QWidget *parent)
     : QWidget(parent)
@@ -1833,28 +2158,39 @@ HitPage::HitPage(QWidget *parent)
     });
     connect(m_runner, &HitTestRunner::bloodHoleReleased, this, [this](int hole) {
         Q_UNUSED(hole);
-        if (m_placeDialog && m_placeDialog->isVisible())
-            refreshPlaceMap();
+        refreshPlaceMap();
+    });
+    connect(m_runner, &HitTestRunner::reagentStockChanged, this, [this]() {
+        refreshSettingsStock();
+        if (m_placeMap)
+            m_placeMap->update();
+    });
+    connect(m_runner, &HitTestRunner::negativeRefChanged, this, [this]() {
+        refreshNegativeList();
     });
     connect(m_runner, &HitTestRunner::runFinished, this, [this](const QString &message) {
         setRunBusy(false);
-        syncPlaceDialog(false);
+        refreshPlaceMap();
+        refreshNegativeList();
+        updateCurveFromTable();
         if (!message.isEmpty())
             CustomMessageBox::warning(this, QString::fromUtf8("提示"), message);
     });
     connect(m_runner, &HitTestRunner::negativeReady, this,
             [this](qlonglong refId, double percent) {
         Q_UNUSED(refId);
-        if (!m_table)
-            return;
-        const QString text = QString::number(percent, 'f', 1);
-        for (int row = 0; row < m_table->rowCount(); ++row) {
-            QTableWidgetItem *item = m_table->item(row, ColNegative);
-            if (!item || !item->data(kNegativeSharedRole).toBool())
-                continue;
-            item->setText(text);
-            fillHitVerdict(m_table, row);
+        if (m_table) {
+            const QString text = QString::number(percent, 'f', 1);
+            for (int row = 0; row < m_table->rowCount(); ++row) {
+                QTableWidgetItem *item = m_table->item(row, ColNegative);
+                if (!item || !item->data(kNegativeSharedRole).toBool())
+                    continue;
+                item->setText(text);
+                fillHitVerdict(m_table, row);
+            }
         }
+        refreshNegativeList();
+        updateCurveFromTable();
     });
     connect(m_runner, &HitTestRunner::offlineStateChanged, this,
             [this](bool linkDown, bool awaitResume) {
@@ -1862,61 +2198,1175 @@ HitPage::HitPage(QWidget *parent)
         Q_UNUSED(awaitResume);
         updateResumeButton();
     });
+    connect(m_runner, &HitTestRunner::rowPauseChanged, this,
+            [this](int row, bool paused) {
+        if (m_table && row >= 0 && row < m_table->rowCount()) {
+            if (QTableWidgetItem *statusItem = m_table->item(row, ColStatus))
+                statusItem->setData(kPausedRole, paused);
+            m_table->viewport()->update();
+        }
+    });
 
-    m_settingsButton = new QPushButton(QString::fromUtf8("HIT设置"), this);
-    m_startButton = new QPushButton(QString::fromUtf8("开始"), this);
-    m_pauseButton = new QPushButton(QString::fromUtf8("暂停"), this);
-    m_pauseButton->setEnabled(false);
-    m_resumeButton = new QPushButton(QString::fromUtf8("续测"), this);
-    m_resumeButton->setEnabled(false);
-    m_addButton = new QPushButton(QString::fromUtf8("添加"), this);
-    m_deleteButton = new QPushButton(QString::fromUtf8("删除"), this);
-    m_viewButton = new QPushButton(QString::fromUtf8("曲线"), this);
-    m_queryButton = new QPushButton(QString::fromUtf8("查询"), this);
-    QPushButton *buttons[] = {
-        m_settingsButton, m_startButton, m_pauseButton, m_resumeButton, m_addButton,
-        m_deleteButton, m_viewButton, m_queryButton
-    };
-    for (QPushButton *button : buttons)
-        button->setStyleSheet(buttonStyle());
+    QWidget *tablePage = new QWidget(this);
+    QHBoxLayout *tableLayout = new QHBoxLayout(tablePage);
+    tableLayout->setContentsMargins(16, 16, 16, 16);
+    tableLayout->setSpacing(16);
+    tableLayout->addWidget(m_table, 1);
 
-    QVBoxLayout *rightBar = new QVBoxLayout;
-    rightBar->setContentsMargins(0, 0, 0, 0);
-    rightBar->setSpacing(14);
-    rightBar->addWidget(m_startButton);
-    rightBar->addWidget(m_pauseButton);
-    rightBar->addWidget(m_resumeButton);
-    rightBar->addWidget(m_settingsButton);
-    rightBar->addWidget(m_addButton);
-    rightBar->addWidget(m_deleteButton);
-    rightBar->addWidget(m_viewButton);
-    rightBar->addWidget(m_queryButton);
-    rightBar->addStretch(1);
+    m_placePage = buildPlacePage();
+    m_settingsPage = buildSettingsPage();
+    m_curvePage = buildCurvePage();
+    m_negativePage = buildNegativePage();
+    m_queryPage = buildQueryPage();
+
+    m_pages = new QStackedWidget(this);
+    m_pages->addWidget(tablePage);
+    m_pages->addWidget(m_placePage);
+    m_pages->addWidget(m_settingsPage);
+    m_pages->addWidget(m_curvePage);
+    m_pages->addWidget(m_negativePage);
+    m_pages->addWidget(m_queryPage);
+
+    VerticalTabBar *tabBar = new VerticalTabBar(this);
+    m_tabs = tabBar;
+    m_tabs->addTab(QString::fromUtf8("任务表格"));
+    m_tabs->addTab(QString::fromUtf8("加样"));
+    m_tabs->addTab(QString::fromUtf8("设置"));
+    m_tabs->addTab(QString::fromUtf8("曲线"));
+    m_tabs->addTab(QString::fromUtf8("阴性对照"));
+    m_tabs->addTab(QString::fromUtf8("查询"));
+    m_tabs->setFixedWidth(VerticalTabBar::kTabWidth);
+    connect(m_tabs, &QTabBar::currentChanged, this, [this](int index) {
+        switchToTab(index);
+    });
 
     QHBoxLayout *root = new QHBoxLayout(this);
-    root->setContentsMargins(16, 16, 16, 16);
-    root->setSpacing(16);
-    root->addWidget(m_table, 1);
-    root->addLayout(rightBar);
+    root->setContentsMargins(8, 8, 12, 12);
+    root->setSpacing(8);
+    root->addWidget(m_tabs);
+    root->addWidget(m_pages, 1);
 
-    connect(m_settingsButton, &QPushButton::clicked, this, [this] { showHitSettings(); });
-    connect(m_startButton, &QPushButton::clicked, this, [this] { startPendingTest(); });
-    connect(m_pauseButton, &QPushButton::clicked, this, [this] { togglePause(); });
-    connect(m_resumeButton, &QPushButton::clicked, this, [this] { resumeAfterOffline(); });
-    connect(m_addButton, &QPushButton::clicked, this, [this] { showAddMap(); });
     connect(m_table, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *item) {
         commitSampleId(item);
     });
-    connect(m_deleteButton, &QPushButton::clicked, this, [this] { removeSelectedRows(); });
-    connect(m_viewButton, &QPushButton::clicked, this, [this] { showViewCurve(); });
-    connect(m_queryButton, &QPushButton::clicked, this, [this] { showQuery(); });
     setRunBusy(false);
+    refreshSettingsStock();
+    refreshNegativeList();
+    updateCurveFromTable();
 
-    const QDate today = QDate::currentDate();
-    loadRuns(QString(),
-             QDateTime(today, QTime(0, 0, 0)),
-             QDateTime(today, QTime(23, 59, 59)),
-             false);
+    // 查询界面默认空白，点击 本日/本周/本月 或精确查询后再加载结果。
+}
+
+void HitPage::switchToTab(int index)
+{
+    if (!m_pages || index < 0 || index >= m_pages->count())
+        return;
+    if (m_tabs && m_tabs->currentIndex() != index)
+        m_tabs->setCurrentIndex(index);
+    if (m_pages->currentIndex() != index)
+        m_pages->setCurrentIndex(index);
+    if (index == 1) {
+        refreshPlaceMap();
+    } else if (index == 2) {
+        reloadSettingsPage();
+    } else if (index == 3) {
+        updateCurveFromTable();
+        refreshNegativeList();
+    } else if (index == 4) {
+        refreshNegativeList();
+    }
+}
+
+QWidget *HitPage::buildPlacePage()
+{
+    QWidget *page = new QWidget(this);
+    QVBoxLayout *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(10);
+
+    HitPlaceMap *map = new HitPlaceMap(page);
+    map->setHoleClicked([this](int hole) { onPlaceHole(hole); });
+    layout->addWidget(map, 1);
+    m_placeMap = map;
+
+    QHBoxLayout *bottom = new QHBoxLayout;
+    bottom->setSpacing(12);
+    m_placeStockLabel = new QLabel(page);
+    m_placeStockLabel->setWordWrap(true);
+    m_placeStockLabel->setStyleSheet(QStringLiteral(
+        "color:#1A4D6B;font-family:'楷体';font-size:16px;background:transparent;"));
+    bottom->addWidget(m_placeStockLabel, 1);
+    layout->addLayout(bottom);
+    return page;
+}
+
+QWidget *HitPage::buildSettingsPage()
+{
+    const HitSettings loaded = loadHitSettings();
+    const QString ul = QStringLiteral(" ul");
+    const QString sec = QString::fromUtf8(" 秒");
+    const QString minute = QStringLiteral(" min");
+
+    QWidget *page = new QWidget(this);
+    page->setObjectName(QStringLiteral("hitSettingsPage"));
+    page->setAttribute(Qt::WA_StyledBackground, true);
+    page->setStyleSheet(QString::fromUtf8(
+        "QWidget#hitSettingsPage { background: #E7F0F7; }"
+        "QFrame#card { background: #FFFFFF; border: 1px solid #D3DEE8; border-radius: 10px; }"
+        "QLabel { font-family: '楷体'; font-size: 16px; color: #1A4D6B; background: transparent; }"
+        "QLabel#columnHead { font-size: 15px; color: #5C7384; }"
+        "QLabel#reagentName { font-size: 13px; color: #5C7384; }"
+        "QSpinBox { font-family: '楷体'; font-size: 16px; color: #16384A;"
+        "  background: #F7FBFD; border: 1px solid #C5D5E2; border-radius: 6px; padding: 0 8px; }"
+        "QSpinBox::up-button, QSpinBox::down-button { width: 0px; height: 0px; border: none; }"
+        "QSpinBox::up-arrow, QSpinBox::down-arrow { width: 0px; height: 0px; }"));
+
+    SpinWheelGuard *wheelGuard = new SpinWheelGuard(page);
+    HitSettingsWidgets *w = new HitSettingsWidgets;
+    m_settingsWidgets = w;
+
+    QWidget *content = page;
+    QVBoxLayout *root = new QVBoxLayout(page);
+    root->setContentsMargins(14, 12, 14, 12);
+    root->setSpacing(12);
+    QHBoxLayout *midRow = new QHBoxLayout;
+    midRow->setSpacing(12);
+    QVBoxLayout *leftCol = new QVBoxLayout;
+    leftCol->setSpacing(12);
+    QVBoxLayout *rightCol = new QVBoxLayout;
+    rightCol->setSpacing(12);
+    midRow->addLayout(leftCol, 3);
+    midRow->addLayout(rightCol, 2);
+
+    QFrame *pppCard = new QFrame(content);
+    pppCard->setObjectName(QStringLiteral("card"));
+    pppCard->setAttribute(Qt::WA_StyledBackground, true);
+    QVBoxLayout *pppCol = new QVBoxLayout(pppCard);
+    pppCol->setContentsMargins(18, 14, 18, 14);
+    pppCol->setSpacing(12);
+    QHBoxLayout *pppRow = new QHBoxLayout;
+    pppRow->setSpacing(12);
+    QLabel *pppLabel = new QLabel(QString::fromUtf8("吸PPP参照"), pppCard);
+    pppLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    w->pppRef = hitSpin(pppCard, wheelGuard, loaded.pppRefUl, 2000, ul, 120);
+    QLabel *suckOffsetLabel = new QLabel(QString::fromUtf8("吸血清Y"), pppCard);
+    suckOffsetLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    w->serumSuckOffset = new QSpinBox(pppCard);
+    w->serumSuckOffset->setRange(-20000, 20000);
+    w->serumSuckOffset->setValue(loaded.reagentSerumOffsetY);
+    w->serumSuckOffset->setAlignment(Qt::AlignCenter);
+    w->serumSuckOffset->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    w->serumSuckOffset->setFixedSize(120, 36);
+    w->serumSuckOffset->installEventFilter(wheelGuard);
+    QLabel *spitOffsetLabel = new QLabel(QString::fromUtf8("吐血清Y"), pppCard);
+    spitOffsetLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    w->serumSpitOffset = new QSpinBox(pppCard);
+    w->serumSpitOffset->setRange(-20000, 20000);
+    w->serumSpitOffset->setValue(loaded.reagentSerumSpitOffsetY);
+    w->serumSpitOffset->setAlignment(Qt::AlignCenter);
+    w->serumSpitOffset->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    w->serumSpitOffset->setFixedSize(120, 36);
+    w->serumSpitOffset->installEventFilter(wheelGuard);
+    pppRow->addWidget(pppLabel);
+    pppRow->addWidget(w->pppRef);
+    pppRow->addSpacing(24);
+    pppRow->addWidget(suckOffsetLabel);
+    pppRow->addWidget(w->serumSuckOffset);
+    pppRow->addWidget(spitOffsetLabel);
+    pppRow->addWidget(w->serumSpitOffset);
+    pppRow->addStretch(1);
+    pppCol->addLayout(pppRow);
+    QHBoxLayout *failRow = new QHBoxLayout;
+    failRow->setSpacing(12);
+    QLabel *failLabel = new QLabel(QString::fromUtf8("吸血清失败高度"), pppCard);
+    failLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    w->serumFail = new QSpinBox(pppCard);
+    w->serumFail->setRange(1, 99);
+    w->serumFail->setValue(loaded.serumFailHighMm);
+    w->serumFail->setSuffix(QStringLiteral(" mm"));
+    w->serumFail->setAlignment(Qt::AlignCenter);
+    w->serumFail->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    w->serumFail->setFixedSize(120, 36);
+    w->serumFail->installEventFilter(wheelGuard);
+    failRow->addWidget(failLabel);
+    failRow->addWidget(w->serumFail);
+    failRow->addStretch(1);
+    pppCol->addLayout(failRow);
+    root->addWidget(pppCard);
+
+    QFrame *tableCard = new QFrame(content);
+    tableCard->setObjectName(QStringLiteral("card"));
+    tableCard->setAttribute(Qt::WA_StyledBackground, true);
+    QGridLayout *grid = new QGridLayout(tableCard);
+    grid->setContentsMargins(16, 14, 16, 16);
+    grid->setHorizontalSpacing(16);
+    grid->setVerticalSpacing(12);
+    const QString headers[] = {
+        QString::fromUtf8("血清量"),
+        QString::fromUtf8("供体PRP"),
+        QString::fromUtf8("试剂"),
+        QString::fromUtf8("预孵时间"),
+        QString::fromUtf8("记录时间")
+    };
+    for (int col = 0; col < 5; ++col) {
+        QLabel *head = new QLabel(headers[col], tableCard);
+        head->setObjectName(QStringLiteral("columnHead"));
+        head->setAlignment(Qt::AlignCenter);
+        grid->addWidget(head, 0, col + 1);
+    }
+    auto nameAt = [&](int row, const QString &text) {
+        QLabel *name = new QLabel(text, tableCard);
+        name->setAlignment(Qt::AlignRight | Qt::AlignBottom);
+        name->setMinimumWidth(120);
+        grid->addWidget(name, row, 0);
+    };
+
+    nameAt(1, QString::fromUtf8("自发聚集对照"));
+    w->spontaneousSerum = hitSpin(tableCard, wheelGuard, loaded.spontaneousSerumUl, 2000, ul, 108);
+    w->spontaneousPrp = hitSpin(tableCard, wheelGuard, loaded.spontaneousPrpUl, 2000, ul, 108);
+    w->spontaneousIncubate = hitSpin(tableCard, wheelGuard, loaded.spontaneousIncubateSec, 7200, sec, 108);
+    w->spontaneousRecord = hitSpin(tableCard, wheelGuard, loaded.spontaneousRecordMin, 180, minute, 108);
+    grid->addWidget(w->spontaneousSerum, 1, 1, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(w->spontaneousPrp, 1, 2, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(reagentField(tableCard, wheelGuard,
+        QString::fromUtf8("缓冲液"), loaded.spontaneousBufferUl, ul, &w->spontaneousBuffer), 1, 3, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(w->spontaneousIncubate, 1, 4, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(w->spontaneousRecord, 1, 5, Qt::AlignBottom | Qt::AlignHCenter);
+
+    nameAt(2, QString::fromUtf8("低浓度检测"));
+    w->lowSerum = hitSpin(tableCard, wheelGuard, loaded.lowSerumUl, 2000, ul, 108);
+    w->lowPrp = hitSpin(tableCard, wheelGuard, loaded.lowPrpUl, 2000, ul, 108);
+    w->lowIncubate = hitSpin(tableCard, wheelGuard, loaded.lowIncubateSec, 7200, sec, 108);
+    w->lowRecord = hitSpin(tableCard, wheelGuard, loaded.lowRecordMin, 180, minute, 108);
+    grid->addWidget(w->lowSerum, 2, 1, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(w->lowPrp, 2, 2, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(reagentField(tableCard, wheelGuard,
+        QString::fromUtf8("低剂量肝素"), loaded.lowHeparinUl, ul, &w->lowHeparin), 2, 3, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(w->lowIncubate, 2, 4, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(w->lowRecord, 2, 5, Qt::AlignBottom | Qt::AlignHCenter);
+
+    nameAt(3, QString::fromUtf8("高浓度抑制"));
+    w->highSerum = hitSpin(tableCard, wheelGuard, loaded.highSerumUl, 2000, ul, 108);
+    w->highPrp = hitSpin(tableCard, wheelGuard, loaded.highPrpUl, 2000, ul, 108);
+    w->highIncubate = hitSpin(tableCard, wheelGuard, loaded.highIncubateSec, 7200, sec, 108);
+    w->highRecord = hitSpin(tableCard, wheelGuard, loaded.highRecordMin, 180, minute, 108);
+    grid->addWidget(w->highSerum, 3, 1, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(w->highPrp, 3, 2, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(reagentField(tableCard, wheelGuard,
+        QString::fromUtf8("高剂量肝素"), loaded.highHeparinUl, ul, &w->highHeparin), 3, 3, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(w->highIncubate, 3, 4, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(w->highRecord, 3, 5, Qt::AlignBottom | Qt::AlignHCenter);
+
+    nameAt(4, QString::fromUtf8("阴性对照"));
+    w->negativePrp = hitSpin(tableCard, wheelGuard, loaded.negativePrpUl, 2000, ul, 108);
+    w->negativeIncubate = hitSpin(tableCard, wheelGuard, loaded.negativeIncubateSec, 7200, sec, 108);
+    w->negativeRecord = hitSpin(tableCard, wheelGuard, loaded.negativeRecordMin, 180, minute, 108);
+    grid->addWidget(w->negativePrp, 4, 2, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(reagentField(tableCard, wheelGuard,
+        QString::fromUtf8("低剂量肝素"), loaded.negativeHeparinUl, ul, &w->negativeHeparin), 4, 3, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(w->negativeIncubate, 4, 4, Qt::AlignBottom | Qt::AlignHCenter);
+    grid->addWidget(w->negativeRecord, 4, 5, Qt::AlignBottom | Qt::AlignHCenter);
+    leftCol->addWidget(tableCard);
+    leftCol->addStretch(1);
+
+    QFrame *stockCard = new QFrame(content);
+    stockCard->setObjectName(QStringLiteral("card"));
+    stockCard->setAttribute(Qt::WA_StyledBackground, true);
+    QVBoxLayout *stockCol = new QVBoxLayout(stockCard);
+    stockCol->setContentsMargins(18, 14, 18, 16);
+    stockCol->setSpacing(10);
+    QLabel *stockTitle = new QLabel(QString::fromUtf8("试剂容量与报警限"), stockCard);
+    stockTitle->setStyleSheet(QStringLiteral("font-size: 18px; font-weight: bold;"));
+    stockCol->addWidget(stockTitle);
+    QGridLayout *stockGrid = new QGridLayout;
+    stockGrid->setHorizontalSpacing(14);
+    stockGrid->setVerticalSpacing(10);
+    const QString stockHead[] = {
+        QString(), QString::fromUtf8("容量"), QString::fromUtf8("报警限"),
+        QString::fromUtf8("当前剩余"), QString::fromUtf8("状态"), QString()
+    };
+    for (int col = 0; col < 6; ++col) {
+        QLabel *head = new QLabel(stockHead[col], stockCard);
+        head->setObjectName(QStringLiteral("columnHead"));
+        head->setAlignment(Qt::AlignCenter);
+        stockGrid->addWidget(head, 0, col);
+    }
+    const QString stockNames[] = {
+        QString::fromUtf8("缓冲液"),
+        QString::fromUtf8("低剂量肝素"),
+        QString::fromUtf8("高剂量肝素")
+    };
+    const hitstock::Kind stockKinds[] = {
+        hitstock::Buffer, hitstock::LowHeparin, hitstock::HighHeparin
+    };
+    for (int k = 0; k < 3; ++k) {
+        const hitstock::Info info = hitstock::load(stockKinds[k]);
+        QLabel *name = new QLabel(stockNames[k], stockCard);
+        name->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        w->stockCapacity[k] = hitSpin(stockCard, wheelGuard, info.capacityUl, 60000, ul, 120);
+        w->stockAlarm[k] = hitSpin(stockCard, wheelGuard, info.alarmPercent, 100,
+                                   QStringLiteral(" %"), 100);
+        w->stockRemain[k] = new QLabel(stockCard);
+        w->stockRemain[k]->setAlignment(Qt::AlignCenter);
+        w->stockState[k] = new QLabel(stockCard);
+        w->stockState[k]->setAlignment(Qt::AlignCenter);
+        QPushButton *resetButton = new QPushButton(QString::fromUtf8("重置余量"), stockCard);
+        resetButton->setCursor(Qt::PointingHandCursor);
+        resetButton->setStyleSheet(QString::fromUtf8(
+            "QPushButton { font-family: '楷体'; font-size: 16px;"
+            "  min-width: 96px; min-height: 34px; border-radius: 6px;"
+            "  background: #FFFFFF; color: #1A4D6B; border: 1px solid #C5D5E2; }"
+            "QPushButton:hover { background: #F4F8FB; }"
+            "QPushButton:pressed { background: #E7F0F7; }"));
+        stockGrid->addWidget(name, k + 1, 0);
+        stockGrid->addWidget(w->stockCapacity[k], k + 1, 1, Qt::AlignCenter);
+        stockGrid->addWidget(w->stockAlarm[k], k + 1, 2, Qt::AlignCenter);
+        stockGrid->addWidget(w->stockRemain[k], k + 1, 3, Qt::AlignCenter);
+        stockGrid->addWidget(w->stockState[k], k + 1, 4, Qt::AlignCenter);
+        stockGrid->addWidget(resetButton, k + 1, 5, Qt::AlignCenter);
+        connect(resetButton, &QPushButton::clicked, this, [this, k](bool) {
+            HitSettingsWidgets *sw = m_settingsWidgets;
+            if (!sw || !sw->stockCapacity[k] || !sw->stockAlarm[k])
+                return;
+            const hitstock::Kind kind = k == 0 ? hitstock::Buffer
+                    : (k == 1 ? hitstock::LowHeparin : hitstock::HighHeparin);
+            hitstock::saveConfig(kind, sw->stockCapacity[k]->value(),
+                                 sw->stockAlarm[k]->value(), true);
+            refreshSettingsStock();
+            refreshPlaceMap();
+        });
+    }
+    stockCol->addLayout(stockGrid);
+    rightCol->addWidget(stockCard);
+
+    QFrame *judgeCard = new QFrame(content);
+    judgeCard->setObjectName(QStringLiteral("card"));
+    judgeCard->setAttribute(Qt::WA_StyledBackground, true);
+    QGridLayout *judgeGrid = new QGridLayout(judgeCard);
+    judgeGrid->setContentsMargins(18, 14, 18, 14);
+    judgeGrid->setHorizontalSpacing(12);
+    judgeGrid->setVerticalSpacing(10);
+    QLabel *judgeTitle = new QLabel(QString::fromUtf8("结果判读"), judgeCard);
+    judgeTitle->setStyleSheet(QStringLiteral("font-size: 18px; font-weight: bold;"));
+    judgeGrid->addWidget(judgeTitle, 0, 0, 1, 2);
+    QLabel *diffLabel = new QLabel(QString::fromUtf8("阳性差值阈值"), judgeCard);
+    diffLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    w->positiveDiff = hitSpin(judgeCard, wheelGuard, loaded.positiveDiffPercent, 100,
+                              QStringLiteral(" %"), 120);
+    QLabel *diffHint = new QLabel(
+        QString::fromUtf8("低浓度最大聚集率 − 高浓度最大聚集率 ≥ 该值，且对照未超无效阈值，判阳性"),
+        judgeCard);
+    diffHint->setWordWrap(true);
+    diffHint->setObjectName(QStringLiteral("columnHead"));
+    judgeGrid->addWidget(diffLabel, 1, 0);
+    judgeGrid->addWidget(w->positiveDiff, 1, 1);
+    judgeGrid->addWidget(diffHint, 1, 2);
+    QLabel *invalidLabel = new QLabel(QString::fromUtf8("无效/复测阈值"), judgeCard);
+    invalidLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    w->invalidPercent = hitSpin(judgeCard, wheelGuard, loaded.invalidPercent, 100,
+                                QStringLiteral(" %"), 120);
+    QLabel *invalidHint = new QLabel(
+        QString::fromUtf8("自发聚集对照或阴性对照的最大聚集率 ≥ 该值，判无效/复测"),
+        judgeCard);
+    invalidHint->setWordWrap(true);
+    invalidHint->setObjectName(QStringLiteral("columnHead"));
+    judgeGrid->addWidget(invalidLabel, 2, 0);
+    judgeGrid->addWidget(w->invalidPercent, 2, 1);
+    judgeGrid->addWidget(invalidHint, 2, 2);
+    rightCol->addWidget(judgeCard);
+    rightCol->addStretch(1);
+
+    root->addLayout(midRow);
+    QHBoxLayout *buttons = new QHBoxLayout;
+    buttons->addStretch(1);
+    QPushButton *saveButton = new QPushButton(QString::fromUtf8("保存"), content);
+    saveButton->setCursor(Qt::PointingHandCursor);
+    saveButton->setStyleSheet(QString::fromUtf8(
+        "QPushButton { font-family: '楷体'; font-size: 18px;"
+        "  min-width: 112px; min-height: 40px; border-radius: 6px;"
+        "  background: #1A6FA8; color: #FFFFFF; border: none; }"
+        "QPushButton:hover { background: #155E90; }"
+        "QPushButton:pressed { background: #114E78; }"));
+    buttons->addWidget(saveButton);
+    root->addLayout(buttons);
+
+    connect(saveButton, &QPushButton::clicked, this, [this](bool) {
+        if (m_runner && m_runner->running()) {
+            CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+                QString::fromUtf8("测试进行中，不能修改设置"));
+            return;
+        }
+        HitSettingsWidgets *sw = m_settingsWidgets;
+        if (!sw)
+            return;
+        HitSettings data;
+        data.pppRefUl = sw->pppRef->value();
+        data.spontaneousSerumUl = sw->spontaneousSerum->value();
+        data.spontaneousPrpUl = sw->spontaneousPrp->value();
+        data.spontaneousBufferUl = sw->spontaneousBuffer->value();
+        data.spontaneousIncubateSec = sw->spontaneousIncubate->value();
+        data.spontaneousRecordMin = sw->spontaneousRecord->value();
+        data.lowSerumUl = sw->lowSerum->value();
+        data.lowPrpUl = sw->lowPrp->value();
+        data.lowHeparinUl = sw->lowHeparin->value();
+        data.lowIncubateSec = sw->lowIncubate->value();
+        data.lowRecordMin = sw->lowRecord->value();
+        data.highSerumUl = sw->highSerum->value();
+        data.highPrpUl = sw->highPrp->value();
+        data.highHeparinUl = sw->highHeparin->value();
+        data.highIncubateSec = sw->highIncubate->value();
+        data.highRecordMin = sw->highRecord->value();
+        data.negativePrpUl = sw->negativePrp->value();
+        data.negativeHeparinUl = sw->negativeHeparin->value();
+        data.negativeIncubateSec = sw->negativeIncubate->value();
+        data.negativeRecordMin = sw->negativeRecord->value();
+        data.reagentSerumOffsetY = sw->serumSuckOffset->value();
+        data.reagentSerumSpitOffsetY = sw->serumSpitOffset->value();
+        data.serumFailHighMm = sw->serumFail->value();
+        data.positiveDiffPercent = sw->positiveDiff->value();
+        data.invalidPercent = sw->invalidPercent->value();
+        saveHitSettings(data);
+        const hitstock::Kind kinds[] = {
+            hitstock::Buffer, hitstock::LowHeparin, hitstock::HighHeparin
+        };
+        for (int k = 0; k < 3; ++k) {
+            if (sw->stockCapacity[k] && sw->stockAlarm[k])
+                hitstock::saveConfig(kinds[k], sw->stockCapacity[k]->value(),
+                                     sw->stockAlarm[k]->value(), false);
+        }
+        SuoweiSerialPort *serial = FullyAutomatedPlatelets::pinstanceserialusb();
+        if (serial) {
+            QByteArrayList one;
+            one.append(QUIUtils::writeHitPara0x1e(true));
+            serial->slotwrite_instructions_group(one, QString::fromUtf8("HIT参数写入主板"));
+        }
+        refreshSettingsStock();
+        refreshPlaceMap();
+        CustomMessageBox::information(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("HIT设置已保存"));
+    });
+    return page;
+}
+
+void HitPage::reloadSettingsPage()
+{
+    HitSettingsWidgets *w = m_settingsWidgets;
+    if (!w)
+        return;
+    const HitSettings loaded = loadHitSettings();
+    if (w->pppRef) w->pppRef->setValue(loaded.pppRefUl);
+    if (w->serumSuckOffset) w->serumSuckOffset->setValue(loaded.reagentSerumOffsetY);
+    if (w->serumSpitOffset) w->serumSpitOffset->setValue(loaded.reagentSerumSpitOffsetY);
+    if (w->serumFail) w->serumFail->setValue(loaded.serumFailHighMm);
+    if (w->spontaneousSerum) w->spontaneousSerum->setValue(loaded.spontaneousSerumUl);
+    if (w->spontaneousPrp) w->spontaneousPrp->setValue(loaded.spontaneousPrpUl);
+    if (w->spontaneousBuffer) w->spontaneousBuffer->setValue(loaded.spontaneousBufferUl);
+    if (w->spontaneousIncubate) w->spontaneousIncubate->setValue(loaded.spontaneousIncubateSec);
+    if (w->spontaneousRecord) w->spontaneousRecord->setValue(loaded.spontaneousRecordMin);
+    if (w->lowSerum) w->lowSerum->setValue(loaded.lowSerumUl);
+    if (w->lowPrp) w->lowPrp->setValue(loaded.lowPrpUl);
+    if (w->lowHeparin) w->lowHeparin->setValue(loaded.lowHeparinUl);
+    if (w->lowIncubate) w->lowIncubate->setValue(loaded.lowIncubateSec);
+    if (w->lowRecord) w->lowRecord->setValue(loaded.lowRecordMin);
+    if (w->highSerum) w->highSerum->setValue(loaded.highSerumUl);
+    if (w->highPrp) w->highPrp->setValue(loaded.highPrpUl);
+    if (w->highHeparin) w->highHeparin->setValue(loaded.highHeparinUl);
+    if (w->highIncubate) w->highIncubate->setValue(loaded.highIncubateSec);
+    if (w->highRecord) w->highRecord->setValue(loaded.highRecordMin);
+    if (w->negativePrp) w->negativePrp->setValue(loaded.negativePrpUl);
+    if (w->negativeHeparin) w->negativeHeparin->setValue(loaded.negativeHeparinUl);
+    if (w->negativeIncubate) w->negativeIncubate->setValue(loaded.negativeIncubateSec);
+    if (w->negativeRecord) w->negativeRecord->setValue(loaded.negativeRecordMin);
+    if (w->positiveDiff) w->positiveDiff->setValue(loaded.positiveDiffPercent);
+    if (w->invalidPercent) w->invalidPercent->setValue(loaded.invalidPercent);
+    const hitstock::Kind kinds[] = {
+        hitstock::Buffer, hitstock::LowHeparin, hitstock::HighHeparin
+    };
+    for (int k = 0; k < 3; ++k) {
+        const hitstock::Info info = hitstock::load(kinds[k]);
+        if (w->stockCapacity[k]) w->stockCapacity[k]->setValue(info.capacityUl);
+        if (w->stockAlarm[k]) w->stockAlarm[k]->setValue(info.alarmPercent);
+    }
+    refreshSettingsStock();
+}
+
+void HitPage::refreshSettingsStock()
+{
+    const hitstock::Kind kinds[] = {
+        hitstock::Buffer, hitstock::LowHeparin, hitstock::HighHeparin
+    };
+    const QString names[] = {
+        QString::fromUtf8("缓冲液"),
+        QString::fromUtf8("低剂量肝素"),
+        QString::fromUtf8("高剂量肝素")
+    };
+    QStringList lines;
+    bool anyAlarm = false;
+    for (int k = 0; k < 3; ++k) {
+        const hitstock::Info info = hitstock::load(kinds[k]);
+        const bool alarm = hitstock::isAlarm(info);
+        if (alarm)
+            anyAlarm = true;
+        const double pct = info.capacityUl > 0
+                ? info.remainUl * 100.0 / static_cast<double>(info.capacityUl)
+                : 0.0;
+        QString line = QString::fromUtf8("%1：余 %2 / %3 ul (%4%)")
+                .arg(names[k])
+                .arg(QString::number(info.remainUl, 'f', 1))
+                .arg(info.capacityUl)
+                .arg(QString::number(pct, 'f', 1));
+        if (alarm)
+            line += QString::fromUtf8("【余量不足】");
+        lines << line;
+        if (!m_settingsWidgets)
+            continue;
+        if (m_settingsWidgets->stockRemain[k]) {
+            m_settingsWidgets->stockRemain[k]->setText(
+                QString::fromUtf8("%1 / %2 ul (%3%)")
+                    .arg(QString::number(info.remainUl, 'f', 1))
+                    .arg(info.capacityUl)
+                    .arg(QString::number(pct, 'f', 1)));
+            m_settingsWidgets->stockRemain[k]->setStyleSheet(QString::fromUtf8(
+                "color:%1;font-family:'楷体';font-size:16px;background:transparent;")
+                .arg(alarm ? QStringLiteral("#C0392B") : QStringLiteral("#1A4D6B")));
+        }
+        if (m_settingsWidgets->stockState[k]) {
+            QString stateText;
+            QColor stateColor(90, 106, 120);
+            if (info.alarmPercent <= 0) {
+                stateText = QString::fromUtf8("不报警");
+            } else if (alarm) {
+                stateText = QString::fromUtf8("余量不足");
+                stateColor = QColor(192, 57, 43);
+            } else {
+                stateText = QString::fromUtf8("正常");
+                stateColor = QColor(39, 140, 80);
+            }
+            m_settingsWidgets->stockState[k]->setText(stateText);
+            m_settingsWidgets->stockState[k]->setStyleSheet(QString::fromUtf8(
+                "color:%1;font-family:'楷体';font-size:16px;background:transparent;")
+                .arg(stateColor.name()));
+        }
+    }
+    if (m_placeStockLabel) {
+        m_placeStockLabel->setText(QString::fromUtf8("试剂余量  ")
+                                   + lines.join(QString::fromUtf8("    ")));
+        m_placeStockLabel->setStyleSheet(QString::fromUtf8(
+            "color:%1;font-family:'楷体';font-size:16px;background:transparent;")
+            .arg(anyAlarm ? QStringLiteral("#C0392B") : QStringLiteral("#1A4D6B")));
+    }
+    if (m_placeMap)
+        m_placeMap->update();
+}
+
+QWidget *HitPage::buildCurvePage()
+{
+    QWidget *page = new QWidget(this);
+    QVBoxLayout *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(10);
+
+    // 曲线样本号跟随任务表格当前选中的行，不再需要下拉框和刷新按钮。
+    m_curveWidget = new HitCurveWidget(page);
+    layout->addWidget(m_curveWidget, 1);
+    return page;
+}
+
+QWidget *HitPage::buildNegativePage()
+{
+    QWidget *page = new QWidget(this);
+    QVBoxLayout *layout = new QVBoxLayout(page);
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(10);
+
+    const QString labelStyle = QStringLiteral(
+        "color:#1A4D6B;font-family:'楷体';font-size:16px;background:transparent;");
+
+    QHBoxLayout *top = new QHBoxLayout;
+    top->setSpacing(10);
+    QLabel *title = new QLabel(QString::fromUtf8("当日阴性对照选择"), page);
+    QFont titleFont(QString::fromUtf8("楷体"));
+    titleFont.setPixelSize(20);
+    titleFont.setBold(true);
+    title->setFont(titleFont);
+    title->setStyleSheet(QStringLiteral("color:#1A4D6B;background:transparent;"));
+    top->addWidget(title);
+    top->addSpacing(16);
+    m_negativeCurrent = new QLabel(page);
+    m_negativeCurrent->setStyleSheet(labelStyle);
+    m_negativeCurrent->setWordWrap(true);
+    top->addWidget(m_negativeCurrent, 1);
+    QPushButton *refreshButton = new QPushButton(QString::fromUtf8("刷新"), page);
+    refreshButton->setStyleSheet(buttonStyle());
+    top->addWidget(refreshButton);
+    m_negativeUseButton = new QPushButton(QString::fromUtf8("使用所选阴性对照"), page);
+    m_negativeUseButton->setEnabled(false);
+    m_negativeUseButton->setStyleSheet(buttonStyle());
+    top->addWidget(m_negativeUseButton);
+    layout->addLayout(top);
+
+    QLabel *hint = new QLabel(
+        QString::fromUtf8("选中一条当日已完成的阴性对照后点「使用所选阴性对照」；"
+                          "之后开始的测试和任务表格中的阴性对照栏都使用这一条。"),
+        page);
+    hint->setStyleSheet(labelStyle);
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+
+    m_negativeList = new QListWidget(page);
+    m_negativeList->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_negativeList->setUniformItemSizes(false);
+    m_negativeList->setStyleSheet(QString::fromUtf8(
+        "QListWidget { background: #FFFFFF; border: 1px solid #B7C5D3; border-radius: 8px;"
+        "  padding: 4px; outline: 0;"
+        "  font-family: '楷体'; font-size: 18px; color: #2C3A48; }"
+        "QListWidget::item { padding: 10px 12px; margin: 2px 0px; border-radius: 6px;"
+        "  color: #2C3A48; }"
+        "QListWidget::item:hover { background: #F4F8FB; color: #1A4D6B; }"
+        "QListWidget::item:selected { background: #D4EAF5; color: #1A4D6B; border: 1px solid #8FBFD6; }"
+        "QListWidget::item:disabled { color: #9AABBA; background: transparent; }"
+        "QListWidget::item:disabled:selected { background: #EDF3F8; color: #7E91A3; border: 1px solid #C5D5E2; }"));
+    layout->addWidget(m_negativeList, 1);
+
+    connect(refreshButton, &QPushButton::clicked, this, [this](bool) {
+        refreshNegativeList();
+    });
+    connect(m_negativeList, &QListWidget::currentRowChanged, this, [this](int row) {
+        const QListWidgetItem *item = m_negativeList ? m_negativeList->item(row) : nullptr;
+        const qlonglong id = item ? item->data(Qt::UserRole).toLongLong() : -1;
+        const bool canUse = item && id > 0
+                && item->data(Qt::UserRole + 1).toBool();
+        if (m_negativeUseButton)
+            m_negativeUseButton->setEnabled(canUse);
+        if (m_curveWidget && id > 0)
+            m_curveWidget->setNegativeRefId(id);
+    });
+    connect(m_negativeUseButton, &QPushButton::clicked, this, [this](bool) {
+        const QListWidgetItem *item = m_negativeList ? m_negativeList->currentItem() : nullptr;
+        const qlonglong id = item ? item->data(Qt::UserRole).toLongLong() : -1;
+        if (id <= 0 || !item->data(Qt::UserRole + 1).toBool())
+            return;
+        hitnegative::setSelectedRefId(id);
+        if (m_curveWidget)
+            m_curveWidget->setNegativeRefId(id);
+        refreshNegativeList();
+        if (m_table) {
+            double percent = 0;
+            const bool has = latestTodayNegative(percent);
+            const QString text = has
+                    ? QString::number(percent, 'f', 1)
+                    : QString::fromUtf8("等待结果");
+            for (int row = 0; row < m_table->rowCount(); ++row) {
+                QTableWidgetItem *cell = m_table->item(row, ColNegative);
+                if (!cell || !cell->data(kNegativeSharedRole).toBool())
+                    continue;
+                cell->setText(text);
+                fillHitVerdict(m_table, row);
+            }
+        }
+    });
+    return page;
+}
+
+void HitPage::refreshNegativeList()
+{
+    if (!m_negativeList)
+        return;
+    const qlonglong selected = hitnegative::selectedRefId();
+    const QString today = QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"));
+    const QString done = QString::fromUtf8("完成");
+    QList<QPair<qlonglong, double>> doneItems;
+    qlonglong effectiveId = selected;
+    double effectivePercent = 0;
+    bool hasEffective = false;
+
+    m_negativeList->blockSignals(true);
+    m_negativeList->clear();
+    QSqlDatabase db = hitCurveDb();
+    if (db.isOpen()) {
+        QSqlQuery query(db);
+        const bool ok = query.prepare(QStringLiteral(
+            "SELECT id, start_time, percent, shared, status, channel FROM HitNegative "
+            "WHERE test_date=? ORDER BY id ASC"));
+        query.addBindValue(today);
+        bool hasCols = ok && query.exec();
+        QSqlQuery fallback;
+        if (!hasCols) {
+            fallback.prepare(QStringLiteral(
+                "SELECT id, start_time, percent, 0, status, channel FROM HitNegative "
+                "WHERE test_date=? ORDER BY id ASC"));
+            fallback.addBindValue(today);
+            hasCols = fallback.exec();
+        }
+        QSqlQuery *usePtr = hasCols ? &query : &fallback;
+        while (hasCols && usePtr->next()) {
+            QSqlQuery &use = *usePtr;
+            const qlonglong id = use.value(0).toLongLong();
+            const QString start = use.value(1).toString();
+            const bool hasPercent = !use.value(2).isNull();
+            const double percent = hasPercent ? use.value(2).toDouble() : 0.0;
+            const bool shared = use.value(3).toInt() != 0;
+            const QString status = use.value(4).toString();
+            const QString channel = use.value(5).isNull()
+                    ? QString()
+                    : QString::number(use.value(5).toInt());
+            const int space = start.lastIndexOf(QLatin1Char(' '));
+            const QString clockText = space > 0 ? start.mid(space + 1) : start;
+            QString text = QString::fromUtf8("记录%1   时间 %2   通道 %3   阴性 %4 %   %5")
+                    .arg(id)
+                    .arg(clockText.isEmpty() ? QStringLiteral("--") : clockText)
+                    .arg(channel.isEmpty() ? QStringLiteral("--") : channel)
+                    .arg(hasPercent ? QString::number(percent, 'f', 1) : QStringLiteral("--"))
+                    .arg(status);
+            if (shared)
+                text += QString::fromUtf8("   [当日共享]");
+            if (selected > 0 && id == selected)
+                text += QString::fromUtf8("   [已选用]");
+            const bool usable = (status == done && hasPercent);
+            QListWidgetItem *item = new QListWidgetItem(text, m_negativeList);
+            item->setData(Qt::UserRole, id);
+            item->setData(Qt::UserRole + 1, usable);
+            if (!usable)
+                item->setFlags(item->flags() & ~Qt::ItemIsEnabled);
+            if (usable)
+                doneItems.append(qMakePair(id, percent));
+            if (selected > 0 && id == selected) {
+                effectiveId = id;
+                effectivePercent = percent;
+                hasEffective = hasPercent;
+            }
+        }
+    }
+    if (selected <= 0 && !doneItems.isEmpty()) {
+        effectiveId = doneItems.first().first;
+        effectivePercent = doneItems.first().second;
+        hasEffective = true;
+    }
+    if (effectiveId > 0) {
+        for (int i = 0; i < m_negativeList->count(); ++i) {
+            QListWidgetItem *item = m_negativeList->item(i);
+            if (item && item->data(Qt::UserRole).toLongLong() == effectiveId) {
+                m_negativeList->setCurrentRow(i);
+                break;
+            }
+        }
+    }
+    m_negativeList->blockSignals(false);
+    if (m_negativeUseButton) {
+        const QListWidgetItem *current = m_negativeList->currentItem();
+        m_negativeUseButton->setEnabled(current
+            && current->data(Qt::UserRole).toLongLong() > 0
+            && current->data(Qt::UserRole + 1).toBool());
+    }
+    if (m_curveWidget && effectiveId > 0 && m_curveWidget->negativeRefId() != effectiveId)
+        m_curveWidget->setNegativeRefId(effectiveId);
+    if (m_negativeCurrent) {
+        if (hasEffective) {
+            m_negativeCurrent->setText(QString::fromUtf8("当前使用：记录%1  阴性 %2%")
+                                       .arg(effectiveId)
+                                       .arg(QString::number(effectivePercent, 'f', 1)));
+        } else {
+            m_negativeCurrent->setText(QString::fromUtf8("当前使用：当日暂无阴性对照"));
+        }
+    }
+}
+
+void HitPage::updateCurveFromTable()
+{
+    if (!m_curveWidget || !m_table)
+        return;
+    QString id;
+    if (m_table->selectionModel()) {
+        const QModelIndexList rows = m_table->selectionModel()->selectedRows();
+        if (!rows.isEmpty()) {
+            const QTableWidgetItem *item = m_table->item(rows.first().row(), ColSampleId);
+            if (item)
+                id = item->text().trimmed();
+        }
+    }
+    m_curveSampleId = id;
+    m_curveWidget->setSampleId(id);
+}
+
+void HitPage::showCurveForSample(const QString &sampleId)
+{
+    const QString id = sampleId.trimmed();
+    m_curveSampleId = id;
+    if (m_curveWidget)
+        m_curveWidget->setSampleId(id);
+    refreshNegativeList();
+}
+
+QWidget *HitPage::buildQueryPage()
+{
+    QWidget *page = new QWidget(this);
+    page->setObjectName(QStringLiteral("hitQueryPage"));
+    page->setAttribute(Qt::WA_StyledBackground, true);
+    page->setStyleSheet(QString::fromUtf8(
+        "QWidget#hitQueryPage { background: #E7F0F7; }"
+        "QFrame#hitQueryCard { background: #FFFFFF; border: 1px solid #D3DEE8; border-radius: 10px; }"
+        "QLabel { font-family: '楷体'; font-size: 16px; color: #1A4D6B; background: transparent; }"
+        "QLineEdit { font-family: '楷体'; font-size: 16px; color: #16384A;"
+        "  background: #FFFFFF; border: 1px solid #C5D5E2; border-radius: 6px; padding: 0 8px;"
+        "  selection-background-color: #D4EAF5; selection-color: #16384A; }"
+        "QDateTimeEdit { font-family: '楷体'; font-size: 16px; color: #16384A;"
+        "  background-color: #FFFFFF; border: 1px solid #C5D5E2; border-radius: 6px; padding: 0 8px;"
+        "  selection-background-color: #D4EAF5; selection-color: #16384A; }"
+        "QDateTimeEdit:focus { border: 1px solid #4A7AB5; }"
+        "QDateTimeEdit::drop-down { subcontrol-origin: padding; subcontrol-position: center right;"
+        "  width: 26px; border: none; background: transparent; }"
+        "QDateTimeEdit::down-arrow { width: 14px; height: 14px; image: url(:/Picture/cssdown.png); }"
+        "QCalendarWidget { background: #FFFFFF; }"
+        "QCalendarWidget QWidget#qt_calendar_navigationbar { background: #E7F0F8;"
+        "  border: none; border-bottom: 1px solid #C5D5E2; min-height: 38px; }"
+        "QCalendarWidget QToolButton { background: transparent; color: #1A4D6B;"
+        "  font-family: '楷体'; font-size: 16px; font-weight: bold;"
+        "  border: none; border-radius: 6px; padding: 4px 8px; min-height: 28px; }"
+        "QCalendarWidget QToolButton:hover { background: #D4EAF5; }"
+        "QCalendarWidget QToolButton#qt_calendar_prevmonth,"
+        "QCalendarWidget QToolButton#qt_calendar_nextmonth { qproperty-iconSize: 14px 14px; min-width: 26px; }"
+        "QCalendarWidget QMenu { background: #FFFFFF; color: #16384A;"
+        "  border: 1px solid #C5D5E2; }"
+        "QCalendarWidget QMenu::item { padding: 6px 16px; color: #16384A; background: #FFFFFF; }"
+        "QCalendarWidget QMenu::item:selected { background: #D4EAF5; color: #1A4D6B; }"
+        "QCalendarWidget QSpinBox { background: #FFFFFF; color: #16384A;"
+        "  border: 1px solid #C5D5E2; border-radius: 4px; padding: 0 4px;"
+        "  selection-background-color: #D4EAF5; selection-color: #16384A; }"
+        "QCalendarWidget QAbstractItemView:enabled { background: #FFFFFF; color: #16384A;"
+        "  selection-background-color: #4A7AB5; selection-color: #FFFFFF;"
+        "  outline: 0; border: none; font-family: '楷体'; font-size: 14px; }"
+        "QCalendarWidget QAbstractItemView:disabled { color: #B8C4CE; }"
+        "QCalendarWidget QAbstractItemView::item:hover { background: #E7F0F8; color: #1A4D6B; }"));
+
+    SpinWheelGuard *wheelGuard = new SpinWheelGuard(page);
+    QVBoxLayout *root = new QVBoxLayout(page);
+    root->setContentsMargins(16, 14, 16, 16);
+    root->setSpacing(10);
+
+    QFrame *condCard = new QFrame(page);
+    condCard->setObjectName(QStringLiteral("hitQueryCard"));
+    condCard->setAttribute(Qt::WA_StyledBackground, true);
+    QVBoxLayout *cardLayout = new QVBoxLayout(condCard);
+    cardLayout->setContentsMargins(16, 12, 16, 12);
+    cardLayout->setSpacing(10);
+
+    QLabel *hint = new QLabel(
+        QString::fromUtf8("点击 本日 / 本周 / 本月 直接查询；精确查询可同时按样本号和日期范围查询。"
+                          "双击查询结果可查看曲线。"),
+        condCard);
+    hint->setWordWrap(true);
+    cardLayout->addWidget(hint);
+
+    QHBoxLayout *quick = new QHBoxLayout;
+    quick->setSpacing(10);
+    QPushButton *todayButton = new QPushButton(QString::fromUtf8("本日"), page);
+    QPushButton *weekButton = new QPushButton(QString::fromUtf8("本周"), page);
+    QPushButton *monthButton = new QPushButton(QString::fromUtf8("本月"), page);
+    QPushButton *exactButton = new QPushButton(QString::fromUtf8("精确查询"), page);
+    QPushButton *quickButtons[] = {todayButton, weekButton, monthButton, exactButton};
+    for (QPushButton *button : quickButtons)
+        button->setStyleSheet(buttonStyle());
+    quick->addWidget(todayButton);
+    quick->addWidget(weekButton);
+    quick->addWidget(monthButton);
+    quick->addStretch(1);
+    quick->addWidget(exactButton);
+    cardLayout->addLayout(quick);
+    root->addWidget(condCard);
+
+    connect(todayButton, &QPushButton::clicked, this, [this](bool) {
+        const QDate today = QDate::currentDate();
+        loadQueryResult(QString(), today, today);
+    });
+    connect(weekButton, &QPushButton::clicked, this, [this](bool) {
+        const QDate today = QDate::currentDate();
+        const QDate first = today.addDays(1 - today.dayOfWeek());
+        loadQueryResult(QString(), first, first.addDays(6));
+    });
+    connect(monthButton, &QPushButton::clicked, this, [this](bool) {
+        const QDate today = QDate::currentDate();
+        const QDate first(today.year(), today.month(), 1);
+        const QDate last(today.year(), today.month(), today.daysInMonth());
+        loadQueryResult(QString(), first, last);
+    });
+    connect(exactButton, &QPushButton::clicked, this, [this, page, wheelGuard](bool) {
+        if (m_runner && m_runner->running()) {
+            CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+                QString::fromUtf8("测试进行中，不能查询"));
+            return;
+        }
+        QDialog dlg(page);
+        dlg.setWindowTitle(QString::fromUtf8("精确查询"));
+        dlg.setModal(true);
+        dlg.setAttribute(Qt::WA_StyledBackground, true);
+        dlg.setMinimumWidth(480);
+        dlg.setStyleSheet(QString::fromUtf8(
+            "QDialog { background: #E7F0F7; }"
+            "QLabel { font-family: '楷体'; font-size: 16px; color: #1A4D6B; }"
+            "QLineEdit { font-family: '楷体'; font-size: 16px; color: #16384A;"
+            "  background: #FFFFFF; border: 1px solid #C5D5E2; border-radius: 6px; padding: 0 8px;"
+            "  selection-background-color: #D4EAF5; selection-color: #16384A; }"
+            "QDateEdit { font-family: '楷体'; font-size: 16px; color: #16384A;"
+            "  background: #FFFFFF; border: 1px solid #C5D5E2; border-radius: 6px; padding: 0 8px;"
+            "  selection-background-color: #D4EAF5; selection-color: #16384A; }"
+            "QDateEdit:focus { border: 1px solid #4A7AB5; }"
+            "QDateEdit::drop-down { subcontrol-origin: padding; subcontrol-position: center right;"
+            "  width: 26px; border: none; background: transparent; }"
+            "QDateEdit::down-arrow { width: 14px; height: 14px; image: url(:/Picture/cssdown.png); }"
+            "QCalendarWidget { background: #FFFFFF; }"
+            "QCalendarWidget QWidget#qt_calendar_navigationbar { background: #E7F0F8;"
+            "  border: none; border-bottom: 1px solid #C5D5E2; min-height: 38px; }"
+            "QCalendarWidget QToolButton { background: transparent; color: #1A4D6B;"
+            "  font-family: '楷体'; font-size: 16px; font-weight: bold;"
+            "  border: none; border-radius: 6px; padding: 4px 8px; min-height: 28px; }"
+            "QCalendarWidget QToolButton:hover { background: #D4EAF5; }"
+            "QCalendarWidget QToolButton#qt_calendar_prevmonth,"
+            "QCalendarWidget QToolButton#qt_calendar_nextmonth { qproperty-iconSize: 14px 14px; min-width: 26px; }"
+            "QCalendarWidget QMenu { background: #FFFFFF; color: #16384A;"
+            "  border: 1px solid #C5D5E2; }"
+            "QCalendarWidget QMenu::item { padding: 6px 16px; color: #16384A; background: #FFFFFF; }"
+            "QCalendarWidget QMenu::item:selected { background: #D4EAF5; color: #1A4D6B; }"
+            "QCalendarWidget QSpinBox { background: #FFFFFF; color: #16384A;"
+            "  border: 1px solid #C5D5E2; border-radius: 4px; padding: 0 4px;"
+            "  selection-background-color: #D4EAF5; selection-color: #16384A; }"
+            "QCalendarWidget QAbstractItemView:enabled { background: #FFFFFF; color: #16384A;"
+            "  selection-background-color: #4A7AB5; selection-color: #FFFFFF;"
+            "  outline: 0; border: none; font-family: '楷体'; font-size: 14px; }"
+            "QCalendarWidget QAbstractItemView:disabled { color: #B8C4CE; }"
+            "QCalendarWidget QAbstractItemView::item:hover { background: #E7F0F8; color: #1A4D6B; }"));
+
+        QVBoxLayout *dlgLayout = new QVBoxLayout(&dlg);
+        dlgLayout->setContentsMargins(18, 16, 18, 14);
+        dlgLayout->setSpacing(12);
+
+        QFrame *card = new QFrame(&dlg);
+        card->setObjectName(QStringLiteral("hitQueryCard"));
+        card->setAttribute(Qt::WA_StyledBackground, true);
+        card->setStyleSheet(QStringLiteral(
+            "QFrame#hitQueryCard { background: #FFFFFF; border: 1px solid #D3DEE8; border-radius: 10px; }"));
+        QVBoxLayout *form = new QVBoxLayout(card);
+        form->setContentsMargins(16, 14, 16, 14);
+        form->setSpacing(10);
+
+        const QDate today = QDate::currentDate();
+        QLineEdit *sampleEdit = new QLineEdit(card);
+        sampleEdit->setFixedHeight(36);
+        sampleEdit->setPlaceholderText(QString::fromUtf8("输入样本号，可留空"));
+        QDateEdit *fromEdit = new QDateEdit(today, card);
+        QDateEdit *toEdit = new QDateEdit(today, card);
+        QDateEdit *edits[] = {fromEdit, toEdit};
+        for (QDateEdit *edit : edits) {
+            edit->setDisplayFormat(QStringLiteral("yyyy-MM-dd"));
+            edit->setCalendarPopup(true);
+            edit->setFixedHeight(36);
+            edit->setMinimumWidth(170);
+            edit->installEventFilter(wheelGuard);
+            if (QLineEdit *inner = edit->findChild<QLineEdit *>()) {
+                inner->setStyleSheet(QString::fromUtf8(
+                    "QLineEdit { background-color: #FFFFFF; color: #16384A; border: none;"
+                    " selection-background-color: #D4EAF5; selection-color: #16384A; }"));
+            }
+        }
+
+        QHBoxLayout *sampleRow = new QHBoxLayout;
+        sampleRow->setSpacing(10);
+        QLabel *sampleLabel = new QLabel(QString::fromUtf8("样本号"), card);
+        sampleLabel->setFixedWidth(76);
+        sampleLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        sampleRow->addWidget(sampleLabel);
+        sampleRow->addWidget(sampleEdit, 1);
+        form->addLayout(sampleRow);
+
+        QHBoxLayout *timeRow = new QHBoxLayout;
+        timeRow->setSpacing(10);
+        QLabel *fromLabel = new QLabel(QString::fromUtf8("开始日期"), card);
+        fromLabel->setFixedWidth(76);
+        fromLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        QLabel *toLabel = new QLabel(QString::fromUtf8("结束日期"), card);
+        toLabel->setFixedWidth(76);
+        toLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        timeRow->addWidget(fromLabel);
+        timeRow->addWidget(fromEdit);
+        timeRow->addSpacing(8);
+        timeRow->addWidget(toLabel);
+        timeRow->addWidget(toEdit);
+        timeRow->addStretch(1);
+        form->addLayout(timeRow);
+        dlgLayout->addWidget(card);
+
+        QHBoxLayout *buttons = new QHBoxLayout;
+        buttons->setSpacing(12);
+        buttons->addStretch();
+        QPushButton *cancelButton = new QPushButton(QString::fromUtf8("取消"), &dlg);
+        QPushButton *okButton = new QPushButton(QString::fromUtf8("查询"), &dlg);
+        okButton->setDefault(true);
+        cancelButton->setStyleSheet(buttonStyle());
+        okButton->setStyleSheet(buttonStyle());
+        buttons->addWidget(cancelButton);
+        buttons->addWidget(okButton);
+        dlgLayout->addLayout(buttons);
+        connect(okButton, &QPushButton::clicked, &dlg, &QDialog::accept);
+        connect(cancelButton, &QPushButton::clicked, &dlg, &QDialog::reject);
+
+        if (dlg.exec() != QDialog::Accepted)
+            return;
+        const QString id = sampleEdit->text().trimmed();
+        const QDate from = fromEdit->date();
+        const QDate to = toEdit->date();
+        if (from > to) {
+            CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+                QString::fromUtf8("开始日期不能晚于结束日期"));
+            return;
+        }
+        loadQueryResult(id, from, to);
+    });
+
+    m_queryTable = new QTableWidget(page);
+    m_queryTable->setColumnCount(ColCount);
+    m_queryTable->setHorizontalHeaderLabels(QStringList()
+        << QString::fromUtf8("状态")
+        << QString::fromUtf8("样本号")
+        << QString::fromUtf8("样本标号")
+        << QString::fromUtf8("起始时间")
+        << QString::fromUtf8("终止时间")
+        << QString::fromUtf8("自发聚集")
+        << QString::fromUtf8("低浓度")
+        << QString::fromUtf8("高浓度")
+        << QString::fromUtf8("阴性对照")
+        << QString::fromUtf8("判定"));
+    m_queryTable->verticalHeader()->setVisible(false);
+    m_queryTable->verticalHeader()->setDefaultSectionSize(kRowHeight);
+    m_queryTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_queryTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_queryTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_queryTable->setAlternatingRowColors(true);
+    m_queryTable->setShowGrid(true);
+    m_queryTable->setStyleSheet(tableStyle());
+    m_queryTable->horizontalHeader()->setStretchLastSection(true);
+    m_queryTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    m_queryTable->horizontalHeader()->setMinimumSectionSize(88);
+    const int widths[] = {88, 150, 120, 108, 108, 180, 165, 165, 180, 120};
+    for (int col = 0; col < ColCount; ++col)
+        m_queryTable->setColumnWidth(col, widths[col]);
+    root->addWidget(m_queryTable, 1);
+    connect(m_queryTable, &QTableWidget::cellDoubleClicked, this, [this](int row, int) {
+        const QTableWidgetItem *item = m_queryTable ? m_queryTable->item(row, ColSampleId) : nullptr;
+        if (!item)
+            return;
+        const QString sampleId = item->text().trimmed();
+        if (sampleId.isEmpty())
+            return;
+        switchToTab(3);
+        showCurveForSample(sampleId);
+    });
+    return page;
+}
+
+void HitPage::loadQueryResult(const QString &sampleId, const QDate &fromDate, const QDate &toDate)
+{
+    if (m_runner && m_runner->running()) {
+        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("测试进行中，不能查询"));
+        return;
+    }
+    if (!m_queryTable)
+        return;
+    if (!fromDate.isValid() || !toDate.isValid() || fromDate > toDate) {
+        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("开始日期不能晚于结束日期"));
+        return;
+    }
+    QSqlDatabase db = hitCurveDb();
+    if (!db.isOpen()) {
+        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("还没有HIT记录"));
+        return;
+    }
+    const QString id = sampleId.trimmed();
+    QString sql = QStringLiteral(
+        "SELECT sample_id, sample_tag, start_time, end_time, "
+        "spontaneous_percent, low_percent, high_percent, negative_percent, status, id "
+        "FROM HitRun WHERE 1=1");
+    if (!id.isEmpty())
+        sql += QStringLiteral(" AND sample_id LIKE ? ESCAPE '\\'");
+    sql += QStringLiteral(" AND start_time >= ? AND start_time <= ?");
+    sql += QStringLiteral(" ORDER BY start_time DESC, id DESC");
+    QSqlQuery query(db);
+    query.prepare(sql);
+    if (!id.isEmpty()) {
+        QString escaped = id;
+        escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+        escaped.replace(QLatin1Char('%'), QStringLiteral("\\%"));
+        escaped.replace(QLatin1Char('_'), QStringLiteral("\\_"));
+        query.addBindValue(QStringLiteral("%") + escaped + QStringLiteral("%"));
+    }
+    query.addBindValue(QDateTime(fromDate, QTime(0, 0, 0))
+                           .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+    query.addBindValue(QDateTime(toDate, QTime(23, 59, 59))
+                           .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+    if (!query.exec()) {
+        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("没有符合条件的记录"));
+        return;
+    }
+    const auto clockText = [](const QString &text) {
+        const int space = text.lastIndexOf(QLatin1Char(' '));
+        if (space > 0 && text.left(space).contains(QLatin1Char('-')))
+            return text.mid(space + 1);
+        return text;
+    };
+    const auto percentText = [&query](int column) {
+        if (query.value(column).isNull())
+            return QString();
+        return QString::number(query.value(column).toDouble(), 'f', 1);
+    };
+    m_queryTable->setRowCount(0);
+    int found = 0;
+    while (query.next()) {
+        const int row = m_queryTable->rowCount();
+        m_queryTable->insertRow(row);
+        m_queryTable->setRowHeight(row, kRowHeight);
+        m_queryTable->setItem(row, ColStatus, centeredItem(query.value(8).toString(), false));
+        const QString loadedId = query.value(0).toString();
+        QTableWidgetItem *sampleItem = centeredItem(loadedId, false);
+        sampleItem->setData(Qt::UserRole, loadedId);
+        m_queryTable->setItem(row, ColSampleId, sampleItem);
+        m_queryTable->setItem(row, ColSampleTag, centeredItem(
+            query.value(1).isNull() ? QString() : QString::number(query.value(1).toInt()), false));
+        m_queryTable->setItem(row, ColStartTime, centeredItem(clockText(query.value(2).toString()), false));
+        m_queryTable->setItem(row, ColEndTime, centeredItem(clockText(query.value(3).toString()), false));
+        const int projectCols[] = {ColSpontaneous, ColLow, ColHigh, ColNegative};
+        for (int i = 0; i < 4; ++i) {
+            QString cellText = percentText(4 + i);
+            if (i == 3 && cellText.isEmpty())
+                cellText = QString::fromUtf8("等待结果");
+            m_queryTable->setItem(row, projectCols[i], centeredItem(cellText, false));
+        }
+        fillHitVerdict(m_queryTable, row);
+        ++found;
+    }
+    if (found == 0) {
+        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("没有符合条件的记录"));
+    }
+}
+
+void HitPage::cancelTesting()
+{
+    if (!m_runner || !m_runner->running())
+        return;
+    if (CustomMessageBox::question(this, QString::fromUtf8("取消测试"),
+            QString::fromUtf8("确定取消当前进行中的 HIT 测试吗？\n"
+                              "当前动作完成后会弃杯并回原点，未完成的样本标记为已取消。"),
+            QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+    QString reason;
+    if (!m_runner->cancel(&reason)) {
+        if (!reason.isEmpty())
+            CustomMessageBox::warning(this, QString::fromUtf8("提示"), reason);
+        return;
+    }
 }
 
 void HitPage::buildTable()
@@ -1948,6 +3398,116 @@ void HitPage::buildTable()
     const int widths[] = {88, 150, 120, 108, 108, 180, 165, 165, 180, 120};
     for (int col = 0; col < ColCount; ++col)
         m_table->setColumnWidth(col, widths[col]);
+    m_table->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(m_table, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
+        const QModelIndex index = m_table->indexAt(pos);
+        if (!index.isValid())
+            return;
+        if (!m_table->selectionModel()->isRowSelected(index.row(), QModelIndex()))
+            m_table->selectRow(index.row());
+        showTableContextMenu(m_table->viewport()->mapToGlobal(pos));
+    });
+    // 曲线页样本号跟随任务表格当前选中的行。
+    if (m_table->selectionModel()) {
+        connect(m_table->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+                [this](const QItemSelection &, const QItemSelection &) {
+            updateCurveFromTable();
+        });
+    }
+}
+
+void HitPage::showTableContextMenu(const QPoint &globalPos)
+{
+    const bool running = m_runner && m_runner->running();
+    // 不设置父对象：父窗口链上的样式表（MainWindow/centralWidget/tabWidget_Main 的
+    // 通配 QWidget 规则与 height:60px）会被 QMenu 继承，导致菜单被裁成只剩第一项。
+    QMenu menu;
+    QFont menuFont(QStringLiteral("Microsoft YaHei"));
+    menuFont.setPixelSize(18);
+    menu.setFont(menuFont);
+    menu.setAttribute(Qt::WA_StyledBackground, true);
+    menu.setStyleSheet(QString::fromUtf8(
+        "QMenu {"
+        "  background: #FFFFFF;"
+        "  border: 1px solid #B7C5D3;"
+        "  border-radius: 10px;"
+        "  padding: 8px;"
+        "  font-family: 'Microsoft YaHei';"
+        "  font-size: 18px;"
+        "}"
+        "QMenu::item {"
+        "  background: transparent;"
+        "  color: #1A4D6B;"
+        "  padding: 12px 44px 12px 24px;"
+        "  min-width: 170px;"
+        "  min-height: 26px;"
+        "  border-radius: 8px;"
+        "}"
+        "QMenu::item:selected {"
+        "  background: #E7F0F8;"
+        "  color: #1A4D6B;"
+        "}"
+        "QMenu::item:disabled {"
+        "  color: #9AABBA;"
+        "}"
+        "QMenu::separator {"
+        "  height: 1px;"
+        "  background: #D3DEE8;"
+        "  margin: 6px 10px;"
+        "}"));
+    QList<int> selectedRows;
+    if (m_table && m_table->selectionModel()) {
+        const QModelIndexList selected = m_table->selectionModel()->selectedRows();
+        for (const QModelIndex &index : selected)
+            selectedRows.append(index.row());
+    }
+    bool anyInRun = false;
+    bool allPaused = !selectedRows.isEmpty();
+    for (int row : selectedRows) {
+        if (!running || !m_runner->rowInRun(row))
+            continue;
+        anyInRun = true;
+        if (!m_runner->rowPaused(row))
+            allPaused = false;
+    }
+    QAction *startAction = menu.addAction(QString::fromUtf8("开始"));
+    startAction->setEnabled(!running);
+    QAction *pauseAction = menu.addAction(allPaused
+                                          ? QString::fromUtf8("继续")
+                                          : QString::fromUtf8("暂停"));
+    pauseAction->setEnabled(running && anyInRun);
+    QAction *resumeAction = menu.addAction(QString::fromUtf8("续测"));
+    resumeAction->setEnabled(running && m_runner->offlineHeld() && !m_runner->linkDown());
+    QAction *cancelAction = menu.addAction(QString::fromUtf8("取消/停止"));
+    cancelAction->setEnabled(running);
+    menu.addSeparator();
+    QAction *deleteAction = menu.addAction(QString::fromUtf8("删除"));
+    deleteAction->setEnabled(!running);
+
+    const QFontMetrics menuFm(menuFont);
+    const QList<QAction *> actions = menu.actions();
+    int textWidth = 0;
+    for (QAction *action : actions) {
+        if (!action || action->isSeparator())
+            continue;
+        textWidth = qMax(textWidth, menuFm.width(action->text()));
+    }
+    menu.setMinimumWidth(qMax(240, textWidth + 86));
+    menu.ensurePolished();
+    QAction *chosen = menu.exec(globalPos);
+    if (!chosen)
+        return;
+    if (chosen == startAction) {
+        startPendingTest();
+    } else if (chosen == pauseAction) {
+        togglePause();
+    } else if (chosen == resumeAction) {
+        resumeAfterOffline();
+    } else if (chosen == cancelAction) {
+        cancelTesting();
+    } else if (chosen == deleteAction) {
+        removeSelectedRows();
+    }
 }
 
 void HitPage::buildDelegates()
@@ -2034,7 +3594,6 @@ void HitPage::appendPendingRow(const QString &sampleId, int channel, int hole,
                               : QString::fromUtf8("等待结果"));
         negativeItem->setData(kNegativeSharedRole, true);
     }
-    m_table->selectRow(row);
     m_table->scrollTo(m_table->model()->index(row, 0));
 }
 
@@ -2074,12 +3633,37 @@ void HitPage::togglePause()
             QString::fromUtf8("仪器掉线已暂停，重连后请点「续测」"));
         return;
     }
-    const bool pause = !m_runner->paused();
-    m_runner->setPaused(pause);
-    if (m_pauseButton) {
-        m_pauseButton->setText(pause
-            ? QString::fromUtf8("继续")
-            : QString::fromUtf8("暂停"));
+    QList<int> rows;
+    if (m_table && m_table->selectionModel()) {
+        const QModelIndexList selected = m_table->selectionModel()->selectedRows();
+        for (const QModelIndex &index : selected)
+            rows.append(index.row());
+    }
+    if (rows.isEmpty()) {
+        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("请先选中要暂停/继续的样本行"));
+        return;
+    }
+    bool anyInRun = false;
+    bool allPaused = true;
+    for (int row : rows) {
+        if (!m_runner->rowInRun(row))
+            continue;
+        anyInRun = true;
+        if (!m_runner->rowPaused(row))
+            allPaused = false;
+    }
+    if (!anyInRun) {
+        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("选中的行不在当前测试中或已完成"));
+        return;
+    }
+    const bool pause = !allPaused;
+    QString reason;
+    if (!m_runner->setRowsPaused(rows, pause, &reason)) {
+        if (!reason.isEmpty())
+            CustomMessageBox::warning(this, QString::fromUtf8("提示"), reason);
+        return;
     }
     updateResumeButton();
 }
@@ -2100,26 +3684,16 @@ void HitPage::resumeAfterOffline()
             CustomMessageBox::warning(this, QString::fromUtf8("提示"), reason);
         return;
     }
-    if (m_pauseButton)
-        m_pauseButton->setText(QString::fromUtf8("暂停"));
     updateResumeButton();
 }
 
 void HitPage::updateResumeButton()
 {
-    if (!m_resumeButton)
+    if (!m_runner)
         return;
-    const bool running = m_runner && m_runner->running();
+    const bool running = m_runner->running();
     const bool held = running && m_runner->offlineHeld();
-    m_resumeButton->setEnabled(held && !m_runner->linkDown());
-    if (m_pauseButton)
-        m_pauseButton->setEnabled(running && !held);
-    if (m_resumeButton->isEnabled())
-        m_resumeButton->setToolTip(QString::fromUtf8("仪器已重连，点此回原点后继续测试"));
-    else if (held)
-        m_resumeButton->setToolTip(QString::fromUtf8("等待仪器重新连接"));
-    else
-        m_resumeButton->setToolTip(QString());
+    Q_UNUSED(held);
 }
 
 void HitPage::commitSampleId(QTableWidgetItem *item)
@@ -2157,292 +3731,8 @@ void HitPage::commitSampleId(QTableWidgetItem *item)
     renameHitSampleData(oldId, now);
 }
 
-void HitPage::showHitSettings()
-{
-    if (m_runner && m_runner->running()) {
-        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
-            QString::fromUtf8("测试进行中，不能修改设置"));
-        return;
-    }
-    const HitSettings loaded = loadHitSettings();
-    const QString ul = QStringLiteral(" ul");
-    const QString sec = QString::fromUtf8(" 秒");
-    const QString minute = QStringLiteral(" min");
-
-    QDialog dialog(this);
-    dialog.setWindowTitle(QString::fromUtf8("HIT设置"));
-    dialog.setAttribute(Qt::WA_StyledBackground, true);
-    dialog.setStyleSheet(QString::fromUtf8(
-        "QDialog { background: #E7F0F7; }"
-        "QFrame#card { background: #FFFFFF; border: 1px solid #D3DEE8; border-radius: 10px; }"
-        "QLabel { font-family: '楷体'; font-size: 16px; color: #1A4D6B; background: transparent; }"
-        "QLabel#columnHead { font-size: 15px; color: #5C7384; }"
-        "QLabel#reagentName { font-size: 13px; color: #5C7384; }"
-        "QSpinBox { font-family: '楷体'; font-size: 16px; color: #16384A;"
-        "  background: #F7FBFD; border: 1px solid #C5D5E2; border-radius: 6px; padding: 0 8px; }"
-        "QSpinBox::up-button, QSpinBox::down-button { width: 0px; height: 0px; border: none; }"
-        "QSpinBox::up-arrow, QSpinBox::down-arrow { width: 0px; height: 0px; }"));
-
-    SpinWheelGuard *wheelGuard = new SpinWheelGuard(&dialog);
-    QVBoxLayout *root = new QVBoxLayout(&dialog);
-    root->setContentsMargins(20, 18, 20, 18);
-    root->setSpacing(14);
-    root->setSizeConstraint(QLayout::SetFixedSize);
-
-    QFrame *pppCard = new QFrame(&dialog);
-    pppCard->setObjectName(QStringLiteral("card"));
-    pppCard->setAttribute(Qt::WA_StyledBackground, true);
-    QVBoxLayout *pppCol = new QVBoxLayout(pppCard);
-    pppCol->setContentsMargins(18, 14, 18, 14);
-    pppCol->setSpacing(12);
-    QHBoxLayout *pppRow = new QHBoxLayout;
-    pppRow->setSpacing(12);
-    QLabel *pppLabel = new QLabel(QString::fromUtf8("吸PPP参照"), pppCard);
-    pppLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    QSpinBox *pppRef = hitSpin(pppCard, wheelGuard, loaded.pppRefUl, 2000, ul, 120);
-    QLabel *suckOffsetLabel = new QLabel(QString::fromUtf8("吸血清Y"), pppCard);
-    suckOffsetLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    QSpinBox *serumSuckOffset = new QSpinBox(pppCard);
-    serumSuckOffset->setRange(-20000, 20000);
-    serumSuckOffset->setValue(loaded.reagentSerumOffsetY);
-    serumSuckOffset->setAlignment(Qt::AlignCenter);
-    serumSuckOffset->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    serumSuckOffset->setFixedSize(120, 36);
-    serumSuckOffset->installEventFilter(wheelGuard);
-    QLabel *spitOffsetLabel = new QLabel(QString::fromUtf8("吐血清Y"), pppCard);
-    spitOffsetLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    QSpinBox *serumSpitOffset = new QSpinBox(pppCard);
-    serumSpitOffset->setRange(-20000, 20000);
-    serumSpitOffset->setValue(loaded.reagentSerumSpitOffsetY);
-    serumSpitOffset->setAlignment(Qt::AlignCenter);
-    serumSpitOffset->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    serumSpitOffset->setFixedSize(120, 36);
-    serumSpitOffset->installEventFilter(wheelGuard);
-    pppRow->addWidget(pppLabel);
-    pppRow->addWidget(pppRef);
-    pppRow->addSpacing(24);
-    pppRow->addWidget(suckOffsetLabel);
-    pppRow->addWidget(serumSuckOffset);
-    pppRow->addWidget(spitOffsetLabel);
-    pppRow->addWidget(serumSpitOffset);
-    pppRow->addStretch(1);
-    pppCol->addLayout(pppRow);
-    QHBoxLayout *failRow = new QHBoxLayout;
-    failRow->setSpacing(12);
-    QLabel *failLabel = new QLabel(QString::fromUtf8("吸血清失败高度"), pppCard);
-    failLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    QSpinBox *serumFail = new QSpinBox(pppCard);
-    serumFail->setRange(1, 99);
-    serumFail->setValue(loaded.serumFailHighMm);
-    serumFail->setSuffix(QStringLiteral(" mm"));
-    serumFail->setAlignment(Qt::AlignCenter);
-    serumFail->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    serumFail->setFixedSize(120, 36);
-    serumFail->installEventFilter(wheelGuard);
-    failRow->addWidget(failLabel);
-    failRow->addWidget(serumFail);
-    failRow->addStretch(1);
-    pppCol->addLayout(failRow);
-    root->addWidget(pppCard);
-
-    QFrame *tableCard = new QFrame(&dialog);
-    tableCard->setObjectName(QStringLiteral("card"));
-    tableCard->setAttribute(Qt::WA_StyledBackground, true);
-    QGridLayout *grid = new QGridLayout(tableCard);
-    grid->setContentsMargins(16, 14, 16, 16);
-    grid->setHorizontalSpacing(16);
-    grid->setVerticalSpacing(12);
-    const QString headers[] = {
-        QString::fromUtf8("血清量"),
-        QString::fromUtf8("供体PRP"),
-        QString::fromUtf8("试剂"),
-        QString::fromUtf8("预孵时间"),
-        QString::fromUtf8("记录时间")
-    };
-    for (int col = 0; col < 5; ++col) {
-        QLabel *head = new QLabel(headers[col], tableCard);
-        head->setObjectName(QStringLiteral("columnHead"));
-        head->setAlignment(Qt::AlignCenter);
-        grid->addWidget(head, 0, col + 1);
-    }
-
-    auto nameAt = [&](int row, const QString &text) {
-        QLabel *name = new QLabel(text, tableCard);
-        name->setAlignment(Qt::AlignRight | Qt::AlignBottom);
-        name->setMinimumWidth(120);
-        grid->addWidget(name, row, 0);
-    };
-
-    nameAt(1, QString::fromUtf8("自发聚集对照"));
-    QSpinBox *spontaneousSerum = hitSpin(tableCard, wheelGuard, loaded.spontaneousSerumUl, 2000, ul, 108);
-    QSpinBox *spontaneousPrp = hitSpin(tableCard, wheelGuard, loaded.spontaneousPrpUl, 2000, ul, 108);
-    QSpinBox *spontaneousBuffer = nullptr;
-    QSpinBox *spontaneousIncubate = hitSpin(tableCard, wheelGuard, loaded.spontaneousIncubateSec, 7200, sec, 108);
-    QSpinBox *spontaneousRecord = hitSpin(tableCard, wheelGuard, loaded.spontaneousRecordMin, 180, minute, 108);
-    grid->addWidget(spontaneousSerum, 1, 1, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(spontaneousPrp, 1, 2, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(reagentField(tableCard, wheelGuard,
-        QString::fromUtf8("缓冲液"), loaded.spontaneousBufferUl, ul, &spontaneousBuffer), 1, 3, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(spontaneousIncubate, 1, 4, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(spontaneousRecord, 1, 5, Qt::AlignBottom | Qt::AlignHCenter);
-
-    nameAt(2, QString::fromUtf8("低浓度检测"));
-    QSpinBox *lowSerum = hitSpin(tableCard, wheelGuard, loaded.lowSerumUl, 2000, ul, 108);
-    QSpinBox *lowPrp = hitSpin(tableCard, wheelGuard, loaded.lowPrpUl, 2000, ul, 108);
-    QSpinBox *lowHeparin = nullptr;
-    QSpinBox *lowIncubate = hitSpin(tableCard, wheelGuard, loaded.lowIncubateSec, 7200, sec, 108);
-    QSpinBox *lowRecord = hitSpin(tableCard, wheelGuard, loaded.lowRecordMin, 180, minute, 108);
-    grid->addWidget(lowSerum, 2, 1, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(lowPrp, 2, 2, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(reagentField(tableCard, wheelGuard,
-        QString::fromUtf8("低剂量肝素"), loaded.lowHeparinUl, ul, &lowHeparin), 2, 3, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(lowIncubate, 2, 4, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(lowRecord, 2, 5, Qt::AlignBottom | Qt::AlignHCenter);
-
-    nameAt(3, QString::fromUtf8("高浓度抑制"));
-    QSpinBox *highSerum = hitSpin(tableCard, wheelGuard, loaded.highSerumUl, 2000, ul, 108);
-    QSpinBox *highPrp = hitSpin(tableCard, wheelGuard, loaded.highPrpUl, 2000, ul, 108);
-    QSpinBox *highHeparin = nullptr;
-    QSpinBox *highIncubate = hitSpin(tableCard, wheelGuard, loaded.highIncubateSec, 7200, sec, 108);
-    QSpinBox *highRecord = hitSpin(tableCard, wheelGuard, loaded.highRecordMin, 180, minute, 108);
-    grid->addWidget(highSerum, 3, 1, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(highPrp, 3, 2, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(reagentField(tableCard, wheelGuard,
-        QString::fromUtf8("高剂量肝素"), loaded.highHeparinUl, ul, &highHeparin), 3, 3, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(highIncubate, 3, 4, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(highRecord, 3, 5, Qt::AlignBottom | Qt::AlignHCenter);
-
-    nameAt(4, QString::fromUtf8("阴性对照"));
-    QSpinBox *negativePrp = hitSpin(tableCard, wheelGuard, loaded.negativePrpUl, 2000, ul, 108);
-    QSpinBox *negativeHeparin = nullptr;
-    QSpinBox *negativeIncubate = hitSpin(tableCard, wheelGuard, loaded.negativeIncubateSec, 7200, sec, 108);
-    QSpinBox *negativeRecord = hitSpin(tableCard, wheelGuard, loaded.negativeRecordMin, 180, minute, 108);
-    grid->addWidget(negativePrp, 4, 2, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(reagentField(tableCard, wheelGuard,
-        QString::fromUtf8("低剂量肝素"), loaded.negativeHeparinUl, ul, &negativeHeparin), 4, 3, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(negativeIncubate, 4, 4, Qt::AlignBottom | Qt::AlignHCenter);
-    grid->addWidget(negativeRecord, 4, 5, Qt::AlignBottom | Qt::AlignHCenter);
-
-    root->addWidget(tableCard);
-
-    QFrame *judgeCard = new QFrame(&dialog);
-    judgeCard->setObjectName(QStringLiteral("card"));
-    judgeCard->setAttribute(Qt::WA_StyledBackground, true);
-    QGridLayout *judgeGrid = new QGridLayout(judgeCard);
-    judgeGrid->setContentsMargins(18, 14, 18, 14);
-    judgeGrid->setHorizontalSpacing(12);
-    judgeGrid->setVerticalSpacing(10);
-    QLabel *judgeTitle = new QLabel(QString::fromUtf8("结果判读"), judgeCard);
-    judgeTitle->setStyleSheet(QStringLiteral("font-size: 18px; font-weight: bold;"));
-    judgeGrid->addWidget(judgeTitle, 0, 0, 1, 2);
-    QLabel *diffLabel = new QLabel(QString::fromUtf8("阳性差值阈值"), judgeCard);
-    diffLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    QSpinBox *positiveDiff = hitSpin(judgeCard, wheelGuard, loaded.positiveDiffPercent, 100,
-                                      QStringLiteral(" %"), 120);
-    QLabel *diffHint = new QLabel(
-        QString::fromUtf8("低浓度最大聚集率 − 高浓度最大聚集率 ≥ 该值，且对照未超无效阈值，判阳性"),
-        judgeCard);
-    diffHint->setWordWrap(true);
-    diffHint->setObjectName(QStringLiteral("columnHead"));
-    judgeGrid->addWidget(diffLabel, 1, 0);
-    judgeGrid->addWidget(positiveDiff, 1, 1);
-    judgeGrid->addWidget(diffHint, 1, 2);
-    QLabel *invalidLabel = new QLabel(QString::fromUtf8("无效/复测阈值"), judgeCard);
-    invalidLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    QSpinBox *invalidPercent = hitSpin(judgeCard, wheelGuard, loaded.invalidPercent, 100,
-                                       QStringLiteral(" %"), 120);
-    QLabel *invalidHint = new QLabel(
-        QString::fromUtf8("自发聚集对照或阴性对照的最大聚集率 ≥ 该值，判无效/复测"),
-        judgeCard);
-    invalidHint->setWordWrap(true);
-    invalidHint->setObjectName(QStringLiteral("columnHead"));
-    judgeGrid->addWidget(invalidLabel, 2, 0);
-    judgeGrid->addWidget(invalidPercent, 2, 1);
-    judgeGrid->addWidget(invalidHint, 2, 2);
-    root->addWidget(judgeCard);
-
-    QHBoxLayout *buttons = new QHBoxLayout;
-    buttons->addStretch(1);
-    QPushButton *saveButton = new QPushButton(QString::fromUtf8("保存"), &dialog);
-    QPushButton *cancelButton = new QPushButton(QString::fromUtf8("取消"), &dialog);
-    saveButton->setCursor(Qt::PointingHandCursor);
-    cancelButton->setCursor(Qt::PointingHandCursor);
-    saveButton->setStyleSheet(QString::fromUtf8(
-        "QPushButton { font-family: '楷体'; font-size: 18px;"
-        "  min-width: 112px; min-height: 40px; border-radius: 6px;"
-        "  background: #1A6FA8; color: #FFFFFF; border: none; }"
-        "QPushButton:hover { background: #155E90; }"
-        "QPushButton:pressed { background: #114E78; }"));
-    cancelButton->setStyleSheet(QString::fromUtf8(
-        "QPushButton { font-family: '楷体'; font-size: 18px;"
-        "  min-width: 112px; min-height: 40px; border-radius: 6px;"
-        "  background: #FFFFFF; color: #1A4D6B; border: 1px solid #C5D5E2; }"
-        "QPushButton:hover { background: #F4F8FB; }"
-        "QPushButton:pressed { background: #E7F0F7; }"));
-    buttons->addWidget(saveButton);
-    buttons->addWidget(cancelButton);
-    root->addLayout(buttons);
-
-    connect(saveButton, &QPushButton::clicked, &dialog, [&](bool) {
-        HitSettings data;
-        data.pppRefUl = pppRef->value();
-        data.spontaneousSerumUl = spontaneousSerum->value();
-        data.spontaneousPrpUl = spontaneousPrp->value();
-        data.spontaneousBufferUl = spontaneousBuffer->value();
-        data.spontaneousIncubateSec = spontaneousIncubate->value();
-        data.spontaneousRecordMin = spontaneousRecord->value();
-        data.lowSerumUl = lowSerum->value();
-        data.lowPrpUl = lowPrp->value();
-        data.lowHeparinUl = lowHeparin->value();
-        data.lowIncubateSec = lowIncubate->value();
-        data.lowRecordMin = lowRecord->value();
-        data.highSerumUl = highSerum->value();
-        data.highPrpUl = highPrp->value();
-        data.highHeparinUl = highHeparin->value();
-        data.highIncubateSec = highIncubate->value();
-        data.highRecordMin = highRecord->value();
-        data.negativePrpUl = negativePrp->value();
-        data.negativeHeparinUl = negativeHeparin->value();
-        data.negativeIncubateSec = negativeIncubate->value();
-        data.negativeRecordMin = negativeRecord->value();
-        data.reagentSerumOffsetY = serumSuckOffset->value();
-        data.reagentSerumSpitOffsetY = serumSpitOffset->value();
-        data.serumFailHighMm = serumFail->value();
-        data.positiveDiffPercent = positiveDiff->value();
-        data.invalidPercent = invalidPercent->value();
-        saveHitSettings(data);
-        SuoweiSerialPort *serial = FullyAutomatedPlatelets::pinstanceserialusb();
-        if (serial) {
-            QByteArrayList one;
-            one.append(QUIUtils::writeHitPara0x1e(true));
-            serial->slotwrite_instructions_group(one, QString::fromUtf8("HIT参数写入主板"));
-        }
-        dialog.accept();
-    });
-    connect(cancelButton, &QPushButton::clicked, &dialog, &QDialog::reject);
-    dialog.exec();
-}
-
 void HitPage::setRunBusy(bool busy)
 {
-    if (m_startButton)
-        m_startButton->setEnabled(true);
-    if (m_addButton)
-        m_addButton->setEnabled(true);
-    if (m_deleteButton)
-        m_deleteButton->setEnabled(!busy);
-    if (m_settingsButton)
-        m_settingsButton->setEnabled(!busy);
-    if (m_queryButton)
-        m_queryButton->setEnabled(!busy);
-    if (m_pauseButton) {
-        m_pauseButton->setEnabled(busy);
-        if (!busy) {
-            m_pauseButton->setText(QString::fromUtf8("暂停"));
-            if (m_runner)
-                m_runner->setPaused(false);
-        }
-    }
     updateResumeButton();
     if (!m_table)
         return;
@@ -2504,6 +3794,9 @@ void HitPage::showEvent(QShowEvent *event)
 {
     QWidget::showEvent(event);
     clearFinishedStepBars();
+    refreshPlaceMap();
+    refreshSettingsStock();
+    refreshNegativeList();
 }
 
 void HitPage::installStepBars(int row)
@@ -2570,6 +3863,9 @@ void HitPage::applyRunUpdate(int row, const QString &status, const QString &star
     if (!m_table || row < 0 || row >= m_table->rowCount())
         return;
     Q_UNUSED(negativeReused);
+    const bool terminalStatus = status == QString::fromUtf8("完成")
+            || status == QString::fromUtf8("失败")
+            || status == QString::fromUtf8("已取消");
     const auto clockText = [](const QString &text) {
         const int space = text.lastIndexOf(QLatin1Char(' '));
         if (space > 0 && text.left(space).contains(QLatin1Char('-')))
@@ -2585,6 +3881,10 @@ void HitPage::applyRunUpdate(int row, const QString &status, const QString &star
         ColSpontaneous, ColLow, ColHigh, ColNegative
     };
     const int updateCount = static_cast<int>(sizeof(columns) / sizeof(columns[0]));
+    if (QTableWidgetItem *statusItem = m_table->item(row, ColStatus)) {
+        if (terminalStatus || status == QString::fromUtf8("待测"))
+            statusItem->setData(kPausedRole, false);
+    }
     for (int i = 0; i < updateCount; ++i) {
         QString text = texts[i];
         const bool projectCol = columns[i] >= ColSpontaneous && columns[i] <= ColNegative;
@@ -2644,6 +3944,10 @@ void HitPage::applyRunUpdate(int row, const QString &status, const QString &star
         item->setText(text);
     }
     fillHitVerdict(m_table, row);
+    if (terminalStatus) {
+        refreshNegativeList();
+        updateCurveFromTable();
+    }
 }
 
 void collectPendingHit(const QTableWidget *table, int channelMax,
@@ -2679,100 +3983,6 @@ void collectPendingHit(const QTableWidget *table, int channelMax,
         job.negativeControl = mark.negativeControl;
         jobs.append(job);
     }
-}
-
-void HitPage::ensurePlaceDialog()
-{
-    if (m_placeDialog)
-        return;
-    QDialog *dialog = new QDialog(this);
-    dialog->setWindowTitle(QString::fromUtf8("HIT加样位置"));
-    dialog->setAttribute(Qt::WA_StyledBackground, true);
-    dialog->setWindowModality(Qt::NonModal);
-    dialog->setStyleSheet(QString::fromUtf8("QDialog { background: #d9e6f0; }"));
-    const QSize host = window() ? window()->size() : QSize(1200, 760);
-    dialog->resize(qMax(960, host.width() - 80), qMax(560, host.height() - 120));
-
-    QVBoxLayout *layout = new QVBoxLayout(dialog);
-    layout->setContentsMargins(12, 12, 12, 12);
-    layout->setSpacing(10);
-    HitPlaceMap *map = new HitPlaceMap(dialog);
-    map->setHoleClicked([this](int hole) { onPlaceHole(hole); });
-    layout->addWidget(map, 1);
-
-    QHBoxLayout *buttons = new QHBoxLayout;
-    buttons->addStretch(1);
-    QPushButton *closeButton = new QPushButton(QString::fromUtf8("关闭"), dialog);
-    QPushButton *confirmButton = new QPushButton(QString::fromUtf8("确认添加"), dialog);
-    closeButton->setStyleSheet(buttonStyle());
-    confirmButton->setStyleSheet(buttonStyle());
-    buttons->addWidget(closeButton);
-    buttons->addWidget(confirmButton);
-    layout->addLayout(buttons);
-    connect(closeButton, &QPushButton::clicked, dialog, &QDialog::hide);
-    connect(confirmButton, &QPushButton::clicked, this, [this] {
-        if (m_placeDraft.isEmpty()) {
-            CustomMessageBox::warning(m_placeDialog, QString::fromUtf8("提示"),
-                QString::fromUtf8("请先点选可放 PPP 的孔"));
-            return;
-        }
-        QStringList ids;
-        for (int i = 0; i < m_placeDraft.size(); ++i)
-            ids << m_placeDraft.at(i).sampleId;
-        if (CustomMessageBox::question(m_placeDialog,
-                QString::fromUtf8("确认添加"),
-                QString::fromUtf8("确认添加样本号 %1 吗？").arg(ids.join(QString::fromUtf8("、"))),
-                QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok) {
-            return;
-        }
-        if (m_runner && m_runner->running()) {
-            for (int i = 0; i < m_placeDraft.size(); ++i) {
-                const HitDraftPick &pick = m_placeDraft.at(i);
-                appendPendingRow(pick.sampleId, pick.channel, pick.hole,
-                                 pick.negativeControl);
-            }
-            for (int i = m_table->rowCount() - m_placeDraft.size();
-                 i < m_table->rowCount(); ++i) {
-                QTableWidgetItem *status = m_table->item(i, ColStatus);
-                if (status)
-                    status->setText(QString::fromUtf8("排队"));
-            }
-            QVector<HitSampleJob> newJobs;
-            const int firstRow = m_table->rowCount() - m_placeDraft.size();
-            for (int i = 0; i < m_placeDraft.size(); ++i) {
-                const HitDraftPick &pick = m_placeDraft.at(i);
-                HitSampleJob job;
-                job.row = firstRow + i;
-                job.sampleId = pick.sampleId;
-                job.pppHole = pick.hole;
-                job.negativeControl = pick.negativeControl;
-                newJobs.append(job);
-            }
-            QString reason;
-            if (!m_runner->addJobs(newJobs, &reason)) {
-                for (int i = m_table->rowCount() - 1;
-                     i >= m_table->rowCount() - m_placeDraft.size(); --i) {
-                    m_table->removeRow(i);
-                }
-                if (!reason.isEmpty())
-                    CustomMessageBox::warning(m_placeDialog, QString::fromUtf8("提示"), reason);
-                return;
-            }
-        } else {
-            for (int i = 0; i < m_placeDraft.size(); ++i) {
-                const HitDraftPick &pick = m_placeDraft.at(i);
-                appendPendingRow(pick.sampleId, pick.channel, pick.hole,
-                                 pick.negativeControl);
-            }
-        }
-        m_placeDraft.clear();
-        refreshPlaceMap();
-        m_placeDialog->hide();
-    });
-
-    m_placeDialog = dialog;
-    m_placeMap = map;
-    m_placeConfirm = confirmButton;
 }
 
 void HitPage::refreshPlaceMap()
@@ -2855,7 +4065,7 @@ bool HitPage::askPlaceChoice(int hole, int currentChannel, const QString &curren
         *removeOut = false;
     if (negativeControlOut)
         *negativeControlOut = currentNegativeControl;
-    QWidget *promptParent = m_placeDialog ? static_cast<QWidget *>(m_placeDialog) : static_cast<QWidget *>(this);
+    QWidget *promptParent = this;
     QDialog dialog(promptParent);
     dialog.setWindowTitle(QString::fromUtf8("选择样本"));
     dialog.setWindowModality(Qt::WindowModal);
@@ -3060,24 +4270,39 @@ void HitPage::onPlaceHole(int hole)
         m_placeDraft[draftIndex].channel = channel;
         m_placeDraft[draftIndex].sampleId = sampleId;
         m_placeDraft[draftIndex].negativeControl = negativeControl;
-    } else {
-        HitDraftPick pick;
-        pick.hole = hole;
-        pick.channel = channel;
-        pick.sampleId = sampleId;
-        pick.negativeControl = negativeControl;
-        m_placeDraft.append(pick);
+        refreshPlaceMap();
+        return;
     }
-    refreshPlaceMap();
+    commitPlacePick(sampleId, hole, negativeControl);
 }
 
-void HitPage::showAddMap()
+void HitPage::commitPlacePick(const QString &sampleId, int hole, bool negativeControl)
 {
-    ensurePlaceDialog();
+    if (m_runner && m_runner->running()) {
+        appendPendingRow(sampleId, 0, hole, negativeControl);
+        const int row = m_table->rowCount() - 1;
+        QTableWidgetItem *status = m_table->item(row, ColStatus);
+        if (status)
+            status->setText(QString::fromUtf8("排队"));
+        HitSampleJob job;
+        job.row = row;
+        job.sampleId = sampleId;
+        job.pppHole = hole;
+        job.negativeControl = negativeControl;
+        QVector<HitSampleJob> newJobs;
+        newJobs.append(job);
+        QString reason;
+        if (!m_runner->addJobs(newJobs, &reason)) {
+            m_table->removeRow(row);
+            if (!reason.isEmpty())
+                CustomMessageBox::warning(this, QString::fromUtf8("提示"), reason);
+            refreshPlaceMap();
+            return;
+        }
+    } else {
+        appendPendingRow(sampleId, 0, hole, negativeControl);
+    }
     refreshPlaceMap();
-    m_placeDialog->show();
-    m_placeDialog->raise();
-    m_placeDialog->activateWindow();
 }
 
 void HitPage::startPendingTest()
@@ -3092,208 +4317,56 @@ void HitPage::startPendingTest()
             QString::fromUtf8("请先添加待测样本"));
         return;
     }
+
+    // 用户自行选择本次要开始测试的待测样本：默认优先使用任务表格选中的行，
+    // 未选中时默认全部待测行，弹窗逐条确认。
+    QSet<int> rowFilter;
+    if (m_table && m_table->selectionModel()) {
+        const QModelIndexList selected = m_table->selectionModel()->selectedRows();
+        for (const QModelIndex &index : selected)
+            rowFilter.insert(index.row());
+    }
+    QVector<HitSampleJob> chosen;
+    for (int i = 0; i < jobs.size(); ++i) {
+        if (rowFilter.isEmpty() || rowFilter.contains(jobs.at(i).row))
+            chosen.append(jobs.at(i));
+    }
+    if (chosen.isEmpty()) {
+        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("选中的行里没有待测样本"));
+        return;
+    }
+    QStringList names;
+    for (int i = 0; i < chosen.size(); ++i) {
+        const HitSampleJob &job = chosen.at(i);
+        QString name = job.sampleId;
+        if (job.negativeControl)
+            name += QString::fromUtf8("(阴性对照)");
+        names << name;
+    }
     if (CustomMessageBox::question(this,
             QString::fromUtf8("开始测试"),
-            QString::fromUtf8("请确认这次测试的样本和试剂都已准备好。\n确定开始测试吗？"),
+            QString::fromUtf8("本次开始测试的样本：\n%1\n\n请确认样本和试剂都已准备好，确定开始测试吗？")
+                .arg(names.join(QString::fromUtf8("、"))),
             QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok) {
         return;
     }
     QString reason;
     bool remeasureNegative = false;
-    for (int i = 0; i < jobs.size(); ++i) {
-        if (jobs.at(i).negativeControl) {
+    for (int i = 0; i < chosen.size(); ++i) {
+        if (chosen.at(i).negativeControl) {
             remeasureNegative = true;
             break;
         }
     }
     m_runner->setRemeasureNegative(remeasureNegative);
-    if (!m_runner->start(jobs, &reason)) {
+    if (!m_runner->start(chosen, &reason)) {
         if (!reason.isEmpty())
             CustomMessageBox::warning(this, QString::fromUtf8("提示"), reason);
         return;
     }
     setRunBusy(true);
-    if (m_placeDialog && m_placeDialog->isVisible())
-        refreshPlaceMap();
-}
-
-void HitPage::syncPlaceDialog(bool testing)
-{
-    if (!m_placeDialog)
-        return;
-    if (!testing)
-        refreshPlaceMap();
-    if (m_placeConfirm)
-        m_placeConfirm->setEnabled(true);
-}
-
-void HitPage::showViewCurve()
-{
-    const int row = m_table ? m_table->currentRow() : -1;
-    if (row < 0) {
-        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
-            QString::fromUtf8("请先选中一行样本"));
-        return;
-    }
-    const QTableWidgetItem *item = m_table->item(row, ColSampleId);
-    const QString sampleId = item ? item->text().trimmed() : QString();
-    if (sampleId.isEmpty()) {
-        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
-            QString::fromUtf8("请先选中一行样本"));
-        return;
-    }
-    HitCurveDialog dialog(sampleId, this);
-    dialog.exec();
-}
-
-void HitPage::showQuery()
-{
-    if (m_runner && m_runner->running()) {
-        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
-            QString::fromUtf8("测试进行中，不能查询"));
-        return;
-    }
-
-    QDialog dialog(this);
-    dialog.setWindowTitle(QString::fromUtf8("查询"));
-    dialog.setAttribute(Qt::WA_StyledBackground, true);
-    dialog.setStyleSheet(QString::fromUtf8(
-        "QDialog { background: #E7F0F7; }"
-        "QLabel { font-family: '楷体'; font-size: 16px; color: #1A4D6B; background: transparent; }"
-        "QLineEdit { font-family: '楷体'; font-size: 16px; color: #16384A;"
-        "  background: #FFFFFF; border: 1px solid #C5D5E2; border-radius: 6px; padding: 0 8px;"
-        "  selection-background-color: #D4EAF5; selection-color: #16384A; }"
-        "QDateTimeEdit { font-family: '楷体'; font-size: 16px; color: #16384A;"
-        "  background-color: #FFFFFF; border: 1px solid #C5D5E2; border-radius: 6px; padding: 0 8px;"
-        "  selection-background-color: #D4EAF5; selection-color: #16384A; }"
-        "QDateTimeEdit QLineEdit { background-color: #FFFFFF; color: #16384A; border: none;"
-        "  selection-background-color: #D4EAF5; selection-color: #16384A; }"
-        "QDateTimeEdit::drop-down { width: 22px; border: none; background: #FFFFFF; }"
-        "QCalendarWidget QWidget#qt_calendar_navigationbar { background: #E7F0F7; }"
-        "QCalendarWidget QToolButton { background: #E7F0F7; color: #1A4D6B; font-size: 14px; }"
-        "QCalendarWidget QToolButton:hover { background: #D4EAF5; }"
-        "QCalendarWidget QMenu { background: #FFFFFF; color: #16384A; }"
-        "QCalendarWidget QSpinBox { background: #FFFFFF; color: #16384A;"
-        "  selection-background-color: #D4EAF5; selection-color: #16384A; }"
-        "QCalendarWidget QAbstractItemView:enabled { background: #FFFFFF; color: #16384A;"
-        "  selection-background-color: #4A7AB5; selection-color: #FFFFFF; }"
-        "QCalendarWidget QAbstractItemView:disabled { color: #A0B0BC; }"));
-
-    SpinWheelGuard *wheelGuard = new SpinWheelGuard(&dialog);
-    QVBoxLayout *root = new QVBoxLayout(&dialog);
-    root->setContentsMargins(20, 18, 20, 18);
-    root->setSpacing(12);
-    root->setSizeConstraint(QLayout::SetFixedSize);
-
-    QLabel *hint = new QLabel(
-        QString::fromUtf8("样本号和时间各自生效。都填写时同时按两个条件查。"),
-        &dialog);
-    hint->setWordWrap(true);
-    hint->setFixedWidth(360);
-    root->addWidget(hint);
-
-    QGridLayout *grid = new QGridLayout;
-    grid->setHorizontalSpacing(12);
-    grid->setVerticalSpacing(10);
-    QLineEdit *sampleEdit = new QLineEdit(&dialog);
-    sampleEdit->setFixedHeight(36);
-    sampleEdit->setMinimumWidth(230);
-    const QDate today = QDate::currentDate();
-    QDateTimeEdit *fromEdit = new QDateTimeEdit(QDateTime(today, QTime(0, 0, 0)), &dialog);
-    QDateTimeEdit *toEdit = new QDateTimeEdit(QDateTime(today, QTime(23, 59, 59)), &dialog);
-    QDateTimeEdit *edits[] = {fromEdit, toEdit};
-    for (QDateTimeEdit *edit : edits) {
-        edit->setDisplayFormat(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-        edit->setCalendarPopup(true);
-        edit->setFixedHeight(36);
-        edit->installEventFilter(wheelGuard);
-        QPalette pal = edit->palette();
-        pal.setColor(QPalette::Base, QColor(255, 255, 255));
-        pal.setColor(QPalette::Text, QColor(22, 56, 74));
-        pal.setColor(QPalette::Window, QColor(255, 255, 255));
-        pal.setColor(QPalette::Button, QColor(255, 255, 255));
-        pal.setColor(QPalette::ButtonText, QColor(22, 56, 74));
-        pal.setColor(QPalette::Highlight, QColor(212, 234, 245));
-        pal.setColor(QPalette::HighlightedText, QColor(22, 56, 74));
-        edit->setPalette(pal);
-        edit->setAutoFillBackground(true);
-        if (QLineEdit *inner = edit->findChild<QLineEdit *>()) {
-            inner->setPalette(pal);
-            inner->setAutoFillBackground(true);
-            inner->setStyleSheet(QString::fromUtf8(
-                "QLineEdit { background-color: #FFFFFF; color: #16384A; border: none;"
-                " selection-background-color: #D4EAF5; selection-color: #16384A; }"));
-        }
-        if (QCalendarWidget *calendar = edit->calendarWidget()) {
-            QPalette calendarPal = calendar->palette();
-            calendarPal.setColor(QPalette::Base, QColor(255, 255, 255));
-            calendarPal.setColor(QPalette::Window, QColor(231, 240, 247));
-            calendarPal.setColor(QPalette::Text, QColor(22, 56, 74));
-            calendarPal.setColor(QPalette::WindowText, QColor(26, 77, 107));
-            calendarPal.setColor(QPalette::Button, QColor(231, 240, 247));
-            calendarPal.setColor(QPalette::ButtonText, QColor(26, 77, 107));
-            calendarPal.setColor(QPalette::Highlight, QColor(74, 122, 181));
-            calendarPal.setColor(QPalette::HighlightedText, QColor(255, 255, 255));
-            calendar->setPalette(calendarPal);
-            calendar->setAutoFillBackground(true);
-            calendar->setStyleSheet(QString::fromUtf8(
-                "QCalendarWidget QWidget#qt_calendar_navigationbar { background: #E7F0F7; }"
-                "QCalendarWidget QToolButton { background: #E7F0F7; color: #1A4D6B; }"
-                "QCalendarWidget QMenu { background: #FFFFFF; color: #16384A; }"
-                "QCalendarWidget QSpinBox { background: #FFFFFF; color: #16384A; }"
-                "QCalendarWidget QAbstractItemView:enabled { background: #FFFFFF; color: #16384A;"
-                " selection-background-color: #4A7AB5; selection-color: #FFFFFF; }"));
-        }
-    }
-    grid->addWidget(new QLabel(QString::fromUtf8("样本号"), &dialog), 0, 0);
-    grid->addWidget(sampleEdit, 0, 1);
-    grid->addWidget(new QLabel(QString::fromUtf8("开始时间"), &dialog), 1, 0);
-    grid->addWidget(fromEdit, 1, 1);
-    grid->addWidget(new QLabel(QString::fromUtf8("结束时间"), &dialog), 2, 0);
-    grid->addWidget(toEdit, 2, 1);
-    root->addLayout(grid);
-
-    QHBoxLayout *quick = new QHBoxLayout;
-    quick->addStretch(1);
-    QPushButton *todayButton = new QPushButton(QString::fromUtf8("本日"), &dialog);
-    QPushButton *monthButton = new QPushButton(QString::fromUtf8("本月"), &dialog);
-    todayButton->setStyleSheet(buttonStyle());
-    monthButton->setStyleSheet(buttonStyle());
-    quick->addWidget(todayButton);
-    quick->addWidget(monthButton);
-    root->addLayout(quick);
-    connect(todayButton, &QPushButton::clicked, &dialog, [fromEdit, toEdit, today] {
-        fromEdit->setDateTime(QDateTime(today, QTime(0, 0, 0)));
-        toEdit->setDateTime(QDateTime(today, QTime(23, 59, 59)));
-    });
-    connect(monthButton, &QPushButton::clicked, &dialog, [fromEdit, toEdit, today] {
-        const QDate first(today.year(), today.month(), 1);
-        const QDate last(today.year(), today.month(), today.daysInMonth());
-        fromEdit->setDateTime(QDateTime(first, QTime(0, 0, 0)));
-        toEdit->setDateTime(QDateTime(last, QTime(23, 59, 59)));
-    });
-
-    QHBoxLayout *buttons = new QHBoxLayout;
-    buttons->addStretch(1);
-    QPushButton *cancelButton = new QPushButton(QString::fromUtf8("取消"), &dialog);
-    QPushButton *queryButton = new QPushButton(QString::fromUtf8("查询"), &dialog);
-    cancelButton->setStyleSheet(buttonStyle());
-    queryButton->setStyleSheet(buttonStyle());
-    buttons->addWidget(cancelButton);
-    buttons->addWidget(queryButton);
-    root->addLayout(buttons);
-    connect(cancelButton, &QPushButton::clicked, &dialog, &QDialog::reject);
-    connect(queryButton, &QPushButton::clicked, &dialog, &QDialog::accept);
-    if (dialog.exec() != QDialog::Accepted)
-        return;
-
-    const QString sampleId = sampleEdit->text().trimmed();
-    if (fromEdit->dateTime() > toEdit->dateTime()) {
-        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
-            QString::fromUtf8("开始时间不能晚于结束时间"));
-        return;
-    }
-    loadRuns(sampleId, fromEdit->dateTime(), toEdit->dateTime(), true);
+    refreshPlaceMap();
 }
 
 void HitPage::loadRuns(const QString &sampleId, const QDateTime &from, const QDateTime &to, bool tellEmpty)

@@ -4,8 +4,11 @@
 
 #include <QByteArray>
 #include <QByteArrayList>
+#include <QHash>
+#include <QList>
 #include <QObject>
 #include <QPoint>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -46,7 +49,12 @@ public:
 
     bool running() const;
     bool paused() const;
+    bool anyPaused() const;
     void setPaused(bool paused);
+    // 按任务表格行暂停/继续该样本，只影响选中的样本，其它样本继续运行。
+    bool rowInRun(int row) const;
+    bool rowPaused(int row) const;
+    bool setRowsPaused(const QList<int> &rows, bool paused, QString *reason = nullptr);
     bool start(const QVector<HitSampleJob> &jobs, QString *reason);
     bool addJobs(const QVector<HitSampleJob> &jobs, QString *reason);
     void setRemeasureNegative(bool remeasure);
@@ -56,6 +64,8 @@ public:
     bool offlineHeld() const;
     bool linkDown() const;
     bool resumeAfterOffline(QString *reason);
+    // 用户可以中途取消测试：当前动作完成后弃杯回原点，未完成样本标记为已取消。
+    bool cancel(QString *reason);
 
 signals:
     void rowChanged(int row, const QString &status, const QString &startTime, const QString &endTime,
@@ -67,8 +77,12 @@ signals:
     void placeHoleConsumed(int displayHole);
     void bloodHoleReleased(int pppHole);
     void negativeReady(qlonglong refId, double percent);
+    void reagentStockChanged();
+    void negativeRefChanged();
     void sendOrderList(const QByteArrayList &cmds, const QString &info);
     void offlineStateChanged(bool linkDown, bool awaitResume);
+    // 按样本行暂停/继续：只影响该样本的通道，其它样本继续测试。
+    void rowPauseChanged(int row, bool paused);
 
 private slots:
     void onSerial(const QStringList &recv);
@@ -218,8 +232,22 @@ private:
     void sendAt(int pos);
     void onBatchDone();
     void fail(const QString &why);
+    bool pickNegativeRef(qlonglong *id, double *percent) const;
+    double deductHitReagent(int mixIndex, int reagentHole, double usedUl);
     void holdForOffline();
     void updateLinkState(bool connected);
+    bool jobPaused(int jobIndex) const;
+    bool lanePaused(const HitLane &lane) const;
+    int jobIndexForRow(int row) const;
+    void pauseJob(int jobIndex);
+    void resumeJob(int jobIndex);
+    void stopStirForJob(int jobIndex);
+    void restoreStirForJob(int jobIndex);
+    void clearPausedJobs();
+    void armAckWatchdog();
+    void disarmAckWatchdog();
+    void onAckTimeout();
+    void startNextAbortThrow();
     void finishResumeAfterOffline();
     void restoreStirAll();
     void requestGrabPrompt();
@@ -281,6 +309,7 @@ private:
 
     QTimer *m_timer = nullptr;
     QTimer *m_service = nullptr;
+    QTimer *m_ackWatchdog = nullptr;
     QElapsedTimer *m_clock = nullptr;
     QVector<HitSampleJob> m_jobs;
     QVector<HitLane> m_lanes;
@@ -331,6 +360,8 @@ private:
     bool m_cupInChannel = false;
     int m_sharedPppCupHole = -1;
     bool m_remeasureNegative = false;
+    bool m_cancelRequested = false;
+    bool m_cancelled = false;
     bool m_linkDown = false;
     bool m_offlineHeld = false;
     qint64 m_offlineAtMs = 0;
@@ -340,6 +371,9 @@ private:
     int m_resumeTimerStage = StageIdle;
     int m_resumeTimerLane = -1;
     quint64 m_batchEpoch = 0;
+    QSet<int> m_pausedJobs;
+    QHash<int, qint64> m_pausedAtMs;
+    QList<int> m_abortThrowLanes;
     QString m_startText;
     QString m_failText;
 };
