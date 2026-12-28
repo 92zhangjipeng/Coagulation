@@ -3,6 +3,7 @@
 #endif
 
 #include "handoff_staff.h"
+#include "custom_style/custommessagebox.h"
 #include "ui_handoff_staff.h"
 
 #include <cglobal.h>
@@ -58,7 +59,7 @@ void handoff_staff::on_toolButton_handofstaff_clicked()
 {
     QString handoffuser = ui->comboBox_handofstaf->currentText();
 	if (handoffuser == "" || handoffuser.isEmpty()) {
-		QMessageBox::warning(this, tr("切换失败"), tr("切换账户为空!"));
+		CustomMessageBox::warning(this, tr("切换失败"), tr("切换账户为空!"));
 		return;
 	}
     QString enditpassword = ui->lineEdit_passwordhandof->text();

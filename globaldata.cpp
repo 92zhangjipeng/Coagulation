@@ -357,9 +357,9 @@ QString GlobalData::mapReagentNames(const quint8 KindConsumables){
         {INDEX_EPI_CONSUMABLE,     QStringLiteral("EPI")},
         {INDEX_COL_CONSUMABLE,     QStringLiteral("COL")},
         {INDEX_RIS_CONSUMABLE,     QStringLiteral("RIS")},
-        {INDEX_CLEANLINQUE_CONSUMABLE, QString::fromUtf8("\xe6\xb8\x85\xe6\xb4\x97\xe5\x89\x82S1(\xe5\x86\x85)")},
-        {INDEX_TESTTUBE_CONSUMABLE,    QString::fromUtf8("\xe6\xb5\x8b\xe8\xaf\x95\xe8\xaf\x95\xe7\xae\xa1")},
-        {OUTSIDE_CLEANLINQUE_S2,   QString::fromUtf8("\xe6\xb8\x85\xe6\xb4\x97\xe5\x89\x82S2(\xe5\xa4\x96)")},
+        {INDEX_CLEANLINQUE_CONSUMABLE, QString::fromUtf8("清洗剂S1(内)")},
+        {INDEX_TESTTUBE_CONSUMABLE,    QString::fromUtf8("测试试管")},
+        {OUTSIDE_CLEANLINQUE_S2,   QString::fromUtf8("清洗剂S2(外)")},
         {INDEX_AA_1_CONSUMABLE,      QStringLiteral("AA(R)")},
         {INDEX_ADP_1_CONSUMABLE,     QStringLiteral("ADP(R)")},
         {INDEX_EPI_1_CONSUMABLE,     QStringLiteral("EPI(R)")},
@@ -1017,8 +1017,8 @@ QByteArray GlobalData::ConfigEachChannelSpeed(quint8 indexModule, quint8 indexCh
     if (!dev.lastError().isEmpty()) {
         QLOG_WARN() << dev.lastError();
     }
-    QLOG_DEBUG() << "设置模组" << indexModule << "通道" << indexChn
-                 << "转速命令" << frame.toHex(' ').trimmed().toUpper();
+    QLOG_INFO() << "设置模组" << indexModule << "通道" << indexChn
+                << "转速" << setspeed << "命令" << frame.toHex(' ').trimmed().toUpper();
     return frame;
 }
 

@@ -180,7 +180,7 @@ void instrumentAlarmPrompt::applyAlarmFace()
     const bool waste = (malarmIndex == equipmentTipInfo::LinqueScrapFull);
     m_accent = waste ? QColor("#9A4E24") : QColor("#1A5F86");
     const QColor tint = waste ? QColor("#F8E8DC") : QColor("#E5F3FA");
-    const QString font = QString::fromUtf8("\xE6\xA5\xB7\xE4\xBD\x93");
+    const QString font = QString::fromUtf8("楷体");
     const QString accent = m_accent.name();
 
     setStyleSheet(QString(

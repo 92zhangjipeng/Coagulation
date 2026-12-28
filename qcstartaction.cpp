@@ -1,3 +1,7 @@
+﻿#ifdef _MSC_VER
+#pragma execution_character_set("utf-8")
+#endif
+
 #include "qcstartaction.h"
 
 #include "cglobal.h"
@@ -42,19 +46,19 @@ const int kStableTimeoutMs = 45000;
 
 QString channelName(int channel1)
 {
-    return u8("\xe9\x80\x9a\xe9\x81\x93") + QString::number(channel1);
+    return u8("通道") + QString::number(channel1);
 }
 
 QString recordName(int record)
 {
     switch (record) {
-    case 0: return u8("\xe6\xb0\xb4");
-    case 1: return u8("\xe9\xab\x98\xe5\x80\xbc\xe6\xa0\x87\xe5\x87\x86");
-    case 2: return u8("\xe9\xab\x98\xe5\x80\xbc");
-    case 3: return u8("\xe4\xb8\xad\xe5\x80\xbc\xe6\xa0\x87\xe5\x87\x86");
-    case 4: return u8("\xe4\xb8\xad\xe5\x80\xbc");
-    case 5: return u8("\xe4\xbd\x8e\xe5\x80\xbc\xe6\xa0\x87\xe5\x87\x86");
-    case 6: return u8("\xe4\xbd\x8e\xe5\x80\xbc");
+    case 0: return u8("水");
+    case 1: return u8("高值标准");
+    case 2: return u8("高值");
+    case 3: return u8("中值标准");
+    case 4: return u8("中值");
+    case 5: return u8("低值标准");
+    case 6: return u8("低值");
     default: return QString();
     }
 }
@@ -160,13 +164,13 @@ bool QcStartAction::takeCup(int &hole, QString *reason)
     CustomCreatSql *sql = FullyAutomatedPlatelets::pinstancesqlData();
     if (!sql) {
         if (reason)
-            *reason = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe7\xa9\xba\xe8\xaf\x95\xe6\x9d\xaf");
+            *reason = u8("没有空试杯");
         return false;
     }
     quint8 loc = 0;
     if (sql->inquire_test_free_tube_status(loc) <= 0) {
         if (reason)
-            *reason = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe7\xa9\xba\xe8\xaf\x95\xe6\x9d\xaf");
+            *reason = u8("没有空试杯");
         return false;
     }
     hole = loc;
@@ -266,7 +270,7 @@ bool QcStartAction::buildJobs(const QList<int> &levels, QString *reason)
     bool wantLow = levels.contains(2) || levels.contains(3);
     if (!wantHigh && !wantMid && !wantLow) {
         if (reason)
-            *reason = u8("\xe8\xaf\xb7\xe9\x80\x89\xe6\x8b\xa9\xe8\xb4\xa8\xe6\x8e\xa7\xe5\x80\xbc");
+            *reason = u8("请选择质控值");
         return false;
     }
 
@@ -367,7 +371,7 @@ void QcStartAction::promptRegrab()
         return;
     QWidget *parent = FullyAutomatedPlatelets::mainWindow();
     QDialog dlg(parent);
-    dlg.setWindowTitle(u8("\xe6\x8a\x93\xe6\x9d\xaf\xe5\xa4\xb1\xe8\xb4\xa5"));
+    dlg.setWindowTitle(u8("抓杯失败"));
     dlg.setModal(true);
     dlg.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
     dlg.setWindowModality(Qt::ApplicationModal);
@@ -392,41 +396,41 @@ void QcStartAction::promptRegrab()
     body->setSpacing(14);
     mainLayout->addLayout(body);
 
-    QLabel *title = new QLabel(u8("\xe6\x8a\x93\xe6\x9d\xaf\xe5\xa4\xb1\xe8\xb4\xa5"), &dlg);
+    QLabel *title = new QLabel(u8("抓杯失败"), &dlg);
     title->setStyleSheet(QString::fromUtf8(
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 24px; color: #1a4d6b;"
+        "QLabel { font-family: '楷体'; font-size: 24px; color: #1a4d6b;"
         " background: transparent; border: none; }"));
     body->addWidget(title);
     const QString giveUpTip = u8(
-        "\xe6\x94\xbe\xe5\xbc\x83\xe5\x90\x8e\xe5\x85\x88\xe6\x8a\xac\xe8\xb5\xb7\xe6\x8a\x93\xe6\x89\x8b\xe5\x92\x8c\xe5\x8f\x8c\xe9\x92\x88\xef\xbc\x8c"
-        "\xe5\x9b\x9e\xe5\x88\xb0\xe5\x8e\x9f\xe7\x82\xb9\xef\xbc\x8c\xe5\x86\x8d\xe6\xb8\x85\xe6\xb4\x97\xe8\xa1\x80\xe6\xa0\xb7\xe9\x92\x88\xe3\x80\x82");
+        "放弃后先抬起抓手和双针，"
+        "回到原点，再清洗血样针。");
     const QString tip = (m_grabDeepenTimes >= 3)
-            ? u8("\xe8\xb4\x9f\xe5\x8e\x8b\xe6\xb2\xa1\xe5\x88\xb0\xef\xbc\x8c\xe5\xb7\xb2\xe7\xbb\x8f\xe5\x86\x8d\xe5\xbe\x80\xe4\xb8\x8b\xe5\x90\xb8\xe4\xba\x86")
+            ? u8("负压没到，已经再往下吸了")
               + QStringLiteral("3")
-              + u8("\xe6\xac\xa1\xef\xbc\x8c"
-                 "\xe8\xbf\x98\xe6\x98\xaf\xe6\xb2\xa1\xe6\x8a\x93\xe5\x88\xb0\xe8\xaf\x95\xe7\xae\xa1\xe3\x80\x82\n"
-                 "\xe9\x87\x8d\xe6\x8a\x93\xe4\xbc\x9a\xe4\xbb\x8e\xe5\xa4\xb4\xe5\x86\x8d\xe6\x8a\x93\xe4\xb8\x80\xe6\xac\xa1\xe3\x80\x82") + giveUpTip
-            : u8("\xe6\xb2\xa1\xe6\x9c\x89\xe6\x8a\x93\xe5\x88\xb0\xe8\xaf\x95\xe7\xae\xa1\xe3\x80\x82\n"
-                 "\xe9\x87\x8d\xe6\x8a\x93\xe4\xbc\x9a\xe5\x86\x8d\xe6\x8a\x93\xe4\xb8\x80\xe6\xac\xa1\xe3\x80\x82") + giveUpTip;
+              + u8("次，"
+                 "还是没抓到试管。\n"
+                 "重抓会从头再抓一次。") + giveUpTip
+            : u8("没有抓到试管。\n"
+                 "重抓会再抓一次。") + giveUpTip;
     QLabel *message = new QLabel(tip, &dlg);
     message->setWordWrap(true);
     message->setMinimumWidth(400);
     message->setStyleSheet(QString::fromUtf8(
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 16px; color: #2c3a48;"
+        "QLabel { font-family: '楷体'; font-size: 16px; color: #2c3a48;"
         " background: transparent; border: none; }"));
     body->addWidget(message);
 
     QHBoxLayout *buttons = new QHBoxLayout();
     buttons->setSpacing(12);
     buttons->addStretch();
-    QPushButton *giveUp = new QPushButton(u8("\xe6\x94\xbe\xe5\xbc\x83"), &dlg);
-    QPushButton *again = new QPushButton(u8("\xe9\x87\x8d\xe6\x8a\x93"), &dlg);
+    QPushButton *giveUp = new QPushButton(u8("放弃"), &dlg);
+    QPushButton *again = new QPushButton(u8("重抓"), &dlg);
     again->setDefault(true);
     again->setCursor(Qt::PointingHandCursor);
     giveUp->setCursor(Qt::PointingHandCursor);
     giveUp->setStyleSheet(QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 18px;"
+        "  font-family: '楷体'; font-size: 18px;"
         "  min-width: 96px; min-height: 40px; padding: 0 8px;"
         "  border: 1px solid #b7c5d3; border-radius: 8px;"
         "  background: #ffffff; color: #2c3a48;"
@@ -434,7 +438,7 @@ void QcStartAction::promptRegrab()
         "QPushButton:hover { background: #f4f8fb; border-color: #8aa4be; }"));
     again->setStyleSheet(QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 18px;"
+        "  font-family: '楷体'; font-size: 18px;"
         "  min-width: 96px; min-height: 40px; padding: 0 8px;"
         "  border: 1px solid #4a7ab5; border-radius: 8px;"
         "  background: #4a7ab5; color: white;"
@@ -481,9 +485,9 @@ void QcStartAction::beginAbort()
             m_abortCmds.append(wash.at(i));
     }
     m_aborting = true;
-    emit progressText(u8("\xe6\x8a\x93\xe6\x9d\xaf\xe5\xa4\xb1\xe8\xb4\xa5\xef\xbc\x8c\xe6\xad\xa3\xe5\x9c\xa8\xe5\xa4\x8d\xe4\xbd\x8d\xe5\xb9\xb6\xe6\xb8\x85\xe6\xb4\x97"));
+    emit progressText(u8("抓杯失败，正在复位并清洗"));
     if (m_abortCmds.isEmpty()) {
-        fail(u8("\xe6\x8a\x93\xe6\x9d\xaf\xe5\xa4\xb1\xe8\xb4\xa5"));
+        fail(u8("抓杯失败"));
         return;
     }
     sendAbortAt(0);
@@ -492,7 +496,7 @@ void QcStartAction::beginAbort()
 void QcStartAction::sendOne(const QByteArray &cmd, const QString &info)
 {
     if (cmd.size() <= GET_COMMAND_INDEX) {
-        fail(u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88"));
+        fail(u8("坐标无效"));
         return;
     }
     m_batchIndexes.clear();
@@ -523,7 +527,7 @@ void QcStartAction::sendAbortAt(int pos)
         ++pos;
     if (pos >= m_abortCmds.size()) {
         m_aborting = false;
-        fail(u8("\xe6\x9c\xaa\xe6\x8a\x93\xe5\x88\xb0\xe8\xaf\x95\xe7\xae\xa1\xef\xbc\x8c\xe5\xb7\xb2\xe5\xa4\x8d\xe4\xbd\x8d\xe5\xb9\xb6\xe6\xb8\x85\xe6\xb4\x97"));
+        fail(u8("未抓到试管，已复位并清洗"));
         return;
     }
     m_abortPos = pos;
@@ -553,7 +557,7 @@ bool QcStartAction::commandForJob(const Job &job, QByteArrayList &out, QString *
     UsbCodeDispose *dll = Testing::getTaskDll();
     if (!dll) {
         if (reason)
-            *reason = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *reason = u8("坐标无效");
         return false;
     }
 
@@ -565,7 +569,7 @@ bool QcStartAction::commandForJob(const Job &job, QByteArrayList &out, QString *
                                            MOTOR_BLOOD_INDEX, spit);
         if (!usablePoint(suck) || !usablePoint(spit)) {
             if (reason)
-                *reason = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+                *reason = u8("坐标无效");
             return false;
         }
         QUIUtils::qualitysucksampleact(suck, spit, out);
@@ -588,14 +592,14 @@ bool QcStartAction::commandForJob(const Job &job, QByteArrayList &out, QString *
         const quint8 throwDown = INI_File()._gethandsdownthrowcpus();
         if (!usablePoint(channelPt) || !usablePoint(throwPt) || down == 0 || throwDown == 0) {
             if (reason)
-                *reason = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+                *reason = u8("坐标无效");
             return false;
         }
         const bool ok = m_placing
                 ? buildGripLeg(throwPt, throwDown, false, out)
                 : buildGripLeg(channelPt, down, true, out);
         if (!ok && reason)
-            *reason = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *reason = u8("坐标无效");
         return ok;
     }
 
@@ -643,7 +647,7 @@ bool QcStartAction::commandForJob(const Job &job, QByteArrayList &out, QString *
 
     if (!usablePoint(from) || !usablePoint(to) || downPick == 0 || downPut == 0) {
         if (reason)
-            *reason = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *reason = u8("坐标无效");
         return false;
     }
 
@@ -651,7 +655,7 @@ bool QcStartAction::commandForJob(const Job &job, QByteArrayList &out, QString *
             ? buildGripLeg(to, downPut, false, out)
             : buildGripLeg(from, downPick, true, out);
     if (!ok && reason)
-        *reason = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+        *reason = u8("坐标无效");
     return ok;
 }
 
@@ -660,30 +664,30 @@ QString QcStartAction::jobText(const Job &job) const
     switch (job.kind) {
     case JobSuck:
         if (job.record == RecWater)
-            return u8("\xe5\x90\xb8\xe6\xb0\xb4 1\xe5\x8f\xb7\xe5\xad\x94");
+            return u8("吸水 1号孔");
         if (job.record == RecHighStd)
-            return u8("\xe5\x90\xb8\xe9\xab\x98\xe5\x80\xbc\xe6\xa0\x87\xe5\x87\x86 3\xe5\x8f\xb7\xe5\xad\x94");
+            return u8("吸高值标准 3号孔");
         if (job.record == RecHigh)
-            return u8("\xe5\x90\xb8\xe9\xab\x98\xe5\x80\xbc 4\xe5\x8f\xb7\xe5\xad\x94");
+            return u8("吸高值 4号孔");
         if (job.record == RecMidStd)
-            return u8("\xe5\x90\xb8\xe4\xb8\xad\xe5\x80\xbc\xe6\xa0\x87\xe5\x87\x86 5\xe5\x8f\xb7\xe5\xad\x94");
+            return u8("吸中值标准 5号孔");
         if (job.record == RecMid)
-            return u8("\xe5\x90\xb8\xe4\xb8\xad\xe5\x80\xbc 6\xe5\x8f\xb7\xe5\xad\x94");
+            return u8("吸中值 6号孔");
         if (job.record == RecLowStd)
-            return u8("\xe5\x90\xb8\xe4\xbd\x8e\xe5\x80\xbc\xe6\xa0\x87\xe5\x87\x86 7\xe5\x8f\xb7\xe5\xad\x94");
-        return u8("\xe5\x90\xb8\xe4\xbd\x8e\xe5\x80\xbc 8\xe5\x8f\xb7\xe5\xad\x94");
+            return u8("吸低值标准 7号孔");
+        return u8("吸低值 8号孔");
     case JobGripTrayToCh:
     case JobGripChToCh:
         return channelName(job.kind == JobGripChToCh ? job.channelTo : job.channel)
-                + u8(" \xe6\x94\xbe\xe5\x85\xa5") + recordName(job.record);
+                + u8(" 放入") + recordName(job.record);
     case JobGripChToTray:
-        return recordName(job.record) + u8(" \xe6\x94\xbe\xe5\x9b\x9e\xe8\xaf\x95\xe6\x9d\xaf");
+        return recordName(job.record) + u8(" 放回试杯");
     case JobWash:
-        return u8("\xe6\xb8\x85\xe6\xb4\x97\xe8\xa1\x80\xe6\xa0\xb7\xe9\x92\x88");
+        return u8("清洗血样针");
     case JobThrow:
-        return channelName(job.channel) + u8(" \xe4\xb8\xa2\xe6\x9d\xaf");
+        return channelName(job.channel) + u8(" 丢杯");
     case JobRead:
-        return channelName(job.channel) + QLatin1Char(' ') + u8("\xe8\xaf\xbb") + recordName(job.record);
+        return channelName(job.channel) + QLatin1Char(' ') + u8("读") + recordName(job.record);
     }
     return QString();
 }
@@ -718,22 +722,28 @@ bool QcStartAction::start(const QList<int> &levels, const QList<int> &channels,
     ensureWired();
     if (m_running) {
         if (reason)
-            *reason = u8("\xe8\xb4\xa8\xe6\x8e\xa7\xe8\xbf\x9b\xe8\xa1\x8c\xe4\xb8\xad");
+            *reason = u8("质控进行中");
+        return false;
+    }
+    MachineSetting *cfg = FullyAutomatedPlatelets::pinstanceequipmentconfig();
+    if (cfg && cfg->isAdRecording()) {
+        if (reason)
+            *reason = u8("正在记录通道AD值，请先在通道调光页停止记录后再开始测试");
         return false;
     }
     if (cglobal::g_StartTesting.load() || cglobal::g_hitTesting.load()) {
         if (reason)
-            *reason = u8("\xe4\xbb\xaa\xe5\x99\xa8\xe6\xad\xa3\xe5\x9c\xa8\xe6\xb5\x8b\xe8\xaf\x95");
+            *reason = u8("仪器正在测试");
         return false;
     }
     if (Performanceverification::instance()->returnPerformanceTestFlag()) {
         if (reason)
-            *reason = u8("\xe6\x80\xa7\xe8\x83\xbd\xe9\xaa\x8c\xe8\xaf\x81\xe8\xbf\x9b\xe8\xa1\x8c\xe4\xb8\xad");
+            *reason = u8("性能验证进行中");
         return false;
     }
     if (!m_wired) {
         if (reason)
-            *reason = u8("\xe4\xb8\xb2\xe5\x8f\xa3\xe6\x9c\xaa\xe5\xb0\xb1\xe7\xbb\xaa");
+            *reason = u8("串口未就绪");
         return false;
     }
     bool levelOk = false;
@@ -744,7 +754,7 @@ bool QcStartAction::start(const QList<int> &levels, const QList<int> &channels,
     }
     if (!levelOk) {
         if (reason)
-            *reason = u8("\xe8\xaf\xb7\xe9\x80\x89\xe6\x8b\xa9\xe8\xb4\xa8\xe6\x8e\xa7\xe5\x80\xbc");
+            *reason = u8("请选择质控值");
         return false;
     }
 
@@ -757,7 +767,7 @@ bool QcStartAction::start(const QList<int> &levels, const QList<int> &channels,
     std::sort(m_channels.begin(), m_channels.end());
     if (m_channels.isEmpty()) {
         if (reason)
-            *reason = u8("\xe8\xaf\xb7\xe5\x85\x88\xe5\x8b\xbe\xe9\x80\x89\xe6\xb5\x8b\xe8\xaf\x95\xe9\x80\x9a\xe9\x81\x93");
+            *reason = u8("请先勾选测试通道");
         return false;
     }
 
@@ -807,7 +817,7 @@ bool QcStartAction::start(const QList<int> &levels, const QList<int> &channels,
     for (int i = 0; i < m_channels.size(); ++i)
         setSpin(m_channels.at(i) - 1, true);
     QLOG_INFO() << "QC start levels" << levels << "channels" << m_channels.size();
-    emit progressText(u8("\xe8\xb4\xa8\xe6\x8e\xa7\xe8\xbf\x9b\xe8\xa1\x8c\xe4\xb8\xad"));
+    emit progressText(u8("质控进行中"));
     runJob();
     return true;
 }
@@ -825,7 +835,7 @@ void QcStartAction::runJob()
     if (job.kind == JobRead) {
         MainWindow *mw = FullyAutomatedPlatelets::mainWindow();
         if (!mw) {
-            fail(u8("\xe7\xad\x89\xe5\xbe\x85\xe7\xa8\xb3\xe5\xae\x9a\xe8\xb6\x85\xe6\x97\xb6"));
+            fail(u8("等待稳定超时"));
             return;
         }
         m_waitChannel1 = job.channel;
@@ -851,7 +861,7 @@ void QcStartAction::runJob()
             m_batchIndexes.append(static_cast<quint8>(cmds.at(i).at(GET_COMMAND_INDEX)));
     }
     if (m_batchIndexes.isEmpty()) {
-        fail(u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88"));
+        fail(u8("坐标无效"));
         return;
     }
     const bool pickStep = gripJob(job.kind) && !m_placing;
@@ -962,31 +972,31 @@ void QcStartAction::succeed()
             QString item = QLatin1String("  ") + recordName(RecHigh) + QLatin1Char(' ')
                     + QString::number(highPct, 'f', 1) + QLatin1Char('%');
             if (!m_highLot.isEmpty())
-                item += QLatin1String("  ") + u8("\xe6\x89\xb9\xe5\x8f\xb7 ") + m_highLot;
+                item += QLatin1String("  ") + u8("批号 ") + m_highLot;
             parts.append(item);
         }
         if (hasMid) {
             QString item = QLatin1String("  ") + recordName(RecMid) + QLatin1Char(' ')
                     + QString::number(midPct, 'f', 1) + QLatin1Char('%');
             if (!m_midLot.isEmpty())
-                item += QLatin1String("  ") + u8("\xe6\x89\xb9\xe5\x8f\xb7 ") + m_midLot;
+                item += QLatin1String("  ") + u8("批号 ") + m_midLot;
             parts.append(item);
         }
         if (hasLow) {
             QString item = QLatin1String("  ") + recordName(RecLow) + QLatin1Char(' ')
                     + QString::number(lowPct, 'f', 1) + QLatin1Char('%');
             if (!m_lowLot.isEmpty())
-                item += QLatin1String("  ") + u8("\xe6\x89\xb9\xe5\x8f\xb7 ") + m_lowLot;
+                item += QLatin1String("  ") + u8("批号 ") + m_lowLot;
             parts.append(item);
         }
         if (!hasHigh && !hasMid && !hasLow)
-            parts.append(QLatin1String("  ") + u8("\xe6\x97\xa0\xe6\xb3\x95\xe8\xae\xa1\xe7\xae\x97"));
+            parts.append(QLatin1String("  ") + u8("无法计算"));
         const QString line = parts.join(QLatin1Char('\n'));
         QLOG_INFO() << "QC result" << line;
         lines.append(line);
     }
     const QString done = lines.isEmpty()
-            ? u8("\xe8\xb4\xa8\xe6\x8e\xa7\xe5\xae\x8c\xe6\x88\x90")
+            ? u8("质控完成")
             : lines.join(QStringLiteral("\n\n"));
     emit progressText(done);
     emit finished(true, done);
@@ -1012,7 +1022,7 @@ void QcStartAction::onSerial(const QStringList &recv)
         QString err;
         if (!GlobalData::commandStatus(runStatus, err)) {
             QLOG_WARN() << "QC abort step failed" << err;
-            fail(u8("\xe5\xa4\x8d\xe4\xbd\x8d\xe5\xa4\xb1\xe8\xb4\xa5 ") + err);
+            fail(u8("复位失败 ") + err);
             return;
         }
         int decision = 0;
@@ -1035,7 +1045,7 @@ void QcStartAction::onSerial(const QStringList &recv)
     if (m_stepwise && !picking && m_jobIndex >= 0 && m_jobIndex < m_jobs.size()) {
         QString stepErr;
         if (!GlobalData::commandStatus(runStatus, stepErr)) {
-            fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8 ") + stepErr);
+            fail(u8("动作异常 ") + stepErr);
             return;
         }
         // 放杯/弃杯关负压：与正常测试 spitCheck 同延时
@@ -1086,7 +1096,7 @@ void QcStartAction::onSerial(const QStringList &recv)
         if (picking)
             requestRegrabPrompt();
         else
-            fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8 ") + err);
+            fail(u8("动作异常 ") + err);
         return;
     }
 
@@ -1180,7 +1190,7 @@ void QcStartAction::onWaitTick()
     QString text = channelName(m_waitChannel1) + QLatin1Char(' ')
             + recordName(m_waitRecord) + QLatin1Char(' ') + QString::number(value);
     if (!stable) {
-        text += u8(" \xe7\xad\x89\xe5\xbe\x85\xe7\xa8\xb3\xe5\xae\x9a\xe8\xb6\x85\xe6\x97\xb6");
+        text += u8(" 等待稳定超时");
         QLOG_WARN() << "QC stable timeout channel" << m_waitChannel1 << "value" << value;
     } else {
         QLOG_INFO() << "QC stable channel" << m_waitChannel1

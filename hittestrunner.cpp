@@ -1,4 +1,4 @@
-#pragma warning(disable: 4819)
+﻿#pragma warning(disable: 4819)
 #pragma execution_character_set("utf-8")
 
 #include "hittestrunner.h"
@@ -141,12 +141,12 @@ bool HitTestRunner::setRowsPaused(const QList<int> &rows, bool paused, QString *
 {
     if (!m_running || m_stopped) {
         if (reason)
-            *reason = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe6\xad\xa3\xe5\x9c\xa8\xe8\xbf\x9b\xe8\xa1\x8c\xe7\x9a\x84HIT\xe4\xbb\xbb\xe5\x8a\xa1");
+            *reason = u8("没有正在进行的HIT任务");
         return false;
     }
     if (m_offlineHeld || m_linkDown) {
         if (reason)
-            *reason = u8("\xe4\xbb\xaa\xe5\x99\xa8\xe6\x8e\x89\xe7\xba\xbf\xe5\xb7\xb2\xe6\x9a\x82\xe5\x81\x9c\xef\xbc\x8c\xe9\x87\x8d\xe8\xbf\x9e\xe5\x90\x8e\xe8\xaf\xb7\xe7\x82\xb9\xe3\x80\x8c\xe7\xbb\xad\xe6\xb5\x8b\xe3\x80\x8d");
+            *reason = u8("仪器掉线已暂停，重连后请点「续测」");
         return false;
     }
     QList<int> jobs;
@@ -168,7 +168,7 @@ bool HitTestRunner::setRowsPaused(const QList<int> &rows, bool paused, QString *
     }
     if (jobs.isEmpty()) {
         if (reason)
-            *reason = u8("\xe9\x80\x89\xe4\xb8\xad\xe7\x9a\x84\xe8\xa1\x8c\xe4\xb8\x8d\xe5\x9c\xa8\xe5\xbd\x93\xe5\x89\x8d\xe6\xb5\x8b\xe8\xaf\x95\xe4\xb8\xad\xe6\x88\x96\xe5\xb7\xb2\xe5\xae\x8c\xe6\x88\x90");
+            *reason = u8("选中的行不在当前测试中或已完成");
         return false;
     }
     for (int i = 0; i < jobs.size(); ++i) {
@@ -371,7 +371,7 @@ void HitTestRunner::holdForOffline()
     m_deepen = 0;
     stopAllStir();
     showMotionFor(m_lastActionJob,
-                  m_lastAction.isEmpty() ? QString::fromUtf8("\xe6\x8e\x89\xe7\xba\xbf")
+                  m_lastAction.isEmpty() ? QString::fromUtf8("掉线")
                                          : m_lastAction);
     QLOG_WARN() << "HIT offline hold, stage" << m_resumePendingStage
                 << "lane" << m_resumePendingLane << "timer" << m_resumeTimerMode;
@@ -510,12 +510,12 @@ bool HitTestRunner::resumeAfterOffline(QString *reason)
 {
     if (!m_running || m_stopped) {
         if (reason)
-            *reason = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe6\xad\xa3\xe5\x9c\xa8\xe6\xb5\x8b\xe8\xaf\x95\xe7\x9a\x84HIT\xe4\xbb\xbb\xe5\x8a\xa1");
+            *reason = u8("没有正在测试的HIT任务");
         return false;
     }
     if (m_linkDown || !cglobal::gserialConnecStatus.load()) {
         if (reason)
-            *reason = u8("\xe4\xbb\xaa\xe5\x99\xa8\xe8\xbf\x98\xe6\x9c\xaa\xe9\x87\x8d\xe6\x96\xb0\xe8\xbf\x9e\xe6\x8e\xa5");
+            *reason = u8("仪器还未重新连接");
         return false;
     }
     if (!m_offlineHeld)
@@ -539,7 +539,7 @@ bool HitTestRunner::cancel(QString *reason)
 {
     if (!m_running || m_stopped) {
         if (reason)
-            *reason = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe6\xad\xa3\xe5\x9c\xa8\xe8\xbf\x9b\xe8\xa1\x8c\xe7\x9a\x84HIT\xe4\xbb\xbb\xe5\x8a\xa1");
+            *reason = u8("没有正在进行的HIT任务");
         return false;
     }
     if (m_cancelRequested)
@@ -556,7 +556,7 @@ bool HitTestRunner::cancel(QString *reason)
         disarmAckWatchdog();
         for (int i = 0; i < m_lanes.size(); ++i)
             retireLaneCups(m_lanes[i]);
-        cleanup(u8("\xe5\xb7\xb2\xe5\x8f\x96\xe6\xb6\x88\xe6\xb5\x8b\xe8\xaf\x95"));
+        cleanup(u8("已取消测试"));
         return true;
     }
     if (m_phase == PhaseAck || m_homeGripBeforePrompt || m_promptingGrab) {
@@ -569,7 +569,7 @@ bool HitTestRunner::cancel(QString *reason)
     m_holdAdvance = false;
     m_holdPos = -1;
     disarmAckWatchdog();
-    fail(u8("\xe7\x94\xa8\xe6\x88\xb7\xe5\x8f\x96\xe6\xb6\x88"));
+    fail(u8("用户取消"));
     return true;
 }
 
@@ -612,38 +612,38 @@ QString HitTestRunner::stageAction(int stage) const
     switch (stage) {
     case StageTakePpp:
     case StageSuckPpp:
-        return QString::fromUtf8("\xe5\x90\xb8PPP");
+        return QString::fromUtf8("吸PPP");
     case StagePrepPrp:
     case StageSuckPrp:
-        return mixAction(QString::fromUtf8("\xe5\x90\xb8PRP"));
+        return mixAction(QString::fromUtf8("吸PRP"));
     case StageWashPpp:
     case StageWashPrp:
-        return QString::fromUtf8("\xe6\xb8\x85\xe6\xb4\x97\xe6\xa0\xb7\xe6\x9c\xac\xe9\x92\x88");
+        return QString::fromUtf8("清洗样本针");
     case StageGripPpp:
-        return QString::fromUtf8("\xe5\xa4\xb9PPP\xe5\x88\xb0\xe9\x80\x9a\xe9\x81\x93");
+        return QString::fromUtf8("夹PPP到通道");
     case StageThrowPpp:
-        return QString::fromUtf8("\xe5\xbc\x83PPP\xe6\x9d\xaf");
+        return QString::fromUtf8("弃PPP杯");
     case StageReturnPpp:
-        return QString::fromUtf8("\xe6\x94\xbe\xe5\x9b\x9ePPP\xe6\x9d\xaf");
+        return QString::fromUtf8("放回PPP杯");
     case StageTakeMix:
     case StageSuckSerum:
-        return mixAction(QString::fromUtf8("\xe5\x90\xb8\xe8\xa1\x80\xe6\xb8\x85"));
+        return mixAction(QString::fromUtf8("吸血清"));
     case StageGripMix:
-        return mixAction(QString::fromUtf8("\xe5\xa4\xb9\xe6\x9d\xaf\xe5\x88\xb0\xe9\x80\x9a\xe9\x81\x93"));
+        return mixAction(QString::fromUtf8("夹杯到通道"));
     case StageWashSerum:
     case StageWashReagent:
-        return QString::fromUtf8("\xe6\xb8\x85\xe6\xb4\x97\xe8\xaf\x95\xe5\x89\x82\xe9\x92\x88");
+        return QString::fromUtf8("清洗试剂针");
     case StageSuckReagent:
-        return mixAction(QString::fromUtf8("\xe5\x90\xb8\xe8\xaf\x95\xe5\x89\x82"));
+        return mixAction(QString::fromUtf8("吸试剂"));
     case StageRead0:
-        return mixAction(QString::fromUtf8("\xe8\xaf\xbbPRP0"));
+        return mixAction(QString::fromUtf8("读PRP0"));
     case StageThrowMix:
     case StageAbortThrow:
-        return mixAction(QString::fromUtf8("\xe5\xbc\x83\xe6\x9d\xaf"));
+        return mixAction(QString::fromUtf8("弃杯"));
     case StageHome:
     case StageAbortHome:
     case StageResumeHome:
-        return QString::fromUtf8("\xe5\x9b\x9e\xe5\x8e\x9f\xe7\x82\xb9");
+        return QString::fromUtf8("回原点");
     default:
         return QString();
     }
@@ -660,14 +660,14 @@ void HitTestRunner::showMotionFor(int jobIndex, const QString &action)
         return;
     QString text = action;
     if (jobIndex >= 0 && jobIndex < m_jobs.size()) {
-        text = QString::fromUtf8("\xe6\xa0\xb7\xe6\x9c\xac%1  %2")
+        text = QString::fromUtf8("样本%1  %2")
                 .arg(m_jobs.at(jobIndex).sampleId)
                 .arg(action);
     }
     if (m_paused || jobPaused(jobIndex))
-        text += QString::fromUtf8("  \xef\xbc\x88\xe5\xb7\xb2\xe6\x9a\x82\xe5\x81\x9c\xef\xbc\x89");
+        text += QString::fromUtf8("  （已暂停）");
     if (m_offlineHeld)
-        text += QString::fromUtf8("  \xef\xbc\x88\xe6\x8e\x89\xe7\xba\xbf\xe6\x9a\x82\xe5\x81\x9c\xef\xbc\x89");
+        text += QString::fromUtf8("  （掉线暂停）");
     mw->showHitMotionStatus(text);
 }
 
@@ -704,7 +704,7 @@ bool HitTestRunner::pickNegativeRef(qlonglong *id, double *percent) const
     if (!db.isOpen())
         return false;
     const QString today = QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd"));
-    const QString done = u8("\xe5\xae\x8c\xe6\x88\x90");
+    const QString done = u8("完成");
     const qlonglong selected = hitnegative::selectedRefId();
     if (selected > 0) {
         QSqlQuery query(db);
@@ -751,7 +751,7 @@ void HitTestRunner::loadSettings()
 {
     HitMixSpec spontaneous;
     spontaneous.key = "spontaneous";
-    spontaneous.statusUtf8 = "\xe8\x87\xaa\xe5\x8f\x91\xe8\x81\x9a\xe9\x9b\x86";
+    spontaneous.statusUtf8 = "自发聚集";
     spontaneous.reagentHole = 0;
     spontaneous.reagentType = AA_REAGENT;
     spontaneous.serumUl = 35;
@@ -762,13 +762,13 @@ void HitTestRunner::loadSettings()
 
     HitMixSpec low = spontaneous;
     low.key = "low";
-    low.statusUtf8 = "\xe4\xbd\x8e\xe6\xb5\x93\xe5\xba\xa6";
+    low.statusUtf8 = "低浓度";
     low.reagentHole = 1;
     low.reagentType = ADP_REAGENT;
 
     HitMixSpec high = spontaneous;
     high.key = "high";
-    high.statusUtf8 = "\xe9\xab\x98\xe6\xb5\x93\xe5\xba\xa6";
+    high.statusUtf8 = "高浓度";
     high.reagentHole = 2;
     high.reagentType = EPI_REAGENT;
     high.prpUl = 260;
@@ -776,7 +776,7 @@ void HitTestRunner::loadSettings()
 
     HitMixSpec negative;
     negative.key = "negative";
-    negative.statusUtf8 = "\xe9\x98\xb4\xe6\x80\xa7\xe5\xaf\xb9\xe7\x85\xa7";
+    negative.statusUtf8 = "阴性对照";
     negative.reagentHole = 1;
     negative.reagentType = ADP_REAGENT;
     negative.serumUl = 0;
@@ -879,12 +879,12 @@ bool HitTestRunner::addJobs(const QVector<HitSampleJob> &jobs, QString *reason)
 {
     if (!m_running || m_failed || m_stopped) {
         if (reason)
-            *reason = u8("HIT\xe6\xb5\x8b\xe8\xaf\x95\xe5\xb7\xb2\xe7\xbb\x93\xe6\x9d\x9f");
+            *reason = u8("HIT测试已结束");
         return false;
     }
     if (jobs.isEmpty()) {
         if (reason)
-            *reason = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe5\xbe\x85\xe5\x8a\xa0\xe6\xa0\xb7\xe6\x9c\xac");
+            *reason = u8("没有待加样本");
         return false;
     }
 
@@ -897,7 +897,7 @@ bool HitTestRunner::addJobs(const QVector<HitSampleJob> &jobs, QString *reason)
     const int freeCount = sql ? sql->inquire_test_free_tube_status(freeLoc) : 0;
     if (!sql || freeCount < addNeed) {
         if (reason)
-            *reason = u8("\xe7\xa9\xba\xe8\xaf\x95\xe7\xae\xa1\xe4\xb8\x8d\xe8\xb6\xb3\xef\xbc\x8c\xe5\xbd\x93\xe5\x89\x8d\xe7\xa9\xba\xe9\x97\xb2%1\xe4\xb8\xaa\xef\xbc\x8c\xe6\x9c\xac\xe6\xac\xa1\xe9\x9c\x80\xe8\xa6\x81%2\xe4\xb8\xaa\xef\xbc\x88\xe6\xaf\x8f\xe4\xb8\xaa\xe6\xa0\xb7\xe6\x9c\xac" "1" "\xe4\xb8\xaaPPP\xe6\x9d\xaf\xe5\x8a\xa0\xe6\xaf\x8f\xe4\xb8\xaa\xe9\xa1\xb9\xe7\x9b\xae" "1" "\xe4\xb8\xaa\xe5\x8f\x8d\xe5\xba\x94\xe6\x9d\xaf\xef\xbc\x89")
+            *reason = u8("空试管不足，当前空闲%1个，本次需要%2个（每个样本" "1" "个PPP杯加每个项目" "1" "个反应杯）")
                     .arg(freeCount).arg(addNeed);
         return false;
     }
@@ -924,7 +924,7 @@ bool HitTestRunner::addJobs(const QVector<HitSampleJob> &jobs, QString *reason)
             m_lanes.append(lane);
         }
     }
-    logHitSchedule(u8("\xe6\xb5\x8b\xe8\xaf\x95\xe4\xb8\xad\xe5\x8a\xa0\xe6\xa0\xb7")
+    logHitSchedule(u8("测试中加样")
                    + QStringLiteral(" %1").arg(jobs.size()));
     ensureDb();
     if (m_dbReady) {
@@ -940,7 +940,7 @@ bool HitTestRunner::addJobs(const QVector<HitSampleJob> &jobs, QString *reason)
             existing.prepare(QStringLiteral(
                 "SELECT 1 FROM HitNegative WHERE test_date=? AND status=? LIMIT 1"));
             existing.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
-            existing.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
+            existing.addBindValue(u8("完成"));
             if (!(existing.exec() && existing.next())) {
                 for (int i = baseJobIndex; i < m_jobs.size(); ++i) {
                     if (m_jobs.at(i).negativeControl) {
@@ -982,32 +982,38 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
 {
     if (m_running) {
         if (reason)
-            *reason = u8("HIT\xe6\xad\xa3\xe5\x9c\xa8\xe6\xb5\x8b\xe8\xaf\x95");
+            *reason = u8("HIT正在测试");
         return false;
     }
     if (jobs.isEmpty()) {
         if (reason)
-            *reason = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe5\xbe\x85\xe6\xb5\x8b\xe6\xa0\xb7\xe6\x9c\xac");
+            *reason = u8("没有待测样本");
+        return false;
+    }
+    MachineSetting *cfg = FullyAutomatedPlatelets::pinstanceequipmentconfig();
+    if (cfg && cfg->isAdRecording()) {
+        if (reason)
+            *reason = u8("正在记录通道AD值，请先在通道调光页停止记录后再开始测试");
         return false;
     }
     if (cglobal::g_StartTesting.load() || cglobal::g_quality_start.load()
             || (Performanceverification::instance()
                 && Performanceverification::instance()->returnPerformanceTestFlag())) {
         if (reason)
-            *reason = u8("\xe4\xbb\xaa\xe5\x99\xa8\xe6\xad\xa3\xe5\x9c\xa8\xe6\xb5\x8b\xe8\xaf\x95");
+            *reason = u8("仪器正在测试");
         return false;
     }
     if (!cglobal::gserialConnecStatus.load() || !Testing::getTaskDll()) {
         if (reason)
             *reason = u8(cglobal::gserialConnecStatus.load()
-                         ? "\xe8\xbf\x90\xe5\x8a\xa8\xe5\xba\x93\xe6\x9c\xaa\xe5\x8a\xa0\xe8\xbd\xbd"
-                         : "\xe4\xb8\xb2\xe5\x8f\xa3\xe6\x9c\xaa\xe8\xbf\x9e\xe6\x8e\xa5");
+                         ? "运动库未加载"
+                         : "串口未连接");
         return false;
     }
     ensureWired();
     if (!m_wired) {
         if (reason)
-            *reason = u8("\xe4\xb8\xb2\xe5\x8f\xa3\xe6\x9c\xaa\xe8\xbf\x9e\xe6\x8e\xa5");
+            *reason = u8("串口未连接");
         return false;
     }
 
@@ -1027,8 +1033,8 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
     }
     if (laneCount > channelCountMax) {
         if (reason)
-            *reason = u8("\xe5\xbd\x93\xe5\x89\x8d\xe9\x80\x9a\xe9\x81\x93\xe6\x95\xb0\xe4\xb8\x8d\xe8\xb6\xb3")
-                    + QStringLiteral("\xef\xbc\x8c\xe6\x9c\xac\xe6\x89\xb9\xe9\x9c\x80\xe8\xa6\x81%1\xe4\xb8\xaa\xe9\x80\x9a\xe9\x81\x93").arg(laneCount);
+            *reason = u8("当前通道数不足")
+                    + QStringLiteral("，本批需要%1个通道").arg(laneCount);
         m_jobs.clear();
         return false;
     }
@@ -1077,7 +1083,7 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
             existing.prepare(QStringLiteral(
                 "SELECT 1 FROM HitNegative WHERE test_date=? AND status=? LIMIT 1"));
             existing.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
-            existing.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
+            existing.addBindValue(u8("完成"));
             if (!(existing.exec() && existing.next())) {
                 for (int i = 0; i < m_jobs.size(); ++i) {
                     if (m_jobs.at(i).negativeControl) {
@@ -1112,7 +1118,7 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
                 updateQuery.addBindValue(refId);
                 updateQuery.addBindValue(runId);
                 if (updateQuery.exec()) {
-                    publishJob(i, u8("\xe5\xbe\x85\xe6\xb5\x8b"), m_startText, QString(),
+                    publishJob(i, u8("待测"), m_startText, QString(),
                                QString(), QString(), QString(), QString(),
                                QString::number(percent, 'f', 1));
                 }
@@ -1164,13 +1170,13 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
         if (!seen)
             ++channelCount;
     }
-    logHitSchedule(u8("\xe5\x90\xaf\xe5\x8a\xa8 \xe6\xa0\xb7\xe6\x9c\xac\xe6\x95\xb0 %1 \xe9\x80\x9a\xe9\x81\x93\xe6\x95\xb0 %2 \xe5\x8a\xa0\xe6\xa0\xb7\xe9\xa2\x84\xe7\xae\x97 %3 ms")
+    logHitSchedule(u8("启动 样本数 %1 通道数 %2 加样预算 %3 ms")
                    .arg(m_jobs.size())
                    .arg(channelCount)
                    .arg(placeNewSampleMs()));
     for (int i = 0; i < m_mix.size(); ++i) {
         const HitMixSpec &mix = m_mix.at(i);
-        logHitSchedule(u8("\xe9\xa1\xb9\xe7\x9b\xae %1 \xe9\xa2\x84\xe5\xad\xb5 %2 \xe7\xa7\x92 \xe8\xae\xb0\xe5\xbd\x95 %3 \xe5\x88\x86\xe9\x92\x9f")
+        logHitSchedule(u8("项目 %1 预孵 %2 秒 记录 %3 分钟")
                        .arg(QString::fromLatin1(mix.key))
                        .arg(mix.incubateSec)
                        .arg(mix.recordMin));
@@ -1202,7 +1208,7 @@ void HitTestRunner::beginSample()
         }
         if (lane.cups[0] < 0 || lane.cups[1] < 0) {
             if (!prepareLaneCups(lane)) {
-                fail(u8("\xe6\xb2\xa1\xe6\x9c\x89\xe7\xa9\xba\xe8\xaf\x95\xe6\x9d\xaf"));
+                fail(u8("没有空试杯"));
                 return;
             }
         }
@@ -1250,7 +1256,7 @@ void HitTestRunner::beginSample()
             }
         }
     }
-    publish(u8("\xe5\x8a\xa0\xe6\xa0\xb7"), m_startText);
+    publish(u8("加样"), m_startText);
     if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
         HitLane &lane = m_lanes[m_motionLane];
         lane.started = true;
@@ -1259,7 +1265,7 @@ void HitTestRunner::beginSample()
         lane.needsMotion = false;
         lane.addStartMs = m_clock && m_clock->isValid() ? m_clock->elapsed() : 0;
     }
-    logHitSchedule(u8("\xe5\xbc\x80\xe5\xa7\x8b\xe5\x8a\xa0\xe6\xa0\xb7 \xe6\xa0\xb7\xe6\x9c\xac %1 \xe9\x80\x9a\xe9\x81\x93 %2 ")
+    logHitSchedule(u8("开始加样 样本 %1 通道 %2 ")
                    .arg(m_sampleIndex >= 0 && m_sampleIndex < m_jobs.size()
                         ? m_jobs.at(m_sampleIndex).sampleId : QString())
                    .arg(channel1())
@@ -1678,7 +1684,7 @@ int HitTestRunner::pickLane()
         }
     } else if (!unstarted.isEmpty() && !m_deferNewSampleLogged) {
         m_deferNewSampleLogged = true;
-        logHitSchedule(u8("\xe6\x9a\x82\xe7\xbc\x93\xe5\x8a\xa0\xe4\xb8\x8b\xe4\xb8\x80\xe4\xb8\xaa\xe4\xba\xba ")
+        logHitSchedule(u8("暂缓加下一个人 ")
                        + armWindowText());
     }
     const int continued = pickSmallestId(other);
@@ -1769,7 +1775,7 @@ QString HitTestRunner::armWindowText() const
 {
     const qint64 budget = placeNewSampleMs();
     if (!m_clock || !m_clock->isValid()) {
-        return u8("\xe5\x8a\xa0\xe6\xa0\xb7\xe9\xa2\x84\xe7\xae\x97 %1 ms").arg(budget);
+        return u8("加样预算 %1 ms").arg(budget);
     }
     const qint64 now = m_clock->elapsed();
     qint64 best = -1;
@@ -1787,7 +1793,7 @@ QString HitTestRunner::armWindowText() const
                 const qint64 remain = lane.deadlineMs - now;
                 if (best < 0 || remain < best) {
                     best = remain;
-                    kind = u8("\xe9\xa2\x84\xe5\xad\xb5");
+                    kind = u8("预孵");
                     channel = lane.channel;
                     sampleId = m_jobs.at(lane.jobIndex).sampleId;
                 }
@@ -1799,7 +1805,7 @@ QString HitTestRunner::armWindowText() const
                 const qint64 remain = end - now;
                 if (best < 0 || remain < best) {
                     best = remain;
-                    kind = u8("\xe8\xae\xb0\xe5\xbd\x95");
+                    kind = u8("记录");
                     channel = lane.channel;
                     sampleId = m_jobs.at(lane.jobIndex).sampleId;
                 }
@@ -1807,10 +1813,10 @@ QString HitTestRunner::armWindowText() const
         }
     }
     if (best < 0) {
-        return u8("\xe6\xb2\xa1\xe6\x9c\x89\xe5\x88\xb0\xe7\x82\xb9\xe7\x9a\x84\xe9\xa2\x84\xe5\xad\xb5\xe6\x88\x96\xe8\xae\xb0\xe5\xbd\x95 \xe5\x8a\xa0\xe6\xa0\xb7\xe9\xa2\x84\xe7\xae\x97 %1 ms")
+        return u8("没有到点的预孵或记录 加样预算 %1 ms")
                 .arg(budget);
     }
-    return u8("\xe6\x9c\x80\xe8\xbf\x91\xe5\x88\xb0\xe6\x9c\x9f %1 ms \xe6\x9d\xa5\xe6\xba\x90 %2 \xe9\x80\x9a\xe9\x81\x93 %3 \xe6\xa0\xb7\xe6\x9c\xac %4 \xe5\x8a\xa0\xe6\xa0\xb7\xe9\xa2\x84\xe7\xae\x97 %5 ms")
+    return u8("最近到期 %1 ms 来源 %2 通道 %3 样本 %4 加样预算 %5 ms")
             .arg(best)
             .arg(kind)
             .arg(channel)
@@ -1820,7 +1826,7 @@ QString HitTestRunner::armWindowText() const
 
 void HitTestRunner::logHitSchedule(const QString &text) const
 {
-    QLOG_INFO() << u8("[HIT\xe8\xb0\x83\xe5\xba\xa6]") << text;
+    QLOG_INFO() << u8("[HIT调度]") << text;
 }
 
 bool HitTestRunner::lanesWaiting() const
@@ -2010,7 +2016,7 @@ void HitTestRunner::serviceStable(HitLane &lane)
     lane.recordOriginMs = m_clock->elapsed();
     lane.nextRecordMs = lane.recordOriginMs + 1000;
     lane.waitKind = TimerRecord;
-    logHitSchedule(u8("\xe5\xbc\x80\xe5\xa7\x8b\xe8\xae\xb0\xe5\xbd\x95 \xe6\xa0\xb7\xe6\x9c\xac %1 \xe9\x80\x9a\xe9\x81\x93 %2 \xe9\xa1\xb9\xe7\x9b\xae %3 \xe8\xae\xb0\xe5\xbd\x95 %4 \xe5\x88\x86\xe9\x92\x9f")
+    logHitSchedule(u8("开始记录 样本 %1 通道 %2 项目 %3 记录 %4 分钟")
                    .arg(m_jobs.at(lane.jobIndex).sampleId)
                    .arg(lane.channel)
                    .arg(QString::fromLatin1(mix->key))
@@ -2020,8 +2026,8 @@ void HitTestRunner::serviceStable(HitLane &lane)
         const QString mixName = mix->statusUtf8 ? QString::fromUtf8(mix->statusUtf8) : QString();
         showMotionFor(lane.jobIndex,
                       mixName.isEmpty()
-                      ? QString::fromUtf8("\xe8\xae\xb0\xe5\xbd\x95")
-                      : QString::fromUtf8("\xe8\xae\xb0\xe5\xbd\x95 ") + mixName);
+                      ? QString::fromUtf8("记录")
+                      : QString::fromUtf8("记录 ") + mixName);
     }
     lane.needsMotion = false;
     lane.stepOriginMs = lane.recordOriginMs;
@@ -2087,7 +2093,7 @@ void HitTestRunner::finishParkedRecord(HitLane &lane)
                 sharedExisting.prepare(QStringLiteral(
                     "SELECT 1 FROM HitNegative WHERE test_date=? AND status=? AND shared=1 LIMIT 1"));
                 sharedExisting.addBindValue(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")));
-                sharedExisting.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
+                sharedExisting.addBindValue(u8("完成"));
                 isSharedNegative = !(sharedExisting.exec() && sharedExisting.next());
             }
         }
@@ -2105,7 +2111,7 @@ void HitTestRunner::finishParkedRecord(HitLane &lane)
         query.addBindValue(lane.prpn);
         query.addBindValue(pct);
         query.addBindValue(isSharedNegative ? 1 : 0);
-        query.addBindValue(u8("\xe5\xae\x8c\xe6\x88\x90"));
+        query.addBindValue(u8("完成"));
         if (!query.exec())
             QLOG_WARN() << "HIT negative insert" << query.lastError().text();
         else {
@@ -2227,11 +2233,11 @@ void HitTestRunner::enter(int stage)
     switch (stage) {
     case StageTakePpp: {
         if (m_pppUl <= 0) {
-            fail(u8("\xe5\x90\xb8\xe6\xa0\xb7\xe9\x87\x8f\xe6\x97\xa0\xe6\x95\x88"));
+            fail(u8("吸样量无效"));
             return;
         }
         if (m_cups[0] < 0) {
-            fail(u8("\xe6\xb2\xa1\xe6\x9c\x89\xe7\xa9\xba\xe8\xaf\x95\xe6\x9d\xaf"));
+            fail(u8("没有空试杯"));
             return;
         }
         m_cupHole = m_cups[0];
@@ -2241,10 +2247,10 @@ void HitTestRunner::enter(int stage)
                 && m_lanes.at(m_motionLane).pppSucked;
         if (pppAlreadySucked) {
             m_cupFilled[0] = true;
-            publish(u8("\xe5\x8a\xa0\xe6\xa0\xb7"));
+            publish(u8("加样"));
             enter(StageGripPpp);
         } else {
-            publish(u8("\xe5\x8a\xa0\xe6\xa0\xb7"));
+            publish(u8("加样"));
             enter(StageSuckPpp);
         }
         break;
@@ -2256,7 +2262,7 @@ void HitTestRunner::enter(int stage)
         if (!bloodPoint(m_jobs.at(m_sampleIndex).pppHole, suck, &err)
                 || !trayPoint(m_cupHole, MOTOR_BLOOD_INDEX, spit, &err)
                 || !buildBloodTransfer(suck, spit, m_pppUl, &err)) {
-            fail(err.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : err);
+            fail(err.isEmpty() ? u8("坐标无效") : err);
             return;
         }
         sendAt(0);
@@ -2266,7 +2272,7 @@ void HitTestRunner::enter(int stage)
     case StageGripMix: {
         QString err;
         if (!buildGrip(&err)) {
-            fail(err.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : err);
+            fail(err.isEmpty() ? u8("坐标无效") : err);
             return;
         }
         sendAt(0);
@@ -2281,7 +2287,7 @@ void HitTestRunner::enter(int stage)
             if (stage == StageAbortThrow)
                 startAbortHome();
             else
-                fail(err.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : err);
+                fail(err.isEmpty() ? u8("坐标无效") : err);
             return;
         }
         sendAt(0);
@@ -2291,7 +2297,7 @@ void HitTestRunner::enter(int stage)
         QString err;
         if (!buildReturnPppCup(&err)) {
             m_cupInChannel = false;
-            fail(err.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : err);
+            fail(err.isEmpty() ? u8("坐标无效") : err);
             return;
         }
         sendAt(0);
@@ -2300,11 +2306,11 @@ void HitTestRunner::enter(int stage)
     case StageWashPpp:
     case StageWashPrp: {
         if (!GlobalData::cleaningFluidCoversNextUse(1)) {
-            fail(u8("\xe6\xb8\x85\xe6\xb4\x97\xe6\xb6\xb2S1\xe4\xb8\x8d\xe5\xa4\x9f\xe5\xae\x8c\xe6\x88\x90\xe6\x9c\xac\xe6\xac\xa1\xe6\xb8\x85\xe6\xb4\x97\xef\xbc\x8c\xe8\xaf\xb7\xe6\x9b\xb4\xe6\x8d\xa2\xe5\x90\x8e\xe5\x86\x8d\xe7\xbb\xa7\xe7\xbb\xad"));
+            fail(u8("清洗液S1不够完成本次清洗，请更换后再继续"));
             return;
         }
         if (!buildWashBlood()) {
-            fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8"));
+            fail(u8("动作异常"));
             return;
         }
         sendAt(0);
@@ -2312,11 +2318,11 @@ void HitTestRunner::enter(int stage)
     }
     case StageWashSerum: {
         if (!GlobalData::cleaningFluidCoversNextUse(0)) {
-            fail(u8("\xe6\xb8\x85\xe6\xb4\x97\xe6\xb6\xb2S1\xe4\xb8\x8d\xe5\xa4\x9f\xe5\xae\x8c\xe6\x88\x90\xe6\x9c\xac\xe6\xac\xa1\xe6\xb8\x85\xe6\xb4\x97\xef\xbc\x8c\xe8\xaf\xb7\xe6\x9b\xb4\xe6\x8d\xa2\xe5\x90\x8e\xe5\x86\x8d\xe7\xbb\xa7\xe7\xbb\xad"));
+            fail(u8("清洗液S1不够完成本次清洗，请更换后再继续"));
             return;
         }
         if (!buildWashReagent()) {
-            fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8"));
+            fail(u8("动作异常"));
             return;
         }
         sendAt(0);
@@ -2324,11 +2330,11 @@ void HitTestRunner::enter(int stage)
     }
     case StageWashReagent: {
         if (!GlobalData::cleaningFluidCoversNextUse(0)) {
-            fail(u8("\xe6\xb8\x85\xe6\xb4\x97\xe6\xb6\xb2S1\xe4\xb8\x8d\xe5\xa4\x9f\xe5\xae\x8c\xe6\x88\x90\xe6\x9c\xac\xe6\xac\xa1\xe6\xb8\x85\xe6\xb4\x97\xef\xbc\x8c\xe8\xaf\xb7\xe6\x9b\xb4\xe6\x8d\xa2\xe5\x90\x8e\xe5\x86\x8d\xe7\xbb\xa7\xe7\xbb\xad"));
+            fail(u8("清洗液S1不够完成本次清洗，请更换后再继续"));
             return;
         }
         if (!buildWashReagent()) {
-            fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8"));
+            fail(u8("动作异常"));
             return;
         }
         sendAt(0);
@@ -2336,8 +2342,8 @@ void HitTestRunner::enter(int stage)
     }
     case StageTakeMix: {
         if (m_mixIndex >= m_mix.size()) {
-            publish(u8("\xe5\xae\x8c\xe6\x88\x90"), QString(), nowText());
-            closeRun(u8("\xe5\xae\x8c\xe6\x88\x90"));
+            publish(u8("完成"), QString(), nowText());
+            closeRun(u8("完成"));
             setStir(false);
             if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
                 captureMotionLane();
@@ -2354,11 +2360,11 @@ void HitTestRunner::enter(int stage)
         }
         const HitMixSpec *mix = currentMix();
         if (!mix || (mix->serumUl <= 0 && mix->prpUl <= 0 && mix->reagentUl <= 0)) {
-            fail(u8("\xe5\x90\xb8\xe6\xa0\xb7\xe9\x87\x8f\xe6\x97\xa0\xe6\x95\x88"));
+            fail(u8("吸样量无效"));
             return;
         }
         if (m_mixIndex + 1 >= HitCupSlots || m_cups[m_mixIndex + 1] < 0) {
-            fail(u8("\xe6\xb2\xa1\xe6\x9c\x89\xe7\xa9\xba\xe8\xaf\x95\xe6\x9d\xaf"));
+            fail(u8("没有空试杯"));
             return;
         }
         m_cupHole = m_cups[m_mixIndex + 1];
@@ -2372,11 +2378,11 @@ void HitTestRunner::enter(int stage)
     case StagePrepPrp: {
         const HitMixSpec *mix = currentMix();
         if (!mix || mix->prpUl <= 0) {
-            fail(u8("\xe5\x90\xb8\xe6\xa0\xb7\xe9\x87\x8f\xe6\x97\xa0\xe6\x95\x88"));
+            fail(u8("吸样量无效"));
             return;
         }
         if (m_cups[1] < 0) {
-            fail(u8("\xe6\xb2\xa1\xe6\x9c\x89\xe7\xa9\xba\xe8\xaf\x95\xe6\x9d\xaf"));
+            fail(u8("没有空试杯"));
             return;
         }
         m_cupHole = m_cups[1];
@@ -2387,17 +2393,17 @@ void HitTestRunner::enter(int stage)
         if (!bloodPoint(displayHole, suck, &err)
                 || !trayPoint(m_cupHole, MOTOR_BLOOD_INDEX, spit, &err)
                 || !buildBloodTransfer(suck, spit, mix->prpUl, &err, true)) {
-            fail(err.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : err);
+            fail(err.isEmpty() ? u8("坐标无效") : err);
             return;
         }
-        publish(u8("\xe5\x8a\xa0\xe6\xa0\xb7"));
+        publish(u8("加样"));
         sendAt(0);
         break;
     }
     case StageSuckSerum: {
         const HitMixSpec *mix = currentMix();
         if (!mix) {
-            fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8"));
+            fail(u8("动作异常"));
             return;
         }
         const int pppHole = m_jobs.at(m_sampleIndex).pppHole;
@@ -2409,12 +2415,12 @@ void HitTestRunner::enter(int stage)
         if (!bloodPoint(serumHole, bloodSuck, &err)) {
             QLOG_ERROR() << "HIT serum suck blood coordinate missing PPP" << pppHole
                          << "serum hole" << serumHole;
-            fail(u8("\xe8\xa1\x80\xe6\xb8\x85\xe5\xad\x94\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88"));
+            fail(u8("血清孔坐标无效"));
             return;
         }
         if (!trayPoint(m_cupHole, MOTOR_BLOOD_INDEX, bloodSpit, &err)) {
             QLOG_ERROR() << "HIT serum spit blood coordinate missing cup" << m_cupHole;
-            fail(u8("\xe8\xaf\x95\xe6\x9d\xaf\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88"));
+            fail(u8("试杯坐标无效"));
             return;
         }
         const QPoint suck(bloodSuck.x(), bloodSuck.y() + m_serumSuckOffsetY);
@@ -2423,7 +2429,7 @@ void HitTestRunner::enter(int stage)
                     << "blood suck" << bloodSuck << "XY" << suck
                     << "cup" << m_cupHole << "blood spit" << bloodSpit << "XY" << spit;
         if (!buildSerumTransfer(suck, spit, mix->serumUl, &err)) {
-            fail(err.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : err);
+            fail(err.isEmpty() ? u8("坐标无效") : err);
             return;
         }
         sendAt(0);
@@ -2432,7 +2438,7 @@ void HitTestRunner::enter(int stage)
     case StageSuckPrp: {
         const HitMixSpec *mix = currentMix();
         if (!mix) {
-            fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8"));
+            fail(u8("动作异常"));
             return;
         }
         const int displayHole = m_jobs.at(m_sampleIndex).pppHole + 2;
@@ -2442,7 +2448,7 @@ void HitTestRunner::enter(int stage)
         if (!bloodPoint(displayHole, suck, &err)
                 || !trayPoint(m_cupHole, MOTOR_BLOOD_INDEX, spit, &err)
                 || !buildBloodTransfer(suck, spit, mix->prpUl, &err, true)) {
-            fail(err.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : err);
+            fail(err.isEmpty() ? u8("坐标无效") : err);
             return;
         }
         sendAt(0);
@@ -2451,7 +2457,7 @@ void HitTestRunner::enter(int stage)
     case StageSuckReagent: {
         const HitMixSpec *mix = currentMix();
         if (!mix) {
-            fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8"));
+            fail(u8("动作异常"));
             return;
         }
         if (mix->reagentUl <= 0) {
@@ -2464,7 +2470,7 @@ void HitTestRunner::enter(int stage)
         if (!reagentPoint(mix->reagentHole, suck, &err)
                 || !channelReagentPoint(spit, &err)
                 || !buildReagentTransfer(suck, spit, mix->reagentUl, mix->reagentType, &err)) {
-            fail(err.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : err);
+            fail(err.isEmpty() ? u8("坐标无效") : err);
             return;
         }
         sendAt(0);
@@ -2484,7 +2490,7 @@ void HitTestRunner::enter(int stage)
     case StageResumeHome:
         stopAllStir();
         if (!buildHome()) {
-            cleanup(u8("\xe6\x8e\x89\xe7\xba\xbf\xe7\xbb\xad\xe6\xb5\x8b\xe5\x9b\x9e\xe5\x8e\x9f\xe7\x82\xb9\xe6\x8c\x87\xe4\xbb\xa4\xe7\x94\x9f\xe6\x88\x90\xe5\xa4\xb1\xe8\xb4\xa5"));
+            cleanup(u8("掉线续测回原点指令生成失败"));
             return;
         }
         sendAt(0);
@@ -2558,7 +2564,7 @@ void HitTestRunner::onBatchDone()
         return;
     if (m_cancelRequested && m_stage != StageAbortThrow && m_stage != StageAbortHome
             && m_stage != StageHome) {
-        fail(u8("\xe7\x94\xa8\xe6\x88\xb7\xe5\x8f\x96\xe6\xb6\x88"));
+        fail(u8("用户取消"));
         return;
     }
     if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
@@ -2618,7 +2624,7 @@ void HitTestRunner::onBatchDone()
             MainWindow *mw = FullyAutomatedPlatelets::mainWindow();
             m_pppSeq = mw ? mw->getChannelPositiveFilterSeq(static_cast<quint8>(channel1())) : 0;
         }
-        showMotion(QString::fromUtf8("\xe8\xaf\xbbPPP"));
+        showMotion(QString::fromUtf8("读PPP"));
         armTimer(TimerPppWait, 5000, false);
         break;
     case StageThrowPpp:
@@ -2753,8 +2759,8 @@ void HitTestRunner::onBatchDone()
             if (jobFinished) {
                 m_sampleIndex = jobIndex;
                 m_runId = lane.runId;
-                publish(u8("\xe5\xae\x8c\xe6\x88\x90"), QString(), nowText());
-                closeRun(u8("\xe5\xae\x8c\xe6\x88\x90"));
+                publish(u8("完成"), QString(), nowText());
+                closeRun(u8("完成"));
             }
         }
         m_motionLane = -1;
@@ -2763,7 +2769,7 @@ void HitTestRunner::onBatchDone()
         pump();
         break;
     default:
-        fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8"));
+        fail(u8("动作异常"));
         break;
     }
 }
@@ -2795,11 +2801,11 @@ void HitTestRunner::onSerial(const QStringList &recv)
 
     QString err;
     if (!GlobalData::commandStatus(runStatus, err)) {
-        fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8 ") + err);
+        fail(u8("动作异常 ") + err);
         return;
     }
     if (m_cancelRequested) {
-        fail(u8("\xe7\x94\xa8\xe6\x88\xb7\xe5\x8f\x96\xe6\xb6\x88"));
+        fail(u8("用户取消"));
         return;
     }
 
@@ -2854,7 +2860,7 @@ void HitTestRunner::onSerial(const QStringList &recv)
                 if (gripping)
                     requestGrabPrompt();
                 else
-                    fail(u8("\xe6\x9c\xaa\xe6\x8a\x93\xe5\x88\xb0\xe8\xaf\x95\xe7\xae\xa1"));
+                    fail(u8("未抓到试管"));
                 return;
             }
             ++m_deepen;
@@ -2863,7 +2869,7 @@ void HitTestRunner::onSerial(const QStringList &recv)
                 if (gripping)
                     requestGrabPrompt();
                 else
-                    fail(u8("\xe6\x9c\xaa\xe6\x8a\x93\xe5\x88\xb0\xe8\xaf\x95\xe7\xae\xa1"));
+                    fail(u8("未抓到试管"));
                 return;
             }
             const int down = m_grabDownMm + m_deepen;
@@ -2876,7 +2882,7 @@ void HitTestRunner::onSerial(const QStringList &recv)
                 if (gripping)
                     requestGrabPrompt();
                 else
-                    fail(u8("\xe6\x9c\xaa\xe6\x8a\x93\xe5\x88\xb0\xe8\xaf\x95\xe7\xae\xa1"));
+                    fail(u8("未抓到试管"));
                 return;
             }
             m_expectIndex = static_cast<quint8>(deepen.at(GET_COMMAND_INDEX));
@@ -3003,7 +3009,7 @@ void HitTestRunner::readPpp()
         lane.pppMeasured = true;
     }
     savePpp();
-    publish(u8("\xe5\x8a\xa0\xe6\xa0\xb7"), QString(), QString(), QString::number(value));
+    publish(u8("加样"), QString(), QString(), QString::number(value));
     QLOG_INFO() << "HIT PPP" << value;
     bool allPppReady = true;
     if (m_motionLane >= 0 && m_motionLane < m_lanes.size()) {
@@ -3026,7 +3032,7 @@ void HitTestRunner::readPrp0()
 {
     const HitMixSpec *mix = currentMix();
     if (!mix) {
-        fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8"));
+        fail(u8("动作异常"));
         return;
     }
     const int value = readChannel();
@@ -3057,7 +3063,7 @@ void HitTestRunner::recordTick()
 {
     const HitMixSpec *mix = currentMix();
     if (!mix) {
-        fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8"));
+        fail(u8("动作异常"));
         return;
     }
     const int value = readChannel();
@@ -3082,7 +3088,7 @@ void HitTestRunner::finishRecord()
     m_timer->stop();
     const HitMixSpec *mix = currentMix();
     if (!mix) {
-        fail(u8("\xe5\x8a\xa8\xe4\xbd\x9c\xe5\xbc\x82\xe5\xb8\xb8"));
+        fail(u8("动作异常"));
         return;
     }
     const double pct = m_peakPercent;
@@ -3134,7 +3140,7 @@ void HitTestRunner::requestGrabPrompt()
     m_homeGripBeforePrompt = true;
     m_phase = PhaseAck;
     m_expectIndex = expect;
-    showMotion(QString::fromUtf8("\xe6\x8a\x93\xe6\x89\x8b\xe5\xa4\x8d\xe4\xbd\x8d"));
+    showMotion(QString::fromUtf8("抓手复位"));
     QByteArrayList one;
     one.append(reset);
     emit sendOrderList(one, QStringLiteral("HIT"));
@@ -3146,7 +3152,7 @@ void HitTestRunner::promptGrab()
         return;
     QWidget *parent = FullyAutomatedPlatelets::mainWindow();
     QDialog dlg(parent);
-    dlg.setWindowTitle(u8("\xe6\x8a\x93\xe6\x9d\xaf\xe5\xa4\xb1\xe8\xb4\xa5"));
+    dlg.setWindowTitle(u8("抓杯失败"));
     dlg.setModal(true);
     dlg.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
     dlg.setWindowModality(Qt::ApplicationModal);
@@ -3169,36 +3175,36 @@ void HitTestRunner::promptGrab()
     body->setContentsMargins(22, 18, 22, 0);
     body->setSpacing(14);
     mainLayout->addLayout(body);
-    QLabel *title = new QLabel(u8("\xe6\x8a\x93\xe6\x9d\xaf\xe5\xa4\xb1\xe8\xb4\xa5"), &dlg);
+    QLabel *title = new QLabel(u8("抓杯失败"), &dlg);
     title->setStyleSheet(QString::fromUtf8(
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 24px; color: #1a4d6b;"
+        "QLabel { font-family: '楷体'; font-size: 24px; color: #1a4d6b;"
         " background: transparent; border: none; }"));
     body->addWidget(title);
     QLabel *message = new QLabel(
-        u8(           "\xe8\xb4\x9f\xe5\x8e\x8b\xe6\xb2\xa1\xe5\x88\xb0\xef\xbc\x8c\xe5\xb7\xb2\xe7\xbb\x8f\xe5\x86\x8d\xe5\xbe\x80\xe4\xb8\x8b\xe5\x90\xb8\xe4\xba\x86"
-           "3\xe6\xac\xa1\xef\xbc\x8c\xe8\xbf\x98\xe6\x98\xaf\xe6\xb2\xa1\xe6\x8a\x93\xe5\x88\xb0\xe8\xaf\x95\xe7\xae\xa1\xe3\x80\x82\n"
-           "\xe6\x8a\x93\xe6\x89\x8b\xe5\xb7\xb2\xe7\xbb\x8f\xe6\x8a\xac\xe8\xb5\xb7\xe3\x80\x82\n"
-           "\xe9\x87\x8d\xe8\xaf\x95\xe4\xbc\x9a\xe4\xbb\x8e\xe8\xbf\x99\xe5\x8f\xaa\xe6\x9d\xaf\xe5\xad\x90\xe5\x86\x8d\xe6\x8a\x93\xe4\xb8\x80\xe6\xac\xa1\xe3\x80\x82\n"
-           "\xe6\x94\xbe\xe5\xbc\x83\xe5\x90\x8e\xe8\xbf\x99\xe5\x8f\xaa\xe7\xa9\xba\xe8\xaf\x95\xe7\xae\xa1\xe9\x80\x80\xe5\x9b\x9e\xef\xbc\x8c\xe4\xbb\xaa\xe5\x99\xa8\xe5\x9b\x9e\xe5\x8e\x9f\xe7\x82\xb9\xe3\x80\x82"),
+        u8(           "负压没到，已经再往下吸了"
+           "3次，还是没抓到试管。\n"
+           "抓手已经抬起。\n"
+           "重试会从这只杯子再抓一次。\n"
+           "放弃后这只空试管退回，仪器回原点。"),
         &dlg);
     message->setWordWrap(true);
     message->setMinimumWidth(400);
     message->setStyleSheet(QString::fromUtf8(
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 16px; color: #2c3a48;"
+        "QLabel { font-family: '楷体'; font-size: 16px; color: #2c3a48;"
         " background: transparent; border: none; }"));
     body->addWidget(message);
 
     QHBoxLayout *buttons = new QHBoxLayout();
     buttons->setSpacing(12);
     buttons->addStretch();
-    QPushButton *giveUp = new QPushButton(u8("\xe6\x94\xbe\xe5\xbc\x83"), &dlg);
-    QPushButton *again = new QPushButton(u8("\xe9\x87\x8d\xe8\xaf\x95"), &dlg);
+    QPushButton *giveUp = new QPushButton(u8("放弃"), &dlg);
+    QPushButton *again = new QPushButton(u8("重试"), &dlg);
     again->setDefault(true);
     giveUp->setCursor(Qt::PointingHandCursor);
     again->setCursor(Qt::PointingHandCursor);
     giveUp->setStyleSheet(QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 18px;"
+        "  font-family: '楷体'; font-size: 18px;"
         "  min-width: 96px; min-height: 40px; padding: 0 8px;"
         "  border: 1px solid #b7c5d3; border-radius: 8px;"
         "  background: #ffffff; color: #2c3a48;"
@@ -3206,7 +3212,7 @@ void HitTestRunner::promptGrab()
         "QPushButton:hover { background: #f4f8fb; border-color: #8aa4be; }"));
     again->setStyleSheet(QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 18px;"
+        "  font-family: '楷体'; font-size: 18px;"
         "  min-width: 96px; min-height: 40px; padding: 0 8px;"
         "  border: 1px solid #4a7ab5; border-radius: 8px;"
         "  background: #4a7ab5; color: white;"
@@ -3225,7 +3231,7 @@ void HitTestRunner::promptGrab()
         return;
     if (m_cancelRequested) {
         m_promptingGrab = false;
-        fail(u8("\xe7\x94\xa8\xe6\x88\xb7\xe5\x8f\x96\xe6\xb6\x88"));
+        fail(u8("用户取消"));
         return;
     }
     m_promptingGrab = false;
@@ -3234,7 +3240,7 @@ void HitTestRunner::promptGrab()
         enter(m_stage);
         return;
     }
-    fail(u8("\xe6\x9c\xaa\xe6\x8a\x93\xe5\x88\xb0\xe8\xaf\x95\xe7\xae\xa1"));
+    fail(u8("未抓到试管"));
 }
 
 void HitTestRunner::fail(const QString &why)
@@ -3266,8 +3272,8 @@ void HitTestRunner::fail(const QString &why)
     m_phase = PhaseIdle;
     if (m_failText.isEmpty())
         m_failText = why;
-    const QString stopStatus = m_cancelled ? u8("\xe5\xb7\xb2\xe5\x8f\x96\xe6\xb6\x88")
-                                           : u8("\xe5\xa4\xb1\xe8\xb4\xa5");
+    const QString stopStatus = m_cancelled ? u8("已取消")
+                                           : u8("失败");
     if (m_sampleIndex >= 0 && m_sampleIndex < m_jobs.size()) {
         publish(stopStatus, QString(), nowText());
         closeRun(stopStatus);
@@ -3394,9 +3400,9 @@ void HitTestRunner::onAckTimeout()
     m_pos = -1;
     m_batch.clear();
     if (m_cancelRequested)
-        fail(u8("\xe7\x94\xa8\xe6\x88\xb7\xe5\x8f\x96\xe6\xb6\x88"));
+        fail(u8("用户取消"));
     else
-        fail(u8("\xe4\xb8\xbb\xe6\x9d\xbf\xe5\xba\x94\xe7\xad\x94\xe8\xb6\x85\xe6\x97\xb6"));
+        fail(u8("主板应答超时"));
 }
 
 void HitTestRunner::cleanup(const QString &message)
@@ -3426,8 +3432,8 @@ void HitTestRunner::cleanup(const QString &message)
         m_service->stop();
     cglobal::g_hitTesting = false;
     if (m_failed || m_cancelled) {
-        const QString stopStatus = m_cancelled ? u8("\xe5\xb7\xb2\xe5\x8f\x96\xe6\xb6\x88")
-                                               : u8("\xe5\xa4\xb1\xe8\xb4\xa5");
+        const QString stopStatus = m_cancelled ? u8("已取消")
+                                               : u8("失败");
         for (int i = 0; i < m_lanes.size(); ++i) {
             HitLane &lane = m_lanes[i];
             if (!lane.started || lane.finished || lane.runId < 0)
@@ -3446,7 +3452,7 @@ void HitTestRunner::cleanup(const QString &message)
         mw->showHitMotionStatus(QString());
     QString text = message;
     if (text.isEmpty() && !m_dbReady)
-        text = u8("\xe6\x95\xb0\xe6\x8d\xae\xe5\xba\x93\xe6\x9c\xaa\xe5\x86\x99\xe5\x85\xa5\xef\xbc\x8c\xe7\xbb\x93\xe6\x9e\x9c\xe7\x95\x99\xe5\x9c\xa8\xe8\xa1\xa8\xe6\xa0\xbc");
+        text = u8("数据库未写入，结果留在表格");
     emit runFinished(text);
 }
 
@@ -3562,7 +3568,7 @@ void HitTestRunner::startIncubate()
     if (m_mixIndex == 0 && lane.addStartMs >= 0 && m_clock && m_clock->isValid())
         addElapsed = m_clock->elapsed() - lane.addStartMs;
     const QString mixKey = mix ? QString::fromLatin1(mix->key) : QString();
-    logHitSchedule(u8("\xe8\xbf\x9b\xe5\x85\xa5\xe9\xa2\x84\xe5\xad\xb5 \xe6\xa0\xb7\xe6\x9c\xac %1 \xe9\x80\x9a\xe9\x81\x93 %2 \xe9\xa1\xb9\xe7\x9b\xae %3 \xe9\xa2\x84\xe5\xad\xb5 %4 \xe7\xa7\x92 \xe8\xae\xb0\xe5\xbd\x95 %5 \xe5\x88\x86\xe9\x92\x9f \xe5\xae\x9e\xe9\x99\x85\xe5\x8a\xa0\xe6\xa0\xb7 %6 ms \xe5\x8a\xa0\xe6\xa0\xb7\xe9\xa2\x84\xe7\xae\x97 %7 ms")
+    logHitSchedule(u8("进入预孵 样本 %1 通道 %2 项目 %3 预孵 %4 秒 记录 %5 分钟 实际加样 %6 ms 加样预算 %7 ms")
                    .arg(m_sampleIndex >= 0 && m_sampleIndex < m_jobs.size()
                         ? m_jobs.at(m_sampleIndex).sampleId : QString())
                    .arg(channel1())
@@ -3571,7 +3577,7 @@ void HitTestRunner::startIncubate()
                    .arg(mix ? mix->recordMin : 0)
                    .arg(addElapsed)
                    .arg(placeNewSampleMs()));
-    showMotion(mixAction(QString::fromUtf8("\xe5\xad\xb5\xe8\x82\xb2")));
+    showMotion(mixAction(QString::fromUtf8("孵育")));
     releaseForWait(TimerIncubate, remain);
 }
 
@@ -3630,7 +3636,7 @@ void HitTestRunner::beginStableWait()
     MainWindow *mw = FullyAutomatedPlatelets::mainWindow();
     m_pppSeq = mw ? mw->getChannelPositiveFilterSeq(static_cast<quint8>(channel1())) : 0;
     m_readRetry = 0;
-    showMotion(mixAction(QString::fromUtf8("\xe8\xaf\xbbPRP0")));
+    showMotion(mixAction(QString::fromUtf8("读PRP0")));
     releaseForWait(TimerStable, 1000);
 }
 
@@ -3667,13 +3673,13 @@ bool HitTestRunner::claimCup(QString *err)
     CustomCreatSql *sql = FullyAutomatedPlatelets::pinstancesqlData();
     if (!sql) {
         if (err)
-            *err = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe7\xa9\xba\xe8\xaf\x95\xe6\x9d\xaf");
+            *err = u8("没有空试杯");
         return false;
     }
     quint8 loc = 0;
     if (sql->inquire_test_free_tube_status(loc) <= 0) {
         if (err)
-            *err = u8("\xe6\xb2\xa1\xe6\x9c\x89\xe7\xa9\xba\xe8\xaf\x95\xe6\x9d\xaf");
+            *err = u8("没有空试杯");
         return false;
     }
     m_cupHole = loc;
@@ -3719,7 +3725,7 @@ bool HitTestRunner::planCups(QString *reason)
     quint8 ignored = 0;
     const int freeCount = sql ? sql->inquire_test_free_tube_status(ignored) : 0;
     const int need = m_jobs.size() + m_lanes.size();
-    const QString shortage = u8("\xe7\xa9\xba\xe8\xaf\x95\xe7\xae\xa1\xe4\xb8\x8d\xe8\xb6\xb3\xef\xbc\x8c\xe5\xbd\x93\xe5\x89\x8d\xe7\xa9\xba\xe9\x97\xb2%1\xe4\xb8\xaa\xef\xbc\x8c\xe6\x9c\xac\xe6\xac\xa1\xe9\x9c\x80\xe8\xa6\x81%2\xe4\xb8\xaa\xef\xbc\x88\xe6\xaf\x8f\xe4\xb8\xaa\xe6\xa0\xb7\xe6\x9c\xac" "1" "\xe4\xb8\xaaPPP\xe6\x9d\xaf\xe5\x8a\xa0\xe6\xaf\x8f\xe4\xb8\xaa\xe9\xa1\xb9\xe7\x9b\xae" "1" "\xe4\xb8\xaa\xe5\x8f\x8d\xe5\xba\x94\xe6\x9d\xaf\xef\xbc\x89")
+    const QString shortage = u8("空试管不足，当前空闲%1个，本次需要%2个（每个样本" "1" "个PPP杯加每个项目" "1" "个反应杯）")
             .arg(freeCount).arg(need);
     if (!sql || freeCount < need) {
         if (reason)
@@ -3934,13 +3940,13 @@ bool HitTestRunner::bloodPoint(int displayHole, QPoint &out, QString *err) const
     out = QPoint();
     if (displayHole <= 0 || displayHole > 255) {
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     SingletonAxis::bloodSampleZonePos(READ_OPERRAT, static_cast<quint8>(displayHole - 1), out);
     if (!pointOk(out)) {
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     return true;
@@ -3951,13 +3957,13 @@ bool HitTestRunner::trayPoint(int hole, quint8 needle, QPoint &out, QString *err
     out = QPoint();
     if (hole < 0 || hole > 255) {
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     SingletonAxis::testTaryZoneAxisPos(READ_OPERRAT, static_cast<quint8>(hole), needle, out);
     if (!pointOk(out)) {
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     return true;
@@ -3969,13 +3975,13 @@ bool HitTestRunner::channelReagentPoint(QPoint &out, QString *err) const
     const int ch0 = channel1() - 1;
     if (ch0 < 0 || ch0 > 255) {
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     SingletonAxis::chnZoneAxisPos(READ_OPERRAT, static_cast<quint8>(ch0), MOTOR_REAGNET_INDEX, out);
     if (!pointOk(out)) {
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     return true;
@@ -3986,13 +3992,13 @@ bool HitTestRunner::reagentPoint(int index, QPoint &out, QString *err) const
     out = QPoint();
     if (index < 0 || index > 9) {
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     SingletonAxis::reagetZoneAxisPos(READ_OPERRAT, static_cast<quint8>(index), out);
     if (!pointOk(out)) {
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     return true;
@@ -4005,7 +4011,7 @@ bool HitTestRunner::buildBloodTransfer(const QPoint &suck, const QPoint &spit, i
     auto &ini = INI_File();
     if (!dll || !pointOk(suck) || !pointOk(spit)) {
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     const int failH = ini.GetFailedLinqueHigh();
@@ -4020,7 +4026,7 @@ bool HitTestRunner::buildBloodTransfer(const QPoint &suck, const QPoint &spit, i
     QLOG_INFO() << (prp ? "HIT PRP" : "HIT PPP") << "ul" << ul << "ratio" << ratio << "steps" << steps;
     if (failH <= 0 || tubeDown <= 0 || steps <= 0) {
         if (err)
-            *err = u8("\xe4\xb8\x8b\xe9\x99\x8d\xe9\xab\x98\xe5\xba\xa6\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("下降高度无效");
         return false;
     }
 
@@ -4077,7 +4083,7 @@ bool HitTestRunner::buildSerumTransfer(const QPoint &bloodSuck, const QPoint &bl
     const QPoint spit = bloodSpit;
     if (!dll || !pointOk(suck) || !pointOk(spit)) {
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     const int failH = m_serumFailHighMm;
@@ -4090,7 +4096,7 @@ bool HitTestRunner::buildSerumTransfer(const QPoint &bloodSuck, const QPoint &bl
         absPos = 7200;
     if (failH <= 0 || tubeDown <= 0 || steps <= 0 || !pointOk(suck) || !pointOk(spit)) {
         if (err)
-            *err = u8("\xe4\xb8\x8b\xe9\x99\x8d\xe9\xab\x98\xe5\xba\xa6\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("下降高度无效");
         return false;
     }
     QLOG_INFO() << "HIT serum reagent needle suckOffsetY" << m_serumSuckOffsetY
@@ -4151,7 +4157,7 @@ bool HitTestRunner::buildReagentTransfer(const QPoint &suck, const QPoint &spit,
     auto &ini = INI_File();
     if (!dll || !pointOk(suck) || !pointOk(spit)) {
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     const int failH = ini.getFailedCleanLinqueReagNeedle();
@@ -4166,7 +4172,7 @@ bool HitTestRunner::buildReagentTransfer(const QPoint &suck, const QPoint &spit,
         absPos = 7200;
     if (failH <= 0 || tubeDown <= 0 || steps <= 0) {
         if (err)
-            *err = u8("\xe4\xb8\x8b\xe9\x99\x8d\xe9\xab\x98\xe5\xba\xa6\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("下降高度无效");
         return false;
     }
 
@@ -4246,7 +4252,7 @@ bool HitTestRunner::buildGrip(QString *err)
         QLOG_ERROR() << "HIT grip cup hand coordinate missing cup" << m_cupHole
                      << "channel" << channel1() << from;
         if (err)
-            *err = localErr.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : localErr;
+            *err = localErr.isEmpty() ? u8("坐标无效") : localErr;
         return false;
     }
     SingletonAxis::chnZoneAxisPos(READ_OPERRAT, static_cast<quint8>(ch0), MOTOR_HANDS_INDEX, to);
@@ -4257,7 +4263,7 @@ bool HitTestRunner::buildGrip(QString *err)
                      << "channel" << (ch0 + 1) << to
                      << "trayDown" << trayDown << "channelDown" << channelDown;
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     QByteArrayList cmds;
@@ -4272,7 +4278,7 @@ bool HitTestRunner::buildGrip(QString *err)
         m_batch[judgePos - 1].grabOpen = true;
     m_grabDownMm = trayDown;
     if (m_batch.isEmpty() && err)
-        *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+        *err = u8("坐标无效");
     return !m_batch.isEmpty();
 }
 
@@ -4282,7 +4288,7 @@ bool HitTestRunner::buildThrow(QString *err)
     const int ch0 = channel1() - 1;
     if (ch0 < 0) {
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     QVector<QByteArray> steps;
@@ -4305,7 +4311,7 @@ bool HitTestRunner::buildThrow(QString *err)
         m_batch[spitBackPos - 1].throwRelease = true;
     m_grabDownMm = INI_File()._gethandsdownheiht(static_cast<quint8>(ch0));
     if (m_batch.isEmpty() && err)
-        *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+        *err = u8("坐标无效");
     return !m_batch.isEmpty();
 }
 
@@ -4324,7 +4330,7 @@ bool HitTestRunner::buildReturnPppCup(QString *err)
         QLOG_ERROR() << "HIT return cup coordinate missing cup" << hole
                      << "channel" << channel1() << to;
         if (err)
-            *err = localErr.isEmpty() ? u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88") : localErr;
+            *err = localErr.isEmpty() ? u8("坐标无效") : localErr;
         return false;
     }
     SingletonAxis::chnZoneAxisPos(READ_OPERRAT, static_cast<quint8>(ch0), MOTOR_HANDS_INDEX, from);
@@ -4335,7 +4341,7 @@ bool HitTestRunner::buildReturnPppCup(QString *err)
                      << "cup" << hole << to
                      << "channelDown" << channelDown << "trayDown" << trayDown;
         if (err)
-            *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+            *err = u8("坐标无效");
         return false;
     }
     QByteArrayList cmds;
@@ -4351,7 +4357,7 @@ bool HitTestRunner::buildReturnPppCup(QString *err)
         m_batch[judgePos - 1].grabOpen = true;
     m_grabDownMm = channelDown;
     if (m_batch.isEmpty() && err)
-        *err = u8("\xe5\x9d\x90\xe6\xa0\x87\xe6\x97\xa0\xe6\x95\x88");
+        *err = u8("坐标无效");
     return !m_batch.isEmpty();
 }
 
@@ -4465,7 +4471,7 @@ void HitTestRunner::insertRun()
     query.addBindValue(channel);
     query.addBindValue(job.pppHole);
     query.addBindValue(m_startText);
-    query.addBindValue(u8("\xe6\xb5\x8b\xe8\xaf\x95\xe4\xb8\xad"));
+    query.addBindValue(u8("测试中"));
     if (!query.exec()) {
         QLOG_WARN() << "HIT insert" << query.lastError().text();
         return;

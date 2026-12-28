@@ -521,6 +521,12 @@ void ReplaceTheTestTubeTray::on_toolButton_clicked()
             { tr("性能测试启动失败"), tr("质控测试进行中!") }
         },
         {
+            FullyAutomatedPlatelets::pinstanceequipmentconfig()
+                && FullyAutomatedPlatelets::pinstanceequipmentconfig()->isAdRecording(),
+            { tr("性能测试启动失败"),
+              tr("正在记录通道AD值，请先在通道调光页停止记录后再开始测试!") }
+        },
+        {
             tablEmpty,
             {tr("性能测试启动失败"),tr("请先添加测试通道!")}
         }
@@ -547,14 +553,10 @@ void ReplaceTheTestTubeTray::on_toolButton_clicked()
     }
 
     // 血样孔下标 0、1，界面孔号是下标+1
-    QMessageBox placeBox(this);
-    placeBox.setIcon(QMessageBox::Information);
-    placeBox.setWindowTitle(tr("性能验证"));
-    placeBox.setText(tr("开始前请在血样孔放好：\n1号孔：蒸馏水\n2号孔：标准物"));
-    QPushButton *startBtn = placeBox.addButton(tr("开始"), QMessageBox::AcceptRole);
-    placeBox.addButton(tr("取消"), QMessageBox::RejectRole);
-    placeBox.exec();
-    if (placeBox.clickedButton() != startBtn) {
+    if (CustomMessageBox::question(this,
+            tr("性能验证"),
+            tr("开始前请在血样孔放好：\n1号孔：蒸馏水\n2号孔：标准物"),
+            QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok) {
         return;
     }
 

@@ -1537,7 +1537,7 @@ void Inquire_Sql_Info::InsertInqireResult(int Rows,quint8 Cols,QString Datastr)
 
 void Inquire_Sql_Info::CheckWhetherTestOrNot(QString &ResultCheck)
 {
-    const QString abnormal = QString::fromUtf8("\xe5\xbc\x82\xe5\xb8\xb8");
+    const QString abnormal = QString::fromUtf8("异常");
     const QString trimmed = ResultCheck.trimmed();
     if (!trimmed.isEmpty()) {
         const QStringList parts = trimmed.split(QLatin1Char(','));

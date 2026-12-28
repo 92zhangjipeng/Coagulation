@@ -9,6 +9,7 @@
 #include <QTextStream>
 #include <QDir>
 #include <QMessageBox>
+#include "custom_style/custommessagebox.h"
 #include <QCoreApplication>
 #include <ini_file.h>
 
@@ -237,7 +238,7 @@ void customPPPValue::loadSycninitPPPvalue(){
     }
 
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        QMessageBox::warning(this, "错误", "无法打开文件: " + filePath);
+        CustomMessageBox::warning(this, "错误", "无法打开文件: " + filePath);
         return;
     }
 
@@ -292,7 +293,7 @@ void customPPPValue::createDefaultCSVFile()
     QFile file(filePath);
 
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        QMessageBox::warning(this, "错误", "无法创建默认文件: " + filePath);
+        CustomMessageBox::warning(this, "错误", "无法创建默认文件: " + filePath);
         return;
     }
 
@@ -341,7 +342,7 @@ void customPPPValue::saveToCSVFile()
     QFile file(filePath);
 
     if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        QMessageBox::warning(this, "错误", "无法保存文件: " + filePath);
+        CustomMessageBox::warning(this, "错误", "无法保存文件: " + filePath);
         return;
     }
 
@@ -352,7 +353,7 @@ void customPPPValue::saveToCSVFile()
     }
 
     file.close();
-    //QMessageBox::information(this, "成功", "数据已成功保存");
+    //CustomMessageBox::information(this, "成功", "数据已成功保存");
 }
 
 void customPPPValue::onSaveButtonClicked()
@@ -414,7 +415,7 @@ void customPPPValue::saveParaini()
         double value = text.toDouble(&ok);
 
         if (!ok) {
-            QMessageBox::warning(this, "数据错误",
+            CustomMessageBox::warning(this, "数据错误",
                                 QString("参数 %1 的值无效: %2").arg(paramName).arg(text));
             dataValid = false;
             return 0.0;
@@ -458,7 +459,7 @@ void customPPPValue::saveParaini()
     }
 
     if (dataValid) {
-       QMessageBox::information(this, "成功", "配置参数保存成功！"); 
+       CustomMessageBox::information(this, "成功", "配置参数保存成功！"); 
     }
 }
 

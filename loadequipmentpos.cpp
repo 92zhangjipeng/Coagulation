@@ -1,4 +1,8 @@
-﻿#include "loadequipmentpos.h"  //导入仪器坐标
+﻿#ifdef _MSC_VER
+#pragma execution_character_set("utf-8")
+#endif
+
+#include "loadequipmentpos.h"  //导入仪器坐标
 #include "cglobal.h"
 #include "ini_file.h"
 #include "QsLog/include/QsLog.h"
@@ -2411,7 +2415,7 @@ void loadEquipmentPos::recvBloodPinq16data(const QStringList hexArry)
               if (localUl != kept)
                   ini.SetAbsorbWashingfluidX2(kept);
               QLOG_WARN() << QString::fromUtf8(
-                  "\xe6\xa0\xb7\xe6\x9c\xac\xe9\x92\x88\xe5\x90\xb8\xe6\xb8\x85\xe6\xb4\x97\xe6\xb6\xb2\xe8\xaf\xbb\xe5\x9b\x9e\xe6\x97\xa0\xe6\x95\x88\xef\xbc\x8c\xe4\xbf\x9d\xe7\x95\x99\xe6\x9c\xac\xe5\x9c\xb0")
+                  "样本针吸清洗液读回无效，保留本地")
                           << q16cleanbloodauckmm << kept;
           }
 
@@ -3151,7 +3155,7 @@ void loadEquipmentPos::recvReagentDataOther(const QStringList hexArry)
 				ini.SetAbsorbWashingfluidX1(static_cast<quint8>(qMax(0, washKept)));
 			if (washFromBoard < 1 || washFromBoard > 90) {
 				QLOG_WARN() << QString::fromUtf8(
-					"\xe8\xaf\x95\xe5\x89\x82\xe9\x92\x88\xe5\x90\xb8\xe6\xb8\x85\xe6\xb4\x97\xe6\xb6\xb2\xe8\xaf\xbb\xe5\x9b\x9e\xe6\x97\xa0\xe6\x95\x88\xef\xbc\x8c\xe4\xbf\x9d\xe7\x95\x99\xe6\x9c\xac\xe5\x9c\xb0")
+					"试剂针吸清洗液读回无效，保留本地")
 							<< washFromBoard << washKept;
 			}
 
@@ -3181,7 +3185,7 @@ void loadEquipmentPos::recvReagentDataOther(const QStringList hexArry)
 						localRatio = (localRatio <= 0.0) ? 1.0 : 2.0;
 					ini.setTypesReagentSuckRatio(kReagents[i], localRatio);
 					QLOG_WARN() << QString::fromUtf8(
-						"\xe5\x90\xb8\xe8\xaf\x95\xe5\x89\x82\xe7\xb3\xbb\xe6\x95\xb0\xe8\xaf\xbb\xe5\x9b\x9e\xe6\x97\xa0\xe6\x95\x88\xef\xbc\x8c\xe4\xbf\x9d\xe7\x95\x99\xe6\x9c\xac\xe5\x9c\xb0")
+						"吸试剂系数读回无效，保留本地")
 								<< i << raw << localRatio;
 				}
 			}

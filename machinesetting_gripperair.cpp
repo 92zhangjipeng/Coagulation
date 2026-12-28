@@ -13,12 +13,15 @@
 #include "custom_struct.h"
 
 #include <QMessageBox>
+#include "custom_style/custommessagebox.h"
 #include <QGridLayout>
 #include <QSpinBox>
 #include <QSizePolicy>
 #include <QTimer>
 #include <QVector>
 #include <QFrame>
+#include <QStyledItemDelegate>
+#include <QPainterPath>
 #include <QGroupBox>
 #include <QScrollArea>
 #include <QAbstractSpinBox>
@@ -188,6 +191,161 @@ bool gripperAirPushSample(QVector<int> &samples, int value, int *outAvg,
     return true;
 }
 
+
+/* 设置界面左侧导航：自绘圆角卡片选中态、分组标题与左侧强调条 */
+class SettingsNavDelegate : public QStyledItemDelegate
+{
+public:
+    explicit SettingsNavDelegate(QObject *parent = nullptr)
+        : QStyledItemDelegate(parent) {}
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        Q_UNUSED(option);
+        if (!index.isValid()) {
+            return QSize(190, 44);
+        }
+        const bool root = !index.parent().isValid();
+        const bool group = root && index.model()->hasChildren(index);
+        return QSize(190, group ? 36 : 46);
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override
+    {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+
+        const bool root = !index.parent().isValid();
+        const bool group = root && index.model()->hasChildren(index);
+        const bool selected = opt.state & QStyle::State_Selected;
+        const bool hover = opt.state & QStyle::State_MouseOver;
+        const bool enabled = opt.state & QStyle::State_Enabled;
+
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->setRenderHint(QPainter::TextAntialiasing, true);
+
+        const QRect r = opt.rect;
+        if (group) {
+            QFont f = opt.font;
+            f.setPixelSize(12);
+            f.setBold(true);
+            painter->setFont(f);
+            painter->setPen(selected ? QColor(QStringLiteral("#1F4E79"))
+                                     : QColor(QStringLiteral("#6A91AC")));
+            const QRect iconRect(r.left() + 16, r.center().y() - 8, 16, 16);
+            if (!opt.icon.isNull()) {
+                opt.icon.paint(painter, iconRect, Qt::AlignCenter,
+                               selected ? QIcon::Active : QIcon::Normal);
+            }
+            const QRect textRect(r.left() + 40, r.top(),
+                                 r.width() - 52, r.height());
+            const QString text = painter->fontMetrics().elidedText(
+                        opt.text, Qt::ElideRight, textRect.width());
+            painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, text);
+            painter->setPen(QColor(QStringLiteral("#DCE9F3")));
+            painter->drawLine(r.left() + 16, r.bottom() - 1, r.right() - 14, r.bottom() - 1);
+            painter->restore();
+            return;
+        }
+
+        const QRect card = root
+                ? r.adjusted(6, 2, -6, -2)
+                : r.adjusted(22, 2, -6, -2);
+        QPainterPath path;
+        path.addRoundedRect(QRectF(card), 10.0, 10.0);
+
+        if (selected) {
+            QPainterPath shadowPath;
+            shadowPath.addRoundedRect(QRectF(card).adjusted(0.5, 1.5, -0.5, -0.5), 10.0, 10.0);
+            painter->fillPath(shadowPath, QColor(31, 78, 121, 18));
+            painter->fillPath(path, QColor(QStringLiteral("#FFFFFF")));
+            painter->setPen(QPen(QColor(QStringLiteral("#B9DAEF")), 1.0));
+            painter->setBrush(Qt::NoBrush);
+            painter->drawPath(path);
+            QPainterPath bar;
+            bar.addRoundedRect(QRectF(card.left() + 1.0, card.top() + 9.0,
+                                      4.0, card.height() - 18.0), 2.0, 2.0);
+            painter->fillPath(bar, QColor(QStringLiteral("#2F80B7")));
+        } else if (hover && enabled) {
+            painter->fillPath(path, QColor(QStringLiteral("#E4F0FA")));
+            painter->setPen(QPen(QColor(QStringLiteral("#D2E3F0")), 1.0));
+            painter->setBrush(Qt::NoBrush);
+            painter->drawPath(path);
+        }
+
+        QFont f = opt.font;
+        f.setPixelSize(root ? 15 : 14);
+        f.setBold(selected);
+        painter->setFont(f);
+        const QFontMetrics fm(f);
+
+        const bool showIcon = !opt.icon.isNull();
+        const QRect iconRect(card.left() + (selected ? 14 : 12),
+                             card.center().y() - (root ? 10 : 9),
+                             root ? 20 : 18, root ? 20 : 18);
+        if (showIcon) {
+            opt.icon.paint(painter, iconRect, Qt::AlignCenter,
+                           selected ? QIcon::Selected : QIcon::Normal);
+        }
+        const int textLeft = showIcon ? iconRect.right() + 9 : card.left() + 14;
+        const QRect textRect(textLeft, card.top(),
+                             qMax(0, card.right() - textLeft - 10), card.height());
+        painter->setPen(selected ? QColor(QStringLiteral("#0F5B8C"))
+                                 : QColor(QStringLiteral("#234E6E")));
+        const QString text = fm.elidedText(opt.text, Qt::ElideRight, textRect.width());
+        painter->drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft, text);
+
+        painter->restore();
+    }
+};
+
+QString settingsNavStyleSheet()
+{
+    return QStringLiteral(
+        "QTreeWidget {"
+        " background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+        "   stop:0 #F7FBFE, stop:0.5 #EEF6FC, stop:1 #E5F1F9);"
+        " border: none;"
+        " border-right: 1px solid #D6E5F1;"
+        " outline: none;"
+        " padding: 10px 0px;"
+        "}"
+        "QTreeWidget::item {"
+        " background: transparent;"
+        " border: none;"
+        " padding: 0px;"
+        " margin: 0px;"
+        "}"
+        "QTreeWidget::branch {"
+        " background: transparent;"
+        " border-image: none;"
+        " image: none;"
+        "}");
+}
+
+void applySettingsNavStyle(QTreeWidget *tree)
+{
+    if (!tree) {
+        return;
+    }
+    tree->setMinimumWidth(212);
+    tree->setMaximumWidth(244);
+    tree->setIconSize(QSize(20, 20));
+    tree->setIndentation(0);
+    tree->setRootIsDecorated(false);
+    tree->setAnimated(true);
+    tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    tree->setStyleSheet(settingsNavStyleSheet());
+    if (tree->header()) {
+        tree->header()->setStretchLastSection(true);
+    }
+    if (!tree->property("customNavDelegate").toBool()) {
+        tree->setProperty("customNavDelegate", true);
+        tree->setItemDelegate(new SettingsNavDelegate(tree));
+    }
+}
 } // namespace
 
 void MachineSetting::setupGripperVacuumSimpleUi()
@@ -392,12 +550,12 @@ void MachineSetting::startGripperAirPoll(bool hold)
         return;
     }
     if (cglobal::g_StartTesting.load()) {
-        QMessageBox::information(this, gtr(u8"运行暂停"),
+        CustomMessageBox::information(this, gtr(u8"运行暂停"),
                                  gtr(u8"测试中不能开启抓手负压。"));
         return;
     }
     if (!cglobal::gserialConnecStatus.load()) {
-        QMessageBox::information(this, gtr(u8"未连接"),
+        CustomMessageBox::information(this, gtr(u8"未连接"),
                                  gtr(u8"请先连接仪器。"));
         return;
     }
@@ -542,13 +700,13 @@ void MachineSetting::askGripperAirApply()
         const int releaseFallback = emptyDump >= 0 ? emptyDump
                                                    : (m_liveReleaseAir >= 0 ? m_liveReleaseAir : emptyOrigin);
         if (holdFallback < 0 || releaseFallback < 0) {
-            QMessageBox::information(
+            CustomMessageBox::information(
                         this, gtr(u8"尚无读数"),
                         gtr(u8"请先完成仪器主动判定全流程, 或手动开/关负压等待稳定读数。"));
             return;
         }
         if (holdFallback >= releaseFallback) {
-            QMessageBox::warning(
+            CustomMessageBox::warning(
                         this, gtr(u8"参数异常"),
                         gtr(u8"吸住实测 %1 应低于空载实测 %2, 请重新判定。")
                         .arg(holdFallback).arg(releaseFallback));
@@ -610,7 +768,7 @@ void MachineSetting::sendGripperOriginSequence()
     QPoint origin(0, 0);
     SingletonAxis::GetInstance()->originPos(READ_OPERRAT, origin);
     if (origin.x() == 0 && origin.y() == 0) {
-        QMessageBox::warning(this, gtr(u8"下发失败"),
+        CustomMessageBox::warning(this, gtr(u8"下发失败"),
                              gtr(u8"原点坐标无效, 请先校准坐标。"));
         cancelGripperAirDetect();
         return;
@@ -652,7 +810,7 @@ void MachineSetting::sendGripperChannelGrabSequence()
                                   MOTOR_HANDS_INDEX, chAxis);
     const int grabH = INI_File()._gethandsdownheiht(kGripperAirCalibChannel);
     if ((chAxis.x() == 0 && chAxis.y() == 0) || grabH <= 0) {
-        QMessageBox::warning(this, gtr(u8"下发失败"),
+        CustomMessageBox::warning(this, gtr(u8"下发失败"),
                              gtr(u8"通道1抓手下降高度无效。"));
         cancelGripperAirDetect();
         return;
@@ -688,7 +846,7 @@ void MachineSetting::sendGripperDumpSequence()
     SingletonAxis::GetInstance()->throwTubeHolePos(READ_OPERRAT, throwAxis);
     const int throwH = INI_File()._gethandsdownthrowcpus();
     if (throwH <= 0 || (throwAxis.x() == 0 && throwAxis.y() == 0)) {
-        QMessageBox::warning(this, gtr(u8"下发失败"),
+        CustomMessageBox::warning(this, gtr(u8"下发失败"),
                              gtr(u8"弃杯区坐标或高度无效。"));
         cancelGripperAirDetect();
         return;
@@ -790,7 +948,7 @@ void MachineSetting::sendGripperCancelHoming()
 void MachineSetting::sendGripperDumpRetry()
 {
     if (m_gripperAirDumpRetry >= kGripperAirDumpMaxRetry) {
-        QMessageBox::warning(this, gtr(u8"下发失败"),
+        CustomMessageBox::warning(this, gtr(u8"下发失败"),
                              gtr(u8"弃杯阶段重试次数已达上限。"));
         cancelGripperAirDetect();
         return;
@@ -836,12 +994,12 @@ void MachineSetting::sendGripperReturnOriginAfterDetect()
 void MachineSetting::beginGripperAirDetect()
 {
     if (cglobal::g_StartTesting.load()) {
-        QMessageBox::information(this, gtr(u8"运行暂停"),
+        CustomMessageBox::information(this, gtr(u8"运行暂停"),
                                  gtr(u8"测试中不能开启抓手负压。"));
         return;
     }
     if (!cglobal::gserialConnecStatus.load()) {
-        QMessageBox::information(this, gtr(u8"未连接"),
+        CustomMessageBox::information(this, gtr(u8"未连接"),
                                  gtr(u8"请先连接仪器。"));
         return;
     }
@@ -850,12 +1008,12 @@ void MachineSetting::beginGripperAirDetect()
     SingletonAxis::chnZoneAxisPos(READ_OPERRAT, kGripperAirCalibChannel,
                                   MOTOR_HANDS_INDEX, ch1Axis);
     if (ch1Axis.x() == 0 && ch1Axis.y() == 0) {
-        QMessageBox::warning(this, gtr(u8"下发失败"),
+        CustomMessageBox::warning(this, gtr(u8"下发失败"),
                              gtr(u8"没有通道1坐标, 请先校准坐标。"));
         return;
     }
     if (INI_File()._gethandsdownheiht(kGripperAirCalibChannel) <= 0) {
-        QMessageBox::warning(this, gtr(u8"下发失败"),
+        CustomMessageBox::warning(this, gtr(u8"下发失败"),
                              gtr(u8"通道1抓手下降高度为0, 请先设置。"));
         return;
     }
@@ -945,7 +1103,7 @@ void MachineSetting::feedGripperAirSample(bool issuck, int airval)
             && m_gripperAirLockedHold < 0
             && m_gripperAirPhaseClock.elapsed() > kGripperAirGrabGiveUpMs) {
         cancelGripperAirDetect();
-        QMessageBox::information(
+        CustomMessageBox::information(
                     this, gtr(u8"没有抓到杯子"),
                     gtr(u8"通道1没有抓到杯子，不丢杯。抓手、试剂针、血样针复位后再XY复位。"));
         return;
@@ -2191,29 +2349,7 @@ void MachineSetting::applyClinicalSettingsChrome()
         m_titleBar->setTitle(windowTitle());
     }
 
-    ui->MachineSetList->setMinimumWidth(200);
-    ui->MachineSetList->setMaximumWidth(228);
-    ui->MachineSetList->setIconSize(QSize(18, 18));
-    ui->MachineSetList->setIndentation(18);
-    ui->MachineSetList->setStyleSheet(QStringLiteral(
-        "QTreeWidget {"
-        " background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #F3F8FC, stop:1 #EAF3FA);"
-        " border: none;"
-        " border-right: 1px solid #DDE8F0;"
-        " font-size: 16px;"
-        " color: #2C5F8A;"
-        " outline: none;"
-        " padding: 8px 0;"
-        "}"
-        "QTreeWidget::item {"
-        " padding: 8px 10px;"
-        " margin: 2px 8px;"
-        " border-radius: 6px;"
-        " background: transparent;"
-        "}"
-        "QTreeWidget::item:hover { background: #E2EEF8; color: #1A4D6B; }"
-        "QTreeWidget::item:selected { background: #D2E6F5; color: #1F4E79; }"
-        "QTreeWidget::branch { background: transparent; }"));
+    applySettingsNavStyle(ui->MachineSetList);
 
     QWidget *work = new QWidget(ui->widgetcenter);
     work->setObjectName(QStringLiteral("settingsWork"));
@@ -2347,31 +2483,8 @@ void MachineSetting::applySettingsUnifiedTheme()
     }
     setProperty("unifiedTheme", true);
 
-    // 1) 侧栏：柔和浅蓝渐变底（不再用刺眼纯白）、右侧细分隔线、圆角选中项、蓝色展开箭头
-    ui->MachineSetList->setStyleSheet(QStringLiteral(
-        "QTreeWidget {"
-        " background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #F3F8FC, stop:1 #EAF3FA);"
-        " border: none;"
-        " border-right: 1px solid #DDE8F0;"
-        " font-family: 'Microsoft YaHei';"
-        " font-size: 15px;"
-        " color: #2C5F8A;"
-        " outline: none;"
-        " padding: 10px 0;"
-        "}"
-        "QTreeWidget::item {"
-        " padding: 8px 10px;"
-        " margin: 2px 10px;"
-        " border-radius: 6px;"
-        " color: #2C5F8A;"
-        " background: transparent;"
-        "}"
-        "QTreeWidget::item:hover { background: #E2EEF8; color: #1A4D6B; }"
-        "QTreeWidget::item:selected { background: #D2E6F5; color: #1F4E79; font-weight: 600; }"
-        "QTreeWidget::branch { background: transparent; }"
-        "QTreeWidget::branch:closed:has-children { image: url(:/Picture/SetPng/ui_tree_closed.png); }"
-        "QTreeWidget::branch:open:has-children { image: url(:/Picture/SetPng/ui_tree_open.png); }"));
-
+    // 1) 左侧导航：自绘圆角卡片选中态、分组标题与左侧蓝色强调条
+    applySettingsNavStyle(ui->MachineSetList);
     // 2) 右侧工作区：柔和浅蓝渐变底 + 白色页头卡片 + 纯白页面卡片
     if (QWidget *work = findChild<QWidget *>(QStringLiteral("settingsWork"))) {
         work->setStyleSheet(QStringLiteral(

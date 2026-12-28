@@ -11,6 +11,7 @@
 #include <QSystemSemaphore>
 #include <QSharedMemory>
 #include <QMessageBox>
+#include "custom_style/custommessagebox.h"
 #include <QDir>
 #include <QDateTime>
 #include <memory>
@@ -150,9 +151,9 @@ public:
 		QString logFolder = QDir(appPath).filePath(LogConfig::LOG_DIRECTORY_NAME);
 
 		if (!ensureLogDirectoryExists(logFolder, logDate)) {
-			QMessageBox::critical(nullptr,
-				QString::fromUtf8("\xe7\xb3\xbb\xe7\xbb\x9f\xe9\x94\x99\xe8\xaf\xaf"),
-				QString::fromUtf8("\xe6\x97\xa0\xe6\xb3\x95\xe5\x88\x9b\xe5\xbb\xba\xe6\x97\xa5\xe5\xbf\x97\xe7\x9b\xae\xe5\xbd\x95"));
+			CustomMessageBox::critical(nullptr,
+				QString::fromUtf8("系统错误"),
+				QString::fromUtf8("无法创建日志目录"));
 			return false;
 		}
 
@@ -198,7 +199,7 @@ public:
 
 	void shutdown() {
 		if (m_logger && m_isInitialized) {
-			QLOG_TRACE() << QString::fromUtf8("[\xe7\xa8\x8b\xe5\xba\x8f\xe9\x80\x80\xe5\x87\xba]");
+			QLOG_TRACE() << QString::fromUtf8("[程序退出]");
 			Logger::destroyInstance();
 			m_logger = nullptr;
 			m_isInitialized = false;
@@ -266,9 +267,9 @@ private:
 
 		if (!m_mutex.create(appName)) {
 			if (m_mutex.isExists()) {
-				QMessageBox::warning(nullptr,
-					QString::fromUtf8("\xe7\xb3\xbb\xe7\xbb\x9f\xe6\x8f\x90\xe7\xa4\xba"),
-					QString::fromUtf8("\xe5\xb7\xb2\xe6\x9c\x89\xe4\xb8\x80\xe4\xb8\xaa\xe7\x9b\xb8\xe5\x90\x8c\xe7\xa8\x8b\xe5\xba\x8f\xe8\xbf\x90\xe8\xa1\x8c\xe4\xb8\xad\x2e\x2e\x2e"));
+				CustomMessageBox::warning(nullptr,
+					QString::fromUtf8("系统提示"),
+					QString::fromUtf8("已有一个相同程序运行中..."));
 			}
 			return false;
 		}
@@ -286,9 +287,9 @@ private:
 			return true;
 		}
 		catch (const std::exception& e) {
-			QMessageBox::critical(nullptr,
-				QString::fromUtf8("\xe7\xb3\xbb\xe7\xbb\x9f\xe9\x94\x99\xe8\xaf\xaf"),
-				QString::fromUtf8("\xe5\xba\x94\xe7\x94\xa8\xe7\xa8\x8b\xe5\xba\x8f\xe5\x88\x9d\xe5\xa7\x8b\xe5\x8c\x96\xe5\xa4\xb1\xe8\xb4\xa5\x3a\x20\x25\x31").arg(e.what()));
+			CustomMessageBox::critical(nullptr,
+				QString::fromUtf8("系统错误"),
+				QString::fromUtf8("应用程序初始化失败: %1").arg(e.what()));
 			return false;
 		}
 	}
@@ -308,9 +309,9 @@ private:
 			if (m_logManager.isInitialized()) {
 				QLOG_ERROR() << "Main window is null";
 			}
-			QMessageBox::critical(nullptr,
-				QString::fromUtf8("\xe7\xb3\xbb\xe7\xbb\x9f\xe9\x94\x99\xe8\xaf\xaf"),
-				QString::fromUtf8("\xe6\x97\xa0\xe6\xb3\x95\xe5\x88\x9b\xe5\xbb\xba\xe4\xb8\xbb\xe7\xaa\x97\xe5\x8f\xa3"));
+			CustomMessageBox::critical(nullptr,
+				QString::fromUtf8("系统错误"),
+				QString::fromUtf8("无法创建主窗口"));
 			return 1;
 		}
 
@@ -394,9 +395,9 @@ public:
 			else {
 				safeOutputDebugString(QString("Unhandled exception: %1\n").arg(e.what()).toUtf8().constData());
 			}
-			QMessageBox::critical(nullptr,
-				QString::fromUtf8("\xe7\xb3\xbb\xe7\xbb\x9f\xe9\x94\x99\xe8\xaf\xaf"),
-				QString::fromUtf8("\xe7\xa8\x8b\xe5\xba\x8f\xe5\x8f\x91\xe7\x94\x9f\xe6\x9c\xaa\xe5\xa4\x84\xe7\x90\x86\xe7\x9a\x84\xe5\xbc\x82\xe5\xb8\xb8\x3a\x20\x25\x31").arg(e.what()));
+			CustomMessageBox::critical(nullptr,
+				QString::fromUtf8("系统错误"),
+				QString::fromUtf8("程序发生未处理的异常: %1").arg(e.what()));
 			return -1;
 		}
 		catch (...) {
@@ -406,9 +407,9 @@ public:
 			else {
 				safeOutputDebugString("Unknown exception in application\n");
 			}
-			QMessageBox::critical(nullptr,
-				QString::fromUtf8("\xe7\xb3\xbb\xe7\xbb\x9f\xe9\x94\x99\xe8\xaf\xaf"),
-				QString::fromUtf8("\xe7\xa8\x8b\xe5\xba\x8f\xe5\x8f\x91\xe7\x94\x9f\xe6\x9c\xaa\xe7\x9f\xa5\xe5\xbc\x82\xe5\xb8\xb8"));
+			CustomMessageBox::critical(nullptr,
+				QString::fromUtf8("系统错误"),
+				QString::fromUtf8("程序发生未知异常"));
 			return -1;
 		}
 	}

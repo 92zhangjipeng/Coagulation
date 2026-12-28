@@ -76,6 +76,11 @@ void theTestModuleProtocol::setArgInterface(PassparameterInterface* pInterface)
      m_parameterInterface = pInterface;
 }
 
+void theTestModuleProtocol::setBootCleanFinished(bool finished)
+{
+    m_bootCleanFinished = finished;
+}
+
 
 
 //收到模组数据
@@ -135,6 +140,27 @@ void theTestModuleProtocol::handleModuleCommand(int slaveAddr, quint8 cmd_num,
     }
 
     if (parsed.isSpeedReport()) {
+        bool validSpeedPayload = true;
+        for (int i = 0; i < static_cast<int>(moduledata.size()); ++i) {
+            const int value = moduledata.at(i);
+            if (value < 0
+                    || value > static_cast<int>(platelet::DetectionModule::SpeedMax)) {
+                validSpeedPayload = false;
+                break;
+            }
+        }
+        if (!validSpeedPayload) {
+            // 实机固件对 MotorSpeed 写命令的应答也带 func=2/type=1，但通道字段
+            // 填的是 AD 值（约 3300），不是转速报告，不能拿来更新转速界面
+            return;
+        }
+        QStringList channelText;
+        for (int i = 0; i < static_cast<int>(moduledata.size()); ++i) {
+            channelText << QString::number(moduledata.at(i));
+        }
+        QLOG_INFO() << "模组" << slaveAddr << "收到转速报告 命令号:"
+                    << cmd_num << "帧:" << frame.toHex(' ').trimmed().toUpper()
+                    << "通道值:" << channelText.join(',');
         recvReadDimmingSpeed(slaveAddr, moduledata.data(),
                              static_cast<int>(moduledata.size()));
         return;
@@ -404,6 +430,7 @@ void theTestModuleProtocol::recvReadDimmingSpeed(quint8 ModuleIndex,const int ar
 
 void theTestModuleProtocol::recvWritedDimmingSpeed(quint8 ModuleIndex)
 {
+    QLOG_INFO() << "模组" << ModuleIndex << "收到转速写命令应答";
     QString outtext = QString("模组%1转速成功!").arg(ModuleIndex);
     emit sendReminder(outtext,W_MODULE_SPEED);
 }
@@ -479,6 +506,10 @@ void theTestModuleProtocol::modulecaseconnectstate(int slaveaddr,quint8 bit, QSt
 void theTestModuleProtocol::Test_module_data(const int slave_address,
                                                     const platelet::DetectionModule::Frame &frame)
 {
+    // 开机灌注清洗完成前不处理模组温度，也不触发后续控温/调光步骤
+    if (!m_bootCleanFinished) {
+        return;
+    }
     // 与新项目一致：实际温度 = 原始值 × 0.0625，不再按 INI 目标温度做 37℃ 补偿
     const double moduleTemperature = frame.temperatureCelsius;
     if (m_parameterInterface != nullptr) {
@@ -489,7 +520,7 @@ void theTestModuleProtocol::Test_module_data(const int slave_address,
 
 void theTestModuleProtocol::getTemperatureDimming(const double moduleTEMP, const quint8 indexModule)
 {
-    if (m_completeTemp) {
+    if (!m_bootCleanFinished || m_completeTemp) {
         return;
     }
     if (indexModule < MODULE_1 || indexModule > MODULE_3) {

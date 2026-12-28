@@ -1,3 +1,7 @@
+﻿#ifdef _MSC_VER
+#pragma execution_character_set("utf-8")
+#endif
+
 #include "qcchartpage.h"
 
 #include "cglobal.h"
@@ -24,6 +28,7 @@
 #include <QListView>
 #include <QMenu>
 #include <QMessageBox>
+#include "custom_style/custommessagebox.h"
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollBar>
@@ -42,7 +47,7 @@ QString levelButtonStyle()
 {
     return QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93';"
+        "  font-family: '楷体';"
         "  font-size: 20px;"
         "  min-width: 72px;"
         "  min-height: 42px;"
@@ -66,7 +71,7 @@ QString testChannelStyle()
 {
     return QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93';"
+        "  font-family: '楷体';"
         "  font-size: 18px;"
         "  min-width: 52px;"
         "  min-height: 42px;"
@@ -123,7 +128,7 @@ QString channelComboStyle()
         "QComboBox {"
         "  border-radius: 6px;"
         "  padding: 4px 8px 4px 12px;"
-        "  font: 18px '\xe6\xa5\xb7\xe4\xbd\x93';"
+        "  font: 18px '楷体';"
         "  border: 1px solid #8aa4be;"
         "  background-color: #ffffff;"
         "  color: #1a4d6b;"
@@ -170,7 +175,7 @@ QString channelComboStyle()
         "  background: #ffffff;"
         "  border: 1px solid #8aa4be;"
         "  border-radius: 4px;"
-        "  font: 18px '\xe6\xa5\xb7\xe4\xbd\x93';"
+        "  font: 18px '楷体';"
         "  outline: 0;"
         "  padding: 4px;"
         "}"
@@ -237,12 +242,12 @@ QcChartPage::QcChartPage(QWidget *parent)
     root->setSpacing(8);
 
     QLabel *hint = new QLabel(QString::fromUtf8(
-        "\xe6\x9b\xb2\xe7\xba\xbf\xe6\xaf\x8f\xe5\xa4\xa9\xe4\xbf\x9d\xe7\x95\x99\xe4\xb8\x80\xe4\xb8\xaa\xe7\x82\xb9\xe3\x80\x82"
-        "\xe7\x82\xb9\xe6\x9b\xb2\xe7\xba\xbf\xe6\x88\x96\xe6\x8b\x96\xe5\x8a\xa8\xe7\xab\x96\xe7\xba\xbf\xef\xbc\x8c"
-        "\xe6\x9f\xa5\xe7\x9c\x8b\xe9\x82\xa3\xe4\xb8\x80\xe5\xa4\xa9\xe7\x9a\x84\xe5\x85\xa8\xe9\x83\xa8\xe8\xae\xb0\xe5\xbd\x95\xef\xbc\x8c"
-        "\xe5\xb9\xb6\xe9\x80\x89\xe6\x8b\xa9\xe5\x93\xaa\xe4\xb8\x80\xe6\xac\xa1\xe4\xbd\x9c\xe4\xb8\xba\xe5\xbd\x93\xe5\xa4\xa9\xe7\x9a\x84\xe7\x82\xb9"), this);
+        "曲线每天保留一个点。"
+        "点曲线或拖动竖线，"
+        "查看那一天的全部记录，"
+        "并选择哪一次作为当天的点"), this);
     hint->setStyleSheet(QString::fromUtf8(
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 18px; color: #3d4c5c;"
+        "QLabel { font-family: '楷体'; font-size: 18px; color: #3d4c5c;"
         " background: transparent; border: none; }"));
     buildCharts();
     buildBottomBar();
@@ -368,14 +373,14 @@ void addPlaceCard(QWidget *parent, QVBoxLayout *lay, const char *name, int hole,
 
     QLabel *title = new QLabel(qcUtf8(name), card);
     title->setStyleSheet(QString::fromUtf8(
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 20px; color: #2c3a48;"
+        "QLabel { font-family: '楷体'; font-size: 20px; color: #2c3a48;"
         " background: transparent; border: none; }"));
 
-    QLabel *badge = new QLabel(QString::number(hole) + qcUtf8("\xe5\x8f\xb7\xe5\xad\x94"), card);
+    QLabel *badge = new QLabel(QString::number(hole) + qcUtf8("号孔"), card);
     badge->setAlignment(Qt::AlignCenter);
     badge->setMinimumWidth(92);
     badge->setStyleSheet(QString::fromUtf8(
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 18px; font-weight: bold; color: #1d4e89;"
+        "QLabel { font-family: '楷体'; font-size: 18px; font-weight: bold; color: #1d4e89;"
         " background: #e7f0f8; border: none; border-radius: 8px; padding: 6px 12px; }"));
 
     row->addWidget(bar);
@@ -408,42 +413,42 @@ bool confirmQcPlacement(QWidget *parent, const QList<int> &levels)
     body->setSpacing(10);
     lay->addLayout(body);
 
-    QLabel *title = new QLabel(qcUtf8("\xe7\xa1\xae\xe8\xae\xa4\xe6\x94\xbe\xe7\xbd\xae\xe4\xbd\x8d\xe7\xbd\xae"), &dialog);
+    QLabel *title = new QLabel(qcUtf8("确认放置位置"), &dialog);
     title->setStyleSheet(QString::fromUtf8(
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 24px; color: #1a4d6b; background: transparent; border: none; }"));
+        "QLabel { font-family: '楷体'; font-size: 24px; color: #1a4d6b; background: transparent; border: none; }"));
     body->addWidget(title);
 
-    QLabel *hint = new QLabel(qcUtf8("\xe8\xaf\xb7\xe7\xa1\xae\xe8\xae\xa4\xe8\xa1\x80\xe6\xa0\xb7\xe5\x8c\xba\xe6\xb6\xb2\xe4\xbd\x93\xe5\xb7\xb2\xe7\xbb\x8f\xe6\x94\xbe\xe5\xa5\xbd"), &dialog);
+    QLabel *hint = new QLabel(qcUtf8("请确认血样区液体已经放好"), &dialog);
     hint->setStyleSheet(QString::fromUtf8(
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 15px; color: #5c6e80; background: transparent; border: none; }"));
+        "QLabel { font-family: '楷体'; font-size: 15px; color: #5c6e80; background: transparent; border: none; }"));
     body->addWidget(hint);
     body->addSpacing(6);
 
-    addPlaceCard(&dialog, body, "\xe6\xb0\xb4", 1, "#1a4d6b");
+    addPlaceCard(&dialog, body, "水", 1, "#1a4d6b");
     if (levels.contains(QcChartPage::LevelHigh)) {
-        addPlaceCard(&dialog, body, "\xe9\xab\x98\xe5\x80\xbc\xe6\xa0\x87\xe5\x87\x86", 3, "#1e5aa0");
-        addPlaceCard(&dialog, body, "\xe9\xab\x98\xe5\x80\xbc", 4, "#1e5aa0");
+        addPlaceCard(&dialog, body, "高值标准", 3, "#1e5aa0");
+        addPlaceCard(&dialog, body, "高值", 4, "#1e5aa0");
     }
     if (levels.contains(QcChartPage::LevelMid)) {
-        addPlaceCard(&dialog, body, "\xe4\xb8\xad\xe5\x80\xbc\xe6\xa0\x87\xe5\x87\x86", 5, "#24825a");
-        addPlaceCard(&dialog, body, "\xe4\xb8\xad\xe5\x80\xbc", 6, "#24825a");
+        addPlaceCard(&dialog, body, "中值标准", 5, "#24825a");
+        addPlaceCard(&dialog, body, "中值", 6, "#24825a");
     }
     if (levels.contains(QcChartPage::LevelLow)) {
-        addPlaceCard(&dialog, body, "\xe4\xbd\x8e\xe5\x80\xbc\xe6\xa0\x87\xe5\x87\x86", 7, "#b06028");
-        addPlaceCard(&dialog, body, "\xe4\xbd\x8e\xe5\x80\xbc", 8, "#b06028");
+        addPlaceCard(&dialog, body, "低值标准", 7, "#b06028");
+        addPlaceCard(&dialog, body, "低值", 8, "#b06028");
     }
 
     body->addSpacing(8);
     QHBoxLayout *buttons = new QHBoxLayout();
     buttons->setSpacing(12);
     buttons->addStretch(1);
-    QPushButton *cancelBtn = new QPushButton(qcUtf8("\xe5\x8f\x96\xe6\xb6\x88"), &dialog);
-    QPushButton *okBtn = new QPushButton(qcUtf8("\xe7\xa1\xae\xe5\xae\x9a"), &dialog);
+    QPushButton *cancelBtn = new QPushButton(qcUtf8("取消"), &dialog);
+    QPushButton *okBtn = new QPushButton(qcUtf8("确定"), &dialog);
     cancelBtn->setCursor(Qt::PointingHandCursor);
     okBtn->setCursor(Qt::PointingHandCursor);
     cancelBtn->setStyleSheet(QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 18px;"
+        "  font-family: '楷体'; font-size: 18px;"
         "  min-width: 96px; min-height: 40px; padding: 0 8px;"
         "  border: 1px solid #b7c5d3; border-radius: 8px;"
         "  background: #ffffff; color: #2c3a48;"
@@ -451,7 +456,7 @@ bool confirmQcPlacement(QWidget *parent, const QList<int> &levels)
         "QPushButton:hover { background: #f4f8fb; border-color: #8aa4be; }"));
     okBtn->setStyleSheet(QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 18px;"
+        "  font-family: '楷体'; font-size: 18px;"
         "  min-width: 96px; min-height: 40px; padding: 0 8px;"
         "  border: 1px solid #4a7ab5; border-radius: 8px;"
         "  background: #4a7ab5; color: white;"
@@ -478,6 +483,12 @@ bool confirmQcPlacement(QWidget *parent, const QList<int> &levels)
 
 void QcChartPage::onStartClicked()
 {
+    MachineSetting *cfg = FullyAutomatedPlatelets::pinstanceequipmentconfig();
+    if (cfg && cfg->isAdRecording()) {
+        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("正在记录通道AD值，请先在通道调光页停止记录后再开始测试"));
+        return;
+    }
     const QList<int> levels = selectedLevels();
     const QList<int> channels = selectedTestChannels();
     if (!levels.isEmpty() && !channels.isEmpty() && !confirmQcPlacement(this, levels))
@@ -501,11 +512,11 @@ void QcChartPage::onLotButtonClicked()
 {
     CustomCreatSql *sql = FullyAutomatedPlatelets::pinstancesqlData();
     QDialog dialog(this);
-    dialog.setWindowTitle(QString::fromUtf8("\xe8\xb4\xa8\xe6\x8e\xa7\xe6\x89\xb9\xe5\x8f\xb7"));
+    dialog.setWindowTitle(QString::fromUtf8("质控批号"));
     dialog.setModal(true);
     dialog.setStyleSheet(QString::fromUtf8(
         "QDialog { background: #e7f0f6; }"
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 18px; color: #2c3a48; }"));
+        "QLabel { font-family: '楷体'; font-size: 18px; color: #2c3a48; }"));
 
     QGridLayout *grid = new QGridLayout(&dialog);
     grid->setContentsMargins(22, 18, 22, 18);
@@ -513,9 +524,9 @@ void QcChartPage::onLotButtonClicked()
     grid->setVerticalSpacing(14);
 
     const char *labels[3] = {
-        "\xe9\xab\x98\xe5\x80\xbc\xe6\x89\xb9\xe5\x8f\xb7",
-        "\xe4\xb8\xad\xe5\x80\xbc\xe6\x89\xb9\xe5\x8f\xb7",
-        "\xe4\xbd\x8e\xe5\x80\xbc\xe6\x89\xb9\xe5\x8f\xb7"
+        "高值批号",
+        "中值批号",
+        "低值批号"
     };
     const QString current[3] = { m_highLot, m_midLot, m_lowLot };
     QComboBox *boxes[3] = { nullptr, nullptr, nullptr };
@@ -552,16 +563,16 @@ void QcChartPage::onLotButtonClicked()
 
     QLabel *hint = new QLabel(&dialog);
     hint->setStyleSheet(QString::fromUtf8(
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 14px; color: #b23b3b; }"));
+        "QLabel { font-family: '楷体'; font-size: 14px; color: #b23b3b; }"));
     grid->addWidget(hint, 3, 0, 1, 2);
 
     QHBoxLayout *buttons = new QHBoxLayout();
     buttons->addStretch(1);
-    QPushButton *saveBtn = new QPushButton(QString::fromUtf8("\xe4\xbf\x9d\xe5\xad\x98"), &dialog);
-    QPushButton *cancelBtn = new QPushButton(QString::fromUtf8("\xe5\x8f\x96\xe6\xb6\x88"), &dialog);
+    QPushButton *saveBtn = new QPushButton(QString::fromUtf8("保存"), &dialog);
+    QPushButton *cancelBtn = new QPushButton(QString::fromUtf8("取消"), &dialog);
     const QString btnStyle = QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 18px;"
+        "  font-family: '楷体'; font-size: 18px;"
         "  min-width: 88px; min-height: 36px;"
         "  border: 1px solid #4a7ab5; border-radius: 8px;"
         "  background: #4a7ab5; color: white;"
@@ -570,7 +581,7 @@ void QcChartPage::onLotButtonClicked()
     saveBtn->setStyleSheet(btnStyle);
     cancelBtn->setStyleSheet(QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 18px;"
+        "  font-family: '楷体'; font-size: 18px;"
         "  min-width: 88px; min-height: 36px;"
         "  border: 1px solid #b0b8c0; border-radius: 8px;"
         "  background: transparent; color: #2c3a48;"
@@ -585,7 +596,7 @@ void QcChartPage::onLotButtonClicked()
         const QString midLot = boxes[1]->currentText().trimmed();
         const QString lowLot = boxes[2]->currentText().trimmed();
         if (!sql || !sql->saveQcLots(highLot, midLot, lowLot)) {
-            hint->setText(QString::fromUtf8("\xe6\x89\xb9\xe5\x8f\xb7\xe4\xbf\x9d\xe5\xad\x98\xe5\xa4\xb1\xe8\xb4\xa5"));
+            hint->setText(QString::fromUtf8("批号保存失败"));
             return;
         }
         dialog.accept();
@@ -597,7 +608,7 @@ void QcChartPage::onLotButtonClicked()
     m_lowLot = boxes[2]->currentText().trimmed();
     updateChartTitles();
     if (m_statusLabel)
-        m_statusLabel->setText(QString::fromUtf8("\xe6\x89\xb9\xe5\x8f\xb7\xe5\xb7\xb2\xe4\xbf\x9d\xe5\xad\x98"));
+        m_statusLabel->setText(QString::fromUtf8("批号已保存"));
 }
 
 void QcChartPage::onQcProgress(const QString &text)
@@ -609,7 +620,7 @@ void QcChartPage::onQcProgress(const QString &text)
 void QcChartPage::showResultDialog(const QString &text)
 {
     QDialog dialog(this);
-    dialog.setWindowTitle(QString::fromUtf8("\xe8\xb4\xa8\xe6\x8e\xa7\xe7\xbb\x93\xe6\x9e\x9c"));
+    dialog.setWindowTitle(QString::fromUtf8("质控结果"));
     dialog.setModal(true);
     dialog.setStyleSheet(QString::fromUtf8("QDialog { background: #e7f0f6; }"));
     QVBoxLayout *lay = new QVBoxLayout(&dialog);
@@ -620,18 +631,18 @@ void QcChartPage::showResultDialog(const QString &text)
     edit->setReadOnly(true);
     edit->setPlainText(text);
     edit->setMinimumSize(480, 360);
-    edit->setFont(QFont(QString::fromUtf8("\xe6\xa5\xb7\xe4\xbd\x93"), 16));
+    edit->setFont(QFont(QString::fromUtf8("楷体"), 16));
     edit->setStyleSheet(QString::fromUtf8(
         "QTextEdit { background: white; color: #1a4d6b; border: 1px solid #b0b8c0; border-radius: 8px; }"));
     lay->addWidget(edit);
 
     QHBoxLayout *buttons = new QHBoxLayout();
     buttons->addStretch(1);
-    QPushButton *ok = new QPushButton(QString::fromUtf8("\xe7\xa1\xae\xe5\xae\x9a"), &dialog);
+    QPushButton *ok = new QPushButton(QString::fromUtf8("确定"), &dialog);
     ok->setCursor(Qt::PointingHandCursor);
     ok->setStyleSheet(QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 18px;"
+        "  font-family: '楷体'; font-size: 18px;"
         "  min-width: 96px; min-height: 36px;"
         "  border: 1px solid #4a7ab5; border-radius: 8px;"
         "  background: #4a7ab5; color: white;"
@@ -647,7 +658,7 @@ void QcChartPage::onQcFinished(bool ok, const QString &text)
 {
     if (m_statusLabel) {
         m_statusLabel->setText(ok
-            ? QString::fromUtf8("\xe8\xb4\xa8\xe6\x8e\xa7\xe5\xae\x8c\xe6\x88\x90")
+            ? QString::fromUtf8("质控完成")
             : text);
     }
     if (ok)
@@ -756,9 +767,9 @@ void QcChartPage::reloadChannelCurves()
 
 void QcChartPage::buildCharts()
 {
-    m_curve[0] = createChart(QColor(30, 90, 160), 75, "\xe9\xab\x98\xe5\x80\xbc");
-    m_curve[1] = createChart(QColor(36, 130, 90), 50, "\xe4\xb8\xad\xe5\x80\xbc");
-    m_curve[2] = createChart(QColor(176, 96, 40), 25, "\xe4\xbd\x8e\xe5\x80\xbc");
+    m_curve[0] = createChart(QColor(30, 90, 160), 75, "高值");
+    m_curve[1] = createChart(QColor(36, 130, 90), 50, "中值");
+    m_curve[2] = createChart(QColor(176, 96, 40), 25, "低值");
     m_highPlot = m_curve[0].plot;
     m_midPlot = m_curve[1].plot;
     m_lowPlot = m_curve[2].plot;
@@ -769,7 +780,7 @@ void QcChartPage::buildBottomBar()
     QWidget *bar = new QWidget(this);
     bar->setStyleSheet(QString::fromUtf8(
         "QWidget { background: transparent; border: none; }"
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 20px; color: #2c3a48; background: transparent; border: none; }"));
+        "QLabel { font-family: '楷体'; font-size: 20px; color: #2c3a48; background: transparent; border: none; }"));
 
     QVBoxLayout *lay = new QVBoxLayout(bar);
     lay->setContentsMargins(8, 4, 8, 4);
@@ -779,7 +790,7 @@ void QcChartPage::buildBottomBar()
     top->setSpacing(16);
     lay->addLayout(top);
 
-    top->addWidget(new QLabel(QString::fromUtf8("\xe9\xa2\x84\xe8\xa7\x88\xe9\x80\x9a\xe9\x81\x93"), bar));
+    top->addWidget(new QLabel(QString::fromUtf8("预览通道"), bar));
     m_channelBox = new QComboBox(bar);
     QListView *channelView = new QListView(m_channelBox);
     channelView->setFrameShape(QFrame::NoFrame);
@@ -792,7 +803,7 @@ void QcChartPage::buildBottomBar()
     m_channelBox->setMaxVisibleItems(8);
     const int channelCount = equipmentChannelCount();
     for (int ch = 1; ch <= channelCount; ++ch)
-        m_channelBox->addItem(QString::fromUtf8("\xe9\x80\x9a\xe9\x81\x93%1").arg(ch), ch);
+        m_channelBox->addItem(QString::fromUtf8("通道%1").arg(ch), ch);
     connect(m_channelBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
             this, &QcChartPage::onPreviewChannelChanged);
     connect(m_channelBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::activated),
@@ -800,7 +811,7 @@ void QcChartPage::buildBottomBar()
     top->addWidget(m_channelBox);
 
     top->addSpacing(28);
-    top->addWidget(new QLabel(QString::fromUtf8("\xe8\xb4\xa8\xe6\x8e\xa7\xe5\x80\xbc"), bar));
+    top->addWidget(new QLabel(QString::fromUtf8("质控值"), bar));
 
     m_levelGroup = new QButtonGroup(bar);
     m_levelGroup->setExclusive(false);
@@ -809,10 +820,10 @@ void QcChartPage::buildBottomBar()
         int id;
     };
     const LevelButton levels[] = {
-        {"\xe9\xab\x98", LevelHigh},
-        {"\xe4\xb8\xad", LevelMid},
-        {"\xe4\xbd\x8e", LevelLow},
-        {"\xe5\x85\xa8\xe5\x80\xbc", LevelAll}
+        {"高", LevelHigh},
+        {"中", LevelMid},
+        {"低", LevelLow},
+        {"全值", LevelAll}
     };
     for (int i = 0; i < 4; ++i) {
         QPushButton *btn = new QPushButton(QString::fromUtf8(levels[i].text), bar);
@@ -832,7 +843,7 @@ void QcChartPage::buildBottomBar()
     QHBoxLayout *channels = new QHBoxLayout();
     channels->setSpacing(12);
     lay->addLayout(channels);
-    channels->addWidget(new QLabel(QString::fromUtf8("\xe6\xb5\x8b\xe8\xaf\x95\xe9\x80\x9a\xe9\x81\x93"), bar));
+    channels->addWidget(new QLabel(QString::fromUtf8("测试通道"), bar));
     for (int ch = 1; ch <= channelCount; ++ch) {
         QPushButton *btn = new QPushButton(QString::number(ch), bar);
         btn->setCheckable(true);
@@ -848,15 +859,15 @@ void QcChartPage::buildBottomBar()
     m_statusLabel = new QLabel(bar);
     m_statusLabel->setMinimumWidth(220);
     m_statusLabel->setStyleSheet(QString::fromUtf8(
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 16px; color: #1a4d6b;"
+        "QLabel { font-family: '楷体'; font-size: 16px; color: #1a4d6b;"
         " background: transparent; border: none; }"));
     top->addWidget(m_statusLabel);
 
-    m_lotButton = new QPushButton(QString::fromUtf8("\xe6\x89\xb9\xe5\x8f\xb7"), bar);
+    m_lotButton = new QPushButton(QString::fromUtf8("批号"), bar);
     m_lotButton->setCursor(Qt::PointingHandCursor);
     m_lotButton->setStyleSheet(QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 22px;"
+        "  font-family: '楷体'; font-size: 22px;"
         "  min-width: 110px; min-height: 46px;"
         "  border: 1px solid #4a7ab5; border-radius: 8px;"
         "  background: transparent; color: #1d4e89;"
@@ -866,11 +877,11 @@ void QcChartPage::buildBottomBar()
     connect(m_lotButton, &QPushButton::clicked, this, &QcChartPage::onLotButtonClicked);
     top->addWidget(m_lotButton);
 
-    m_startButton = new QPushButton(QString::fromUtf8("\xe5\x90\xaf\xe5\x8a\xa8"), bar);
+    m_startButton = new QPushButton(QString::fromUtf8("启动"), bar);
     m_startButton->setCursor(Qt::PointingHandCursor);
     m_startButton->setStyleSheet(QString::fromUtf8(
         "QPushButton {"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 22px;"
+        "  font-family: '楷体'; font-size: 22px;"
         "  min-width: 110px; min-height: 46px;"
         "  border: 1px solid #4a7ab5; border-radius: 8px;"
         "  background: #4a7ab5; color: white;"
@@ -906,8 +917,8 @@ QcChartPage::CurveView QcChartPage::createChart(const QColor &pointColor, int ce
     plot->setInteractions(QCP::Interactions());
     plot->setMouseTracking(true);
 
-    QFont titleFont(QString::fromUtf8("\xe6\xa5\xb7\xe4\xbd\x93"), 16);
-    QFont axisFont(QString::fromUtf8("\xe6\xa5\xb7\xe4\xbd\x93"), 11);
+    QFont titleFont(QString::fromUtf8("楷体"), 16);
+    QFont axisFont(QString::fromUtf8("楷体"), 11);
     plot->plotLayout()->insertRow(0);
     QCPTextElement *titleEl = new QCPTextElement(plot, QString(), titleFont);
     titleEl->setTextColor(QColor(40, 56, 72));
@@ -920,7 +931,7 @@ QcChartPage::CurveView QcChartPage::createChart(const QColor &pointColor, int ce
 
     QSharedPointer<QCPAxisTickerDateTime> xTicker(new QCPAxisTickerDateTime);
     xTicker->setDateTimeSpec(Qt::LocalTime);
-    xTicker->setDateTimeFormat(QString::fromUtf8("M\xe6\x9c\x88""d"));
+    xTicker->setDateTimeFormat(QString::fromUtf8("M月""d"));
     xTicker->setTickOrigin(QDateTime(QDate(2020, 1, 1), QTime(0, 0), Qt::LocalTime));
     xTicker->setTickCount(12);
     plot->xAxis->setTicker(xTicker);
@@ -958,7 +969,7 @@ QcChartPage::CurveView QcChartPage::createChart(const QColor &pointColor, int ce
     QCPItemText *valueText = new QCPItemText(plot);
     valueText->position->setCoords(todayKey, centerPercent);
     valueText->setPositionAlignment(Qt::AlignLeft | Qt::AlignBottom);
-    valueText->setFont(QFont(QString::fromUtf8("\xe6\xa5\xb7\xe4\xbd\x93"), 12));
+    valueText->setFont(QFont(QString::fromUtf8("楷体"), 12));
     valueText->setColor(QColor(40, 56, 72));
     valueText->setBrush(QColor(255, 255, 255, 230));
     valueText->setPen(QPen(pointColor));
@@ -1037,10 +1048,10 @@ void QcChartPage::updateChartTitles()
     for (int i = 0; i < 3; ++i) {
         if (!m_curve[i].title)
             continue;
-        QString text = QString::fromUtf8("\xe9\x80\x9a\xe9\x81\x93%1 ").arg(channel)
+        QString text = QString::fromUtf8("通道%1 ").arg(channel)
                 + QString::fromUtf8(m_curve[i].levelUtf8);
         if (!lots[i].isEmpty())
-            text += QString::fromUtf8("  \xe6\x89\xb9\xe5\x8f\xb7 ") + lots[i];
+            text += QString::fromUtf8("  批号 ") + lots[i];
         m_curve[i].title->setText(text);
         if (m_curve[i].plot)
             m_curve[i].plot->replot();
@@ -1092,19 +1103,19 @@ void QcChartPage::buildRunTable()
 
     m_runTitle = new QLabel(panel);
     m_runTitle->setStyleSheet(QString::fromUtf8(
-        "QLabel { font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 16px; color: #1a4d6b;"
+        "QLabel { font-family: '楷体'; font-size: 16px; color: #1a4d6b;"
         " background: transparent; border: none; }"));
     lay->addWidget(m_runTitle);
 
     m_runTable = new QTableWidget(panel);
     m_runTable->setColumnCount(6);
     m_runTable->setHorizontalHeaderLabels(QStringList()
-        << QString::fromUtf8("\xe6\xb0\xb4\xe5\xb9\xb3")
-        << QString::fromUtf8("\xe6\xac\xa1\xe6\x95\xb0")
-        << QString::fromUtf8("\xe6\x97\xb6\xe9\x97\xb4")
-        << QString::fromUtf8("\xe7\xbb\x93\xe6\x9e\x9c")
-        << QString::fromUtf8("\xe6\x89\xb9\xe5\x8f\xb7")
-        << QString::fromUtf8("\xe9\x80\x89\xe7\x94\xa8"));
+        << QString::fromUtf8("水平")
+        << QString::fromUtf8("次数")
+        << QString::fromUtf8("时间")
+        << QString::fromUtf8("结果")
+        << QString::fromUtf8("批号")
+        << QString::fromUtf8("选用"));
     m_runTable->verticalHeader()->setVisible(false);
     m_runTable->verticalHeader()->setDefaultSectionSize(48);
     m_runTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -1119,10 +1130,10 @@ void QcChartPage::buildRunTable()
     m_runTable->setStyleSheet(QString::fromUtf8(
         "QTableWidget { background: #ffffff; alternate-background-color: #f4f8fb;"
         " border: 1px solid #b7c5d3; border-radius: 8px;"
-        " font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 14px; color: #2c3a48; }"
+        " font-family: '楷体'; font-size: 14px; color: #2c3a48; }"
         "QHeaderView::section { background: #e7f0f8; color: #1a4d6b; border: none;"
         " border-bottom: 1px solid #d3dee8; padding: 4px;"
-        " font-family: '\xe6\xa5\xb7\xe4\xbd\x93'; font-size: 14px; }")
+        " font-family: '楷体'; font-size: 14px; }")
         + popupScrollStyle());
     QHeaderView *header = m_runTable->horizontalHeader();
     header->setSectionResizeMode(QHeaderView::Stretch);
@@ -1152,8 +1163,8 @@ void QcChartPage::onRunContextMenu(const QPoint &pos)
     const int level = item->data(Qt::UserRole + 1).toInt();
 
     const QString deleteLabel = QString::fromUtf8(
-        "\xe5\x88\xa0\xe9\x99\xa4\xe8\xaf\xa5\xe9\xa1\xb9");
-    QFont menuFont(QString::fromUtf8("\xe6\xa5\xb7\xe4\xbd\x93"));
+        "删除该项");
+    QFont menuFont(QString::fromUtf8("楷体"));
     menuFont.setPixelSize(16);
     const int menuWidth = QFontMetrics(menuFont).width(deleteLabel) + 64;
 
@@ -1167,7 +1178,7 @@ void QcChartPage::onRunContextMenu(const QPoint &pos)
         "  border: 1px solid #b7c5d3;"
         "  border-radius: 8px;"
         "  padding: 6px;"
-        "  font-family: '\xe6\xa5\xb7\xe4\xbd\x93';"
+        "  font-family: '楷体';"
         "  font-size: 16px;"
         "}"
         "QMenu::item {"
@@ -1183,11 +1194,11 @@ void QcChartPage::onRunContextMenu(const QPoint &pos)
     QAction *del = menu.addAction(deleteLabel);
     if (menu.exec(m_runTable->viewport()->mapToGlobal(pos)) != del)
         return;
-    if (QMessageBox::question(
+    if (CustomMessageBox::question(
             this,
-            QString::fromUtf8("\xe6\x8f\x90\xe7\xa4\xba"),
+            QString::fromUtf8("提示"),
             QString::fromUtf8(
-                "\xe7\xa1\xae\xe5\xae\x9a\xe5\x88\xa0\xe9\x99\xa4\xe8\xbf\x99\xe6\x9d\xa1\xe8\xb4\xa8\xe6\x8e\xa7\xe8\xae\xb0\xe5\xbd\x95\xe5\x90\x97\xef\xbc\x9f"),
+                "确定删除这条质控记录吗？"),
             QMessageBox::Yes | QMessageBox::No,
             QMessageBox::No) != QMessageBox::Yes)
         return;
@@ -1228,9 +1239,9 @@ void QcChartPage::reloadRunTable()
     const int channel = channelNumber();
     m_runChannel = channel;
     m_runTableReady = true;
-    const QString dateText = m_cursorDate.toString(QString::fromUtf8("M\xe6\x9c\x88""d"));
+    const QString dateText = m_cursorDate.toString(QString::fromUtf8("M月""d"));
     const QString dateKey = m_cursorDate.toString(QStringLiteral("yyyy-MM-dd"));
-    m_runTitle->setText(QString::fromUtf8("\xe9\x80\x9a\xe9\x81\x93%1  %2  \xe5\xbd\x93\xe5\xa4\xa9\xe8\xae\xb0\xe5\xbd\x95")
+    m_runTitle->setText(QString::fromUtf8("通道%1  %2  当天记录")
                         .arg(channel)
                         .arg(dateText));
 
@@ -1245,9 +1256,9 @@ void QcChartPage::reloadRunTable()
     };
     QVector<ShowRow> shown;
     const char *levelName[3] = {
-        "\xe9\xab\x98\xe5\x80\xbc",
-        "\xe4\xb8\xad\xe5\x80\xbc",
-        "\xe4\xbd\x8e\xe5\x80\xbc"
+        "高值",
+        "中值",
+        "低值"
     };
     CustomCreatSql *sql = FullyAutomatedPlatelets::pinstancesqlData();
     QList<QcRunRecord> runs;
@@ -1282,7 +1293,7 @@ void QcChartPage::reloadRunTable()
             ShowRow legacy;
             legacy.id = 0;
             legacy.level = level;
-            legacy.seq = QString::fromUtf8("\xe6\x97\xa9\xe5\x89\x8d");
+            legacy.seq = QString::fromUtf8("早前");
             legacy.time = QStringLiteral("--");
             legacy.value = dailyValue[level];
             legacy.lot = dailyLot[level];
@@ -1297,7 +1308,7 @@ void QcChartPage::reloadRunTable()
             ShowRow row;
             row.id = runs.at(i).id;
             row.level = level;
-            row.seq = QString::fromUtf8("\xe7\xac\xac%1\xe6\xac\xa1").arg(seq);
+            row.seq = QString::fromUtf8("第%1次").arg(seq);
             const QString clock = runs.at(i).qcTime;
             row.time = clock.size() >= 5 ? clock.left(5) : clock;
             row.value = runs.at(i).value;
@@ -1312,7 +1323,7 @@ void QcChartPage::reloadRunTable()
     if (shown.isEmpty()) {
         m_runTable->setRowCount(1);
         QTableWidgetItem *empty = new QTableWidgetItem(
-            QString::fromUtf8("\xe8\xbf\x99\xe4\xb8\x80\xe5\xa4\xa9\xe6\xb2\xa1\xe6\x9c\x89\xe8\xb4\xa8\xe6\x8e\xa7\xe8\xae\xb0\xe5\xbd\x95"));
+            QString::fromUtf8("这一天没有质控记录"));
         empty->setTextAlignment(Qt::AlignCenter);
         m_runTable->setItem(0, 0, empty);
         m_runTable->setSpan(0, 0, 1, 6);

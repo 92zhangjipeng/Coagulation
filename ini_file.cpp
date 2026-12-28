@@ -56,7 +56,7 @@ PrintFormOptions INI_File::loadPrintForm()
     PrintFormOptions opt;
     opt.title = m_psetting->value(
         printFormKey("PrintTitle"),
-        QString::fromUtf8("\xe8\xa1\x80\xe5\xb0\x8f\xe6\x9d\xbf\xe8\x81\x9a\xe9\x9b\x86\xe5\x88\x86\xe6\x9e\x90\xe6\x8a\xa5\xe5\x91\x8a")).toString();
+        QString::fromUtf8("血小板聚集分析报告")).toString();
     opt.patient = m_psetting->value(printFormKey("PrintPatient"), true).toBool();
     opt.sec60 = m_psetting->value(printFormKey("PrintSec60"), true).toBool();
     opt.maxAgg = m_psetting->value(printFormKey("PrintMax"), true).toBool();

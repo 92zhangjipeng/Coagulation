@@ -1,5 +1,6 @@
 ﻿#include "customplot.h"
 #include "ui_customplot.h"
+#include "custom_style/custommessagebox.h"
 #include "loginui.h"
 #include "verifycoordinates.h"
 #include "holegridwidget.h"
@@ -1378,19 +1379,8 @@ void CustomPlot::on_comboBox_calibrationAarea_activated(int index)
 
 	if (m_indexDown < 0)
 	{
-		QMessageBox msgBox;
-		msgBox.setIconPixmap(QPixmap(":/Picture/SetPng/remindererroe.png"));
-		msgBox.setText("选取失败,请选择下针高度");
-		msgBox.setStandardButtons(QMessageBox::Ok | QMessageBox::Cancel);
-		msgBox.setDefaultButton(QMessageBox::Ok);
-		int ret = msgBox.exec();
-		switch (ret)
-		{
-		case QMessageBox::Ok:     return;  break;
-		case QMessageBox::Cancel: return;  break;
-		default:
-			break;
-		}
+		CustomMessageBox::warning(this, tr("选取失败"), tr("请选择下针高度"));
+		return;
 	}
 	//先清空表内容
 	DelTableText();
@@ -2105,7 +2095,7 @@ void CustomPlot::ChangeControlColors(bool changeColor, int selectedIndex)
 void  CustomPlot::ClickBloodTube()
 {
 	if (m_CalibrationArea != Bloodsample_BloodNeedle) {
-		QMessageBox::about(this, "血样区", "请选择匹配的校准区域!");
+		CustomMessageBox::information(this, "血样区", "请选择匹配的校准区域!");
 		return;
 	}
 
@@ -2158,7 +2148,7 @@ void CustomPlot::ClickEmptyTube()
 		m_CalibrationArea <= EmptyTube_4_Hands);
 
 	if (!isBloodNeedleArea && !isHandsArea) {
-		QMessageBox::about(this, "试管区", "请选择匹配的校准区域!");
+		CustomMessageBox::information(this, "试管区", "请选择匹配的校准区域!");
 		return;
 	}
 
@@ -2194,7 +2184,7 @@ void CustomPlot::ClickEmptyTube()
 
 	// 验证托盘ID匹配
 	if (trayId != expectedTrayId) {
-		QMessageBox::about(this, "试管区", "请选择匹配的校准区域!");
+		CustomMessageBox::information(this, "试管区", "请选择匹配的校准区域!");
 		return;
 	}
 
@@ -2271,7 +2261,7 @@ void  CustomPlot::ClickReagentsTube()
 {
 	if (m_CalibrationArea != ReagentLinque_ReagentNeedle)
 	{
-		QMessageBox::about(this, "试剂区", "请选择匹配的校准区域!");
+		CustomMessageBox::information(this, "试剂区", "请选择匹配的校准区域!");
 		return;
 	}
 
@@ -2343,7 +2333,7 @@ void CustomPlot::userClickOriginAxis()
 {
 	if (m_CalibrationArea != Origin_bloodNeedle)
 	{
-        QMessageBox::about(this, "原点", "请选择匹配的校准区域!");
+        CustomMessageBox::information(this, "原点", "请选择匹配的校准区域!");
 		return;
 	}
 	exclusiveHoleSelect(this, nullptr, nullptr);
@@ -2364,7 +2354,7 @@ void CustomPlot::userClickCleanHole()
 {
     if (CleanLinque_bloodNeedle != m_CalibrationArea && CleanLinque_ReagentNeedle != m_CalibrationArea)
     {
-        QMessageBox::about(this, "清洗液区", "请选择匹配的校准区域!");
+        CustomMessageBox::information(this, "清洗液区", "请选择匹配的校准区域!");
         return;
     }
     exclusiveHoleSelect(this, nullptr, nullptr);
@@ -2530,7 +2520,7 @@ void CustomPlot::on_pushButton_TrayHands_2_clicked()
 
 	// 测试状态管理
 	if (m_testInProgress) {
-		QMessageBox::warning(this, tr("测试进行中"), tr("请等待当前测试完成"));
+		CustomMessageBox::warning(this, tr("测试进行中"), tr("请等待当前测试完成"));
 		QLOG_WARN() << "测试进行中，拒绝新请求";
 		return;
 	}
@@ -2538,7 +2528,7 @@ void CustomPlot::on_pushButton_TrayHands_2_clicked()
 
 	// 前置条件检查
 	if (m_indexDown < 0) {
-		QMessageBox::about(this, tr("测试失败"), tr("请配试抓手下降高度!"));
+		CustomMessageBox::information(this, tr("测试失败"), tr("请配试抓手下降高度!"));
 		QLOG_ERROR() << "抓手下降高度未配置";
 		m_testInProgress = false;
 		return;
@@ -2552,7 +2542,7 @@ void CustomPlot::on_pushButton_TrayHands_2_clicked()
 	if (mfromtray < 0 || mfromtray >= CustomPlotConfig::kMaxTubeTray ||
         mendtray < 0 ||  mendtray >= CustomPlotConfig::kMaxTubeTray) {
 		QLOG_ERROR() << "无效的托盘索引: from=" << mfromtray << ", end=" << mendtray;
-		QMessageBox::critical(this, tr("参数错误"), tr("托盘索引超出有效范围"));
+		CustomMessageBox::critical(this, tr("参数错误"), tr("托盘索引超出有效范围"));
 		m_testInProgress = false;
 		return;
 	}
@@ -2572,7 +2562,7 @@ void CustomPlot::on_pushButton_TrayHands_2_clicked()
 		if (mfromHole.size() != mendHole.size()) {
 			QLOG_ERROR() << "试管数量不匹配: from=" << mfromHole.size()
 				<< ", end=" << mendHole.size();
-			QMessageBox::critical(this, tr("系统错误"), tr("试管数量不匹配，请检查配置"));
+			CustomMessageBox::critical(this, tr("系统错误"), tr("试管数量不匹配，请检查配置"));
 			m_testInProgress = false;
 			return;
 		}
@@ -2621,7 +2611,7 @@ void CustomPlot::on_pushButton_TrayHands_2_clicked()
 		// 检查指令生成是否成功
 		if (!generationSuccess) {
 			QLOG_ERROR() << "移动指令生成失败，中止测试";
-			QMessageBox::critical(this, tr("指令生成失败"), tr("移动指令生成失败，请检查系统配置"));
+			CustomMessageBox::critical(this, tr("指令生成失败"), tr("移动指令生成失败，请检查系统配置"));
 			m_testInProgress = false;
 			return;
 		}
@@ -2632,13 +2622,13 @@ void CustomPlot::on_pushButton_TrayHands_2_clicked()
 		}
 		catch (const std::exception& e) {
 			QLOG_ERROR() << "发送测试指令失败: " << e.what();
-			QMessageBox::critical(this, tr("发送失败"), tr("测试指令发送失败"));
+			CustomMessageBox::critical(this, tr("发送失败"), tr("测试指令发送失败"));
 			m_testInProgress = false;
 			return;
 		}
 	}
 	else {
-		QMessageBox::about(this, tr("测试失败"), tr("相同试管盘请勿移动!"));
+		CustomMessageBox::information(this, tr("测试失败"), tr("相同试管盘请勿移动!"));
 		QLOG_WARN() << "起始托盘和结束托盘相同: " << mfromtray;
 		m_testInProgress = false;
 	}
@@ -2798,7 +2788,7 @@ void CustomPlot::closeEvent(QCloseEvent* event)
 	}
 
 	QMessageBox::StandardButton reply;
-	reply = QMessageBox::question(this, title, message,
+	reply = CustomMessageBox::question(this, title, message,
 		QMessageBox::Yes | QMessageBox::No);
 
 	if (reply == QMessageBox::Yes) {

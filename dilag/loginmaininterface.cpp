@@ -1,5 +1,6 @@
 ﻿#include "loginmaininterface.h"
 #include "ui_loginmaininterface.h"
+#include "custom_style/custommessagebox.h"
 #include <QDesktopWidget>
 #include "cglobal.h"
 #include "quiutils.h"
@@ -719,7 +720,7 @@ void loginmaininterface::wirteMachineParaProgress()
 
     closeTimerSerial();
 
-    QMessageBox::StandardButton reply = QMessageBox::information(
+    QMessageBox::StandardButton reply = CustomMessageBox::information(
             this,
             tr("写入完成"),
             tr("初始写入进度已达到100%，需要重启软件使配置生效。是否立即重启？"),

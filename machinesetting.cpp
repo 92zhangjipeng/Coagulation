@@ -4,6 +4,7 @@
 #include "ui_machinesetting.h"
 #include <QFile>
 #include <QMessageBox>
+#include "custom_style/custommessagebox.h"
 #include <QHeaderView>
 #include <QHideEvent>
 #include <QKeyEvent>
@@ -17,6 +18,11 @@
 #include <QAbstractSpinBox>
 #include <QComboBox>
 #include <QFrame>
+#include <QDateTime>
+#include <QDir>
+#include <QToolButton>
+#include <QGraphicsDropShadowEffect>
+#include <QResizeEvent>
 #include <QFileDialog>
 #include <QEasingCurve>
 #include "loginui.h"
@@ -59,12 +65,13 @@ QString channelModuleHeaderStyle()
 {
     return QStringLiteral(
         "QLabel#channelModuleHeader {"
-        "  color: #2C5F8A;"
+        "  color: #1F4E79;"
         "  font-family: 'Microsoft YaHei';"
-        "  font-size: 16px;"
-        "  font-weight: 600;"
-        "  padding: 2px 4px;"
+        "  font-size: 15px;"
+        "  font-weight: 700;"
+        "  padding: 0px 2px;"
         "  background: transparent;"
+        "  border: none;"
         "}");
 }
 
@@ -72,9 +79,9 @@ QString channelModuleCardStyle()
 {
     return QStringLiteral(
         "QWidget[channelRowCard=\"true\"] {"
-        "  background: transparent;"
-        "  border: none;"
-        "  border-radius: 0px;"
+        "  background: #FFFFFF;"
+        "  border: 1px solid #D9E8F3;"
+        "  border-radius: 10px;"
         "}");
 }
 
@@ -82,12 +89,14 @@ QString channelValuePageHintStyle()
 {
     return QStringLiteral(
         "QLabel#channelValuePageHint {"
-        "  color: #4A7FA3;"
+        "  color: #3F7395;"
         "  font-family: 'Microsoft YaHei';"
         "  font-size: 12px;"
         "  padding: 8px 12px;"
-        "  background-color: transparent;"
-        "  border: none;"
+        "  background-color: #FFFFFF;"
+        "  border: 1px solid #DCEAF5;"
+        "  border-left: 3px solid #5FA8D3;"
+        "  border-radius: 8px;"
         "}");
 }
 
@@ -112,7 +121,7 @@ void polishChannelPanelsRow(QHBoxLayout *row, const QList<QWidget *> &panels)
     row->setContentsMargins(0, 0, 0, 0);
     for (QWidget *panel : panels) {
         panel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-        panel->setMinimumSize(140, 150);
+        panel->setMinimumSize(132, 140);
         panel->setMaximumHeight(QWIDGETSIZE_MAX);
         row->addWidget(panel, 1);
     }
@@ -149,10 +158,11 @@ void wrapModuleRowWithHeader(QWidget *moduleWidget, const QString &headerText)
     }
 
     moduleWidget->setProperty("channelRowCard", true);
+    moduleWidget->setAttribute(Qt::WA_StyledBackground, true);
     moduleWidget->setStyleSheet(channelModuleCardStyle());
 
     auto *vBox = new QVBoxLayout(moduleWidget);
-    vBox->setContentsMargins(12, 10, 12, 12);
+    vBox->setContentsMargins(14, 10, 14, 14);
     vBox->setSpacing(8);
 
     QLabel *header = new QLabel(headerText, moduleWidget);
@@ -201,7 +211,9 @@ MachineSetting::MachineSetting(QWidget *parent) :
 
 MachineSetting::~MachineSetting()
 {
-    m_realtimeItems.clear();   // 只清指针，item 由表格持有
+    if (m_adRecording) {
+        stopAdRecording();
+    }
 
     delete mResultMode;
     mResultMode = nullptr;
@@ -365,6 +377,7 @@ void MachineSetting::_initpara()
 
     installParameterHints();
     applyClinicalSettingsChrome();
+    applyLoginScreenChrome(!m_engineerMode);
     if (ui->tab_LIS && !ui->tab_LIS->property("lisChromeApplied").toBool()) {
         ui->tab_LIS->setProperty("lisChromeApplied", true);
         // 去掉 tab_LIS 内联旧样式（13px 字号/旧表头配色），交由统一主题接管
@@ -384,14 +397,14 @@ void MachineSetting::initChannelValueDisplayUi()
 
     ui->ChannelVale_display->setStyleSheet(QStringLiteral(
         "QWidget#ChannelVale_display {"
-        "  border: none;"
-        "  background-color: #E8F4FD;"
+        "  border: 1px solid #D9E8F3;"
+        "  background-color: #F3F8FC;"
         "  border-radius: 10px;"
         "}"));
 
     if (auto *grid = qobject_cast<QGridLayout *>(ui->ChannelVale_display->layout())) {
         grid->setContentsMargins(12, 12, 12, 12);
-        grid->setSpacing(12);
+        grid->setSpacing(10);
 
         struct GridCell {
             int row = 0;
@@ -474,56 +487,224 @@ void MachineSetting::setupChannelDimmingMaintenanceTab()
 
     ui->widget_valuediaplay->setStyleSheet(QStringLiteral(
         "QWidget#widget_valuediaplay {"
-        "  background: transparent;"
-        "  border: none;"
+        "  background: #FFFFFF;"
+        "  border: 1px solid #DCE9F2;"
+        "  border-radius: 10px;"
         "}"));
+    ui->widget_valuediaplay->setAttribute(Qt::WA_StyledBackground, true);
     ui->widget_valuediaplay->setMaximumHeight(QWIDGETSIZE_MAX);
     ui->widget_valuediaplay->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     ui->verticalLayout_4->setSpacing(10);
-    ui->verticalLayout_4->setContentsMargins(8, 8, 8, 8);
-    ui->verticalLayout_4->setStretch(0, 1);
-    ui->verticalLayout_4->setStretch(1, 0);
+    ui->verticalLayout_4->setContentsMargins(16, 12, 16, 10);
+
+    if (!m_dimmingCardsContainer) {
+        initChannelDimmingCards(m_totalChannels > 0 ? m_totalChannels : 12);
+    }
 
     if (!ui->widget_valuediaplay->findChild<QScrollArea *>(QStringLiteral("channelDimmingTableScroll"))) {
         ui->verticalLayout_4->removeWidget(ui->tableWidget_controlChn);
+        ui->tableWidget_controlChn->hide();
         auto *scroll = new QScrollArea(ui->widget_valuediaplay);
         scroll->setObjectName(QStringLiteral("channelDimmingTableScroll"));
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-        scroll->setStyleSheet(QStringLiteral("QScrollArea { background: transparent; border: none; }"));
-        scroll->setWidget(ui->tableWidget_controlChn);
+        scroll->setStyleSheet(QStringLiteral(
+            "QScrollArea#channelDimmingTableScroll { background: transparent; border: none; }"
+            "QScrollArea#channelDimmingTableScroll > QWidget > QWidget { background: transparent; }"));
+        scroll->setWidget(m_dimmingCardsContainer);
         ui->verticalLayout_4->insertWidget(0, scroll, 1);
     }
-    ui->tableWidget_controlChn->setMinimumHeight(360);
-    ui->tableWidget_controlChn->verticalHeader()->setDefaultSectionSize(42);
-    if (!ui->widget_valuediaplay->findChild<QLabel *>(QStringLiteral("channelDimmingProtocolHint"))) {
-        auto *hint = new QLabel(ui->widget_valuediaplay);
-        hint->setObjectName(QStringLiteral("channelDimmingProtocolHint"));
-        hint->setWordWrap(true);
-        hint->setText(tr(
-            "每个模组 4 路通道。转速 700–1028，数值越大越慢，936 为正常转速，1028 为停止。"
-            "调光 2000–3300，写入时这一模组的 4 路使用同一个值。"
-            "「读转速 / 读调光」显示模组应答；「保存」写入模组并同步主板。"));
-        hint->setStyleSheet(QStringLiteral(
+
+    // 顶部只保留一行标题和参数范围，去掉冗长说明
+    if (!ui->widget_valuediaplay->findChild<QWidget *>(QStringLiteral("channelDimmingHeader"))) {
+        auto *header = new QWidget(ui->widget_valuediaplay);
+        header->setObjectName(QStringLiteral("channelDimmingHeader"));
+        auto *headerLayout = new QHBoxLayout(header);
+        headerLayout->setContentsMargins(0, 0, 0, 0);
+        headerLayout->setSpacing(10);
+
+        auto *title = new QLabel(tr("模组通道调光"), header);
+        title->setStyleSheet(QStringLiteral(
             "QLabel {"
             "  color: #1F4E79;"
-            "  background: #F4F8FC;"
-            "  border: 1px solid #D5E3F0;"
+            "  font-family: 'Microsoft YaHei';"
+            "  font-size: 17px;"
+            "  font-weight: 700;"
+            "  background: transparent;"
+            "  border: none;"
+            "}"));
+        headerLayout->addWidget(title);
+        headerLayout->addStretch(1);
+
+        auto *specChip = new QLabel(tr("转速 700–1028  ·  调光 2000–3300"), header);
+        specChip->setStyleSheet(QStringLiteral(
+            "QLabel {"
+            "  color: #2C6F9E;"
+            "  background: #EEF6FC;"
+            "  border: 1px solid #CFE3F2;"
+            "  border-radius: 12px;"
+            "  padding: 4px 12px;"
+            "  font-family: 'Microsoft YaHei';"
+            "  font-size: 12px;"
+            "  font-weight: 600;"
+            "}"));
+        headerLayout->addWidget(specChip, 0, Qt::AlignVCenter);
+        ui->verticalLayout_4->insertWidget(0, header);
+    }
+
+    if (!m_adRecordTimer) {
+        m_adRecordTimer = new QTimer(this);
+        m_adRecordTimer->setSingleShot(false);
+        connect(m_adRecordTimer, &QTimer::timeout,
+                this, &MachineSetting::appendAdRecordSnapshot);
+    }
+
+    // 顺序：标题 / 卡片滚动区 / 底部操作条
+    ui->verticalLayout_4->setStretch(0, 0);
+    ui->verticalLayout_4->setStretch(1, 1);
+    ui->verticalLayout_4->setStretch(2, 0);
+
+    ui->widget_bottom->setStyleSheet(QStringLiteral(
+        "QWidget#widget_bottom { background: transparent; border: none; }"));
+    ui->widget_bottom->setMinimumHeight(42);
+    ui->widget_bottom->setMaximumHeight(46);
+
+    if (ui->label_displayReminder) {
+        ui->label_displayReminder->setStyleSheet(QStringLiteral(
+            "QLabel {"
+            "  color: #2C6F9E;"
+            "  background: #F4F9FD;"
+            "  border: 1px solid #DCEAF5;"
             "  border-radius: 6px;"
-            "  padding: 8px 10px;"
+            "  padding: 3px 8px;"
             "  font-family: 'Microsoft YaHei';"
             "  font-size: 12px;"
             "}"));
-        ui->verticalLayout_4->insertWidget(0, hint);
+        ui->label_displayReminder->setMinimumHeight(30);
+        ui->label_displayReminder->setMaximumHeight(30);
+        ui->label_displayReminder->setMaximumWidth(260);
     }
 
-    ui->widget_bottom->setMaximumHeight(QWIDGETSIZE_MAX);
-    ui->widget_bottom->setMinimumHeight(44);
-    if (auto *bar = ui->widget_bottom->layout()) {
-        bar->setContentsMargins(4, 4, 4, 4);
+    if (ui->horizontalLayout_4) {
+        ui->horizontalLayout_4->setContentsMargins(0, 4, 0, 2);
+        ui->horizontalLayout_4->setSpacing(8);
+    }
+
+    // 实时 AD 记录控件并入底部操作条，与「测试转动 / 写入调光值」同一行
+    if (!ui->widget_bottom->findChild<QSpinBox *>(QStringLiteral("channelAdIntervalSpin"))) {
+        auto *intervalLabel = new QLabel(tr("AD 间隔"), ui->widget_bottom);
+        intervalLabel->setStyleSheet(QStringLiteral(
+            "QLabel { color: #2C5F8A; font-family: 'Microsoft YaHei';"
+            " font-size: 12px; font-weight: 600; }"));
+
+        m_adIntervalSpin = new QSpinBox(ui->widget_bottom);
+        m_adIntervalSpin->setObjectName(QStringLiteral("channelAdIntervalSpin"));
+        m_adIntervalSpin->setRange(1, 120);
+        m_adIntervalSpin->setValue(2);
+        m_adIntervalSpin->setSuffix(tr(" 分"));
+        m_adIntervalSpin->setAlignment(Qt::AlignCenter);
+        m_adIntervalSpin->setFixedSize(94, 32);
+        m_adIntervalSpin->setToolTip(tr("每隔多少分钟记录一次全部通道的实时 AD 值"));
+        m_adIntervalSpin->setStyleSheet(QStringLiteral(
+            "QSpinBox {"
+            "  background: #FFFFFF; color: #16384A;"
+            "  border: 1px solid #C7DCEB; border-radius: 9px;"
+            "  padding: 2px 20px 2px 6px;"
+            "  font-family: 'Microsoft YaHei'; font-size: 13px; font-weight: 600;"
+            "}"
+            "QSpinBox:hover { border-color: #8FBFDF; }"
+            "QSpinBox:focus { border-color: #5FA8D3; }"));
+        connect(m_adIntervalSpin, QOverload<int>::of(&QSpinBox::valueChanged),
+                this, [this](int minutes) {
+            if (!m_adRecording) {
+                return;
+            }
+            if (m_adRecordTimer) {
+                m_adRecordTimer->start(qMax(1, minutes) * 60000);
+            }
+            if (m_adRecordStatus) {
+                m_adRecordStatus->setText(tr("记录中 · %1 条").arg(m_adRecordCount));
+            }
+        });
+
+        const QString recordStartStyle = QStringLiteral(
+            "QPushButton {"
+            "  background: #FFFFFF; color: #2370A2;"
+            "  border: 1px solid #9FC8E3; border-radius: 9px;"
+            "  padding: 3px 12px;"
+            "  font-family: 'Microsoft YaHei'; font-size: 13px; font-weight: 600;"
+            "}"
+            "QPushButton:hover { background: #EAF5FD; border-color: #6FAED6; }"
+            "QPushButton:pressed { background: #D6EAF8; }");
+        m_adRecordButton = new QPushButton(tr("开始记录"), ui->widget_bottom);
+        m_adRecordButton->setObjectName(QStringLiteral("channelAdRecordButton"));
+        m_adRecordButton->setFixedSize(98, 32);
+        m_adRecordButton->setCursor(Qt::PointingHandCursor);
+        m_adRecordButton->setStyleSheet(recordStartStyle);
+        m_adRecordButton->setToolTip(tr("设置间隔后点击开始记录，选择 CSV 文件保存实时 AD 数据"));
+        connect(m_adRecordButton, &QPushButton::clicked,
+                this, &MachineSetting::startAdRecordingFromUi);
+
+        m_adRecordStatus = new QLabel(tr("未开始"), ui->widget_bottom);
+        m_adRecordStatus->setObjectName(QStringLiteral("channelAdRecordStatus"));
+        m_adRecordStatus->setStyleSheet(QStringLiteral(
+            "QLabel { color: #4A7FA3; font-family: 'Microsoft YaHei'; font-size: 12px;"
+            " background: transparent; border: none; }"));
+        m_adRecordStatus->setMinimumWidth(78);
+        m_adRecordStatus->setMaximumWidth(190);
+        m_adRecordStatus->setToolTip(tr("实时 AD 记录：设置间隔后点击「开始记录」，选择 CSV 保存路径"));
+
+        ui->horizontalLayout_4->insertWidget(1, intervalLabel);
+        ui->horizontalLayout_4->insertWidget(2, m_adIntervalSpin);
+        ui->horizontalLayout_4->insertWidget(3, m_adRecordButton);
+        ui->horizontalLayout_4->insertWidget(4, m_adRecordStatus);
+    }
+    if (ui->horizontalLayout_4) {
+        ui->horizontalLayout_4->setStretch(0, 1);
+    }
+
+    if (ui->toolButton_oopenall) {
+        ui->toolButton_oopenall->setMinimumSize(112, 34);
+        ui->toolButton_oopenall->setMaximumSize(140, 34);
+        ui->toolButton_oopenall->setCursor(Qt::PointingHandCursor);
+        ui->toolButton_oopenall->setStyleSheet(QStringLiteral(
+            "QToolButton {"
+            "  background: #EAF4FC;"
+            "  color: #1F5F8B;"
+            "  border: 1px solid #A9CCE3;"
+            "  border-radius: 10px;"
+            "  padding: 4px 14px;"
+            "  font-family: 'Microsoft YaHei';"
+            "  font-size: 13px;"
+            "  font-weight: 600;"
+            "}"
+            "QToolButton:hover { background: #DCEEFA; border-color: #6FAED6; }"
+            "QToolButton:pressed { background: #CBE4F5; border-color: #5FA8D3; }"));
+    }
+    if (ui->pushButtonsavedimming) {
+        ui->pushButtonsavedimming->setMinimumSize(126, 34);
+        ui->pushButtonsavedimming->setMaximumSize(156, 34);
+        ui->pushButtonsavedimming->setCursor(Qt::PointingHandCursor);
+        ui->pushButtonsavedimming->setStyleSheet(QStringLiteral(
+            "QPushButton {"
+            "  background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+            "    stop:0 #3C93CF, stop:1 #2F80B7);"
+            "  color: #FFFFFF;"
+            "  border: 1px solid #2673A6;"
+            "  border-radius: 10px;"
+            "  padding: 4px 16px;"
+            "  font-family: 'Microsoft YaHei';"
+            "  font-size: 13px;"
+            "  font-weight: 600;"
+            "}"
+            "QPushButton:hover {"
+            "  background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+            "    stop:0 #2F80B7, stop:1 #2673A6);"
+            "}"
+            "QPushButton:pressed { background: #1F618C; border-color: #1F618C; }"));
     }
 
     auto *host = new QWidget();
@@ -548,7 +729,10 @@ void MachineSetting::ensureChannelDimmingTabVisible()
     }
     ui->widget_valuediaplay->show();
     if (ui->tableWidget_controlChn) {
-        ui->tableWidget_controlChn->show();
+        ui->tableWidget_controlChn->hide();
+    }
+    if (m_dimmingCardsContainer) {
+        m_dimmingCardsContainer->show();
     }
     if (auto *scroll = ui->widget_valuediaplay->findChild<QScrollArea *>(
                 QStringLiteral("channelDimmingTableScroll"))) {
@@ -909,6 +1093,7 @@ void MachineSetting::showEvent(QShowEvent* event)
     if (ui->lineEdit_maintenance->isVisible()) {
         ui->lineEdit_maintenance->setFocus(Qt::OtherFocusReason);
     }
+    positionFloatingExitButton();
     blockWheelOnValueEditors();
 }
 
@@ -996,18 +1181,18 @@ void MachineSetting::openKeyboard()
 
 void MachineSetting::SlotSetChannelValueUpdate(const int IndexChannel, const int DisplayValue)
 {
-    //环形面板（加越界保护）
+    // 环形面板（加越界保护）
     if (IndexChannel >= 0 && IndexChannel < m_displayChannelwidget.size()) {
         m_displayChannelwidget.at(IndexChannel)->setValue(DisplayValue);
     }
 
-    //表格实时值列跟随
-    if (QTableWidgetItem *item = m_realtimeItems.value(IndexChannel, nullptr)) {
-        const QString text = QString::number(DisplayValue);
-        if (item->text() != text) {
-            const QSignalBlocker blocker(ui->tableWidget_controlChn);  // 不触发 itemChanged
-            item->setText(text);
-        }
+    // 缓存实时 AD 并更新通道调光卡片上的数值
+    if (IndexChannel >= 0 && IndexChannel < m_latestChannelAd.size()) {
+        m_latestChannelAd[IndexChannel] = DisplayValue;
+    }
+    if (IndexChannel >= 0 && IndexChannel < m_channelAdLabels.size()
+            && m_channelAdLabels.at(IndexChannel)) {
+        m_channelAdLabels.at(IndexChannel)->setText(QString::number(DisplayValue));
     }
 
     if(cglobal::g_controldimmingfinished)
@@ -1016,13 +1201,161 @@ void MachineSetting::SlotSetChannelValueUpdate(const int IndexChannel, const int
     return;
 }
 
+void MachineSetting::startAdRecordingFromUi()
+{
+    if (m_adRecording) {
+        stopAdRecording();
+        return;
+    }
+    if (m_totalChannels <= 0) {
+        CustomMessageBox::warning(this, tr("开始记录失败"), tr("当前没有可用通道。"));
+        return;
+    }
+    const int intervalMin = m_adIntervalSpin ? qMax(1, m_adIntervalSpin->value()) : 2;
+    const QString defaultName = QDir(QDir::homePath()).filePath(
+            QString::fromUtf8("通道AD记录_%1.csv")
+                .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"))));
+    QString path = QFileDialog::getSaveFileName(this, tr("保存通道 AD 记录"), defaultName,
+                                                tr("CSV 文件 (*.csv)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    if (!path.endsWith(QStringLiteral(".csv"), Qt::CaseInsensitive)) {
+        path += QStringLiteral(".csv");
+    }
+    auto *file = new QFile(path);
+    if (!file->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        const QString err = file->errorString();
+        delete file;
+        CustomMessageBox::warning(this, tr("开始记录失败"),
+                                  tr("无法创建 CSV 文件：\n%1").arg(err));
+        return;
+    }
+    m_adRecordFile = file;
+    m_adRecordPath = path;
+    m_adRecordCount = 0;
+
+    QByteArray head("\xEF\xBB\xBF");
+    head += QString::fromUtf8("时间").toUtf8();
+    for (int ch = 1; ch <= m_totalChannels; ++ch) {
+        head += QString::fromUtf8(",通道%1").arg(ch).toUtf8();
+    }
+    head += "\r\n";
+    m_adRecordFile->write(head);
+
+    m_adRecording = true;
+    if (m_adRecordButton) {
+        m_adRecordButton->setText(tr("停止记录"));
+        m_adRecordButton->setStyleSheet(QStringLiteral(
+            "QPushButton {"
+            "  background: #FFF7F6; color: #C0392B;"
+            "  border: 1px solid #E3A6A0; border-radius: 9px;"
+            "  padding: 3px 12px;"
+            "  font-family: 'Microsoft YaHei'; font-size: 13px; font-weight: 600;"
+            "}"
+            "QPushButton:hover { background: #FDECEA; border-color: #D98880; }"
+            "QPushButton:pressed { background: #FADBD8; }"));
+    }
+    if (!m_adRecordTimer) {
+        m_adRecordTimer = new QTimer(this);
+        m_adRecordTimer->setSingleShot(false);
+        connect(m_adRecordTimer, &QTimer::timeout,
+                this, &MachineSetting::appendAdRecordSnapshot);
+    }
+    m_adRecordTimer->start(intervalMin * 60000);
+    appendAdRecordSnapshot();
+
+}
+
+void MachineSetting::stopAdRecording()
+{
+    if (m_adRecordTimer) {
+        m_adRecordTimer->stop();
+    }
+    if (m_adRecordFile) {
+        if (m_adRecordFile->isOpen()) {
+            m_adRecordFile->flush();
+            m_adRecordFile->close();
+        }
+        delete m_adRecordFile;
+        m_adRecordFile = nullptr;
+    }
+    const bool wasRecording = m_adRecording;
+    m_adRecording = false;
+    if (m_adRecordButton) {
+        m_adRecordButton->setText(tr("开始记录"));
+        m_adRecordButton->setStyleSheet(QStringLiteral(
+            "QPushButton {"
+            "  background: #FFFFFF; color: #2370A2;"
+            "  border: 1px solid #9FC8E3; border-radius: 9px;"
+            "  padding: 3px 12px;"
+            "  font-family: 'Microsoft YaHei'; font-size: 13px; font-weight: 600;"
+            "}"
+            "QPushButton:hover { background: #EAF5FD; border-color: #6FAED6; }"
+            "QPushButton:pressed { background: #D6EAF8; }"));
+    }
+    if (m_adRecordStatus && wasRecording) {
+        if (m_adRecordCount > 0) {
+            m_adRecordStatus->setText(tr("已停止 · %1 条").arg(m_adRecordCount));
+        } else {
+            m_adRecordStatus->setText(tr("未开始"));
+        }
+        if (!m_adRecordPath.isEmpty()) {
+            m_adRecordStatus->setToolTip(tr("已保存 CSV：%1（共 %2 条）")
+                                             .arg(m_adRecordPath).arg(m_adRecordCount));
+        }
+    }
+}
+
+void MachineSetting::appendAdRecordSnapshot()
+{
+    if (!m_adRecording || !m_adRecordFile || !m_adRecordFile->isOpen()) {
+        return;
+    }
+    QStringList fields;
+    fields << QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    for (int ch = 0; ch < m_totalChannels; ++ch) {
+        const int val = (ch < m_latestChannelAd.size()) ? m_latestChannelAd.at(ch) : -1;
+        fields << (val >= 0 ? QString::number(val) : QString());
+    }
+    const QByteArray line = (fields.join(QLatin1Char(',')) + QLatin1String("\r\n")).toUtf8();
+    if (m_adRecordFile->write(line) < 0) {
+        const QString err = m_adRecordFile->errorString();
+        stopAdRecording();
+        CustomMessageBox::warning(this, tr("记录失败"),
+                                  tr("写入 CSV 文件失败，已停止记录：\n%1").arg(err));
+        return;
+    }
+    m_adRecordFile->flush();
+    ++m_adRecordCount;
+    if (m_adRecordStatus) {
+        const int intervalMin = m_adIntervalSpin ? qMax(1, m_adIntervalSpin->value()) : 2;
+        m_adRecordStatus->setText(tr("记录中 · %1 条").arg(m_adRecordCount));
+        QString tip = tr("正在记录：%1（每 %2 分钟一次").arg(m_adRecordPath).arg(intervalMin);
+        if (m_adRecordTimer && m_adRecordTimer->isActive()) {
+            const QDateTime next = QDateTime::currentDateTime().addMSecs(m_adRecordTimer->remainingTime());
+            tip += tr("，下次 %1").arg(next.toString(QStringLiteral("HH:mm:ss")));
+        }
+        tip += tr("）");
+        m_adRecordStatus->setToolTip(tip);
+    }
+}
+
 bool MachineSetting::engineerMode() const
 {
     return m_engineerMode;
 }
 
+bool MachineSetting::isAdRecording() const
+{
+    return m_adRecording;
+}
+
 void MachineSetting::closeEvent(QCloseEvent *event)
 {
+    if (m_adRecording) {
+        stopAdRecording();
+    }
     // 未点击保存直接关闭时重新载入已保存配置，避免未保存的修改残留/生效
     ImportParameters(m_typedequipment);
     event->accept();
@@ -1140,6 +1473,31 @@ void MachineSetting::InitMachineui()
     ui->MachineSetList->insertTopLevelItems(0,m_rootList);
     ui->MachineSetList->expandAll();
 
+    // 左侧导航：根分组用小号浅蓝加粗标题，子项统一宽松行高，选中为白色圆角卡片
+    QFont navRootFont(QStringLiteral("Microsoft YaHei"));
+    navRootFont.setPixelSize(12);
+    navRootFont.setBold(true);
+    QFont navChildFont(QStringLiteral("Microsoft YaHei"));
+    navChildFont.setPixelSize(14);
+    for (int rootIdx = 0; rootIdx < ui->MachineSetList->topLevelItemCount(); ++rootIdx) {
+        QTreeWidgetItem *rootItem = ui->MachineSetList->topLevelItem(rootIdx);
+        if (!rootItem) {
+            continue;
+        }
+        rootItem->setFont(0, navRootFont);
+        rootItem->setForeground(0, QColor(QStringLiteral("#6A91AC")));
+        rootItem->setSizeHint(0, QSize(0, 34));
+        for (int childIdx = 0; childIdx < rootItem->childCount(); ++childIdx) {
+            QTreeWidgetItem *childItem = rootItem->child(childIdx);
+            if (!childItem) {
+                continue;
+            }
+            childItem->setFont(0, navChildFont);
+            childItem->setForeground(0, QColor(QStringLiteral("#235274")));
+            childItem->setSizeHint(0, QSize(0, 42));
+        }
+    }
+
     connect(ui->MachineSetList,SIGNAL(itemClicked(QTreeWidgetItem*,int)), this,SLOT(CheckSelect(QTreeWidgetItem* ,int)));
 
     init_MchineCommon(); //常规信息
@@ -1249,7 +1607,7 @@ void MachineSetting::on_pushButton_DELETE_clicked()
     //获取选中用户
     QListWidgetItem *currentItem = ui->listWidget_user->currentItem();
     if (!currentItem) {
-        QMessageBox::warning(this, tr("修改异常"), NO_USER_MSG);
+        CustomMessageBox::warning(this, tr("修改异常"), NO_USER_MSG);
         return;
     }
 
@@ -1283,7 +1641,7 @@ void MachineSetting::on_pushButton_CHANGE_clicked()
 	// 2. 获取选中用户
 	QListWidgetItem *currentItem = ui->listWidget_user->currentItem();
 	if (!currentItem) {
-		QMessageBox::warning(this, tr("修改异常"), tr("请先选择一个用户!"));
+		CustomMessageBox::warning(this, tr("修改异常"), tr("请先选择一个用户!"));
 		return;
 	}
 
@@ -1683,7 +2041,7 @@ void MachineSetting::InitTabTwoDate(int tabnum ,QString str)
 
 //++信息
 void showWarningDialog(const QString &message) {
-    QMessageBox::warning(nullptr, "添加异常", message, QMessageBox::Ok);
+    CustomMessageBox::warning(nullptr, "添加异常", message, QMessageBox::Ok);
 }
 void MachineSetting::on_toolButton_ADD_clicked()
 {
@@ -2112,7 +2470,7 @@ void MachineSetting::updatepara(const bool isTesting){
 //    //写入修改试剂针参数到主板
 //    notifyReagentPinParaToBoard();
 //    FullyAutomatedPlatelets::pinstanceinstrument()->ShowConsumablesLimitArm();
-//    QMessageBox::information(this,tr("保存完成"),tr("仪器血样针参数设置完成!"));
+//    CustomMessageBox::information(this,tr("保存完成"),tr("仪器血样针参数设置完成!"));
 //    return;
 //}*/
 
@@ -2183,7 +2541,7 @@ void MachineSetting::configWrite2BoardReagentNeedlePara() {
     notifyReagentPinParaToBoard();
     FullyAutomatedPlatelets::pinstanceinstrument()->ShowConsumablesLimitArm();
 
-    QMessageBox::information(this, tr("保存完成"), tr("仪器试剂针参数设置完成!"));
+    CustomMessageBox::information(this, tr("保存完成"), tr("仪器试剂针参数设置完成!"));
 }
 
 
@@ -2505,7 +2863,7 @@ void MachineSetting::sendmainbordBasicPara()
     QByteArrayList sendList;
     sendList.push_back(sycnmainboardArry);
     emit SetParatoInstrument(sendList,"基础参数写入主板");
-    QMessageBox::information(this,tr("保存完成"),tr("仪器基础参数设置完成!"));
+    CustomMessageBox::information(this,tr("保存完成"),tr("仪器基础参数设置完成!"));
     return;
 }
 
@@ -2561,7 +2919,7 @@ void MachineSetting::HandsParaWriteBoard()
     const QByteArray throwDelayOrder = QUIUtils::writeExtendedReagentPara0x1d(
                 addRatioX100, static_cast<quint16>(throwDelayMs), true);
     emit SetParatoInstrument({ buffer, GripperContl, throwDelayOrder }, tr("抓手参数写入主板"));
-    QMessageBox::information(this, tr("保存完成"), tr("仪器抓手参数已保存并写入主板!"));
+    CustomMessageBox::information(this, tr("保存完成"), tr("仪器抓手参数已保存并写入主板!"));
     return;
 }
 
@@ -2831,7 +3189,7 @@ void MachineSetting::BloodPinParaWriteBoadr()
                 static_cast<quint16>(GlobalData::gripperThrowDelayMs()),
                 true);
     emit SetParatoInstrument({bufferq16, bufferq8, extendedBlood, extendedReagent}, tr("血样针参数写入主板"));
-    QMessageBox::information(this, tr("保存完成"), tr("仪器血样针参数已保存并写入主板!"));
+    CustomMessageBox::information(this, tr("保存完成"), tr("仪器血样针参数已保存并写入主板!"));
     return;
 }
 
@@ -2983,7 +3341,7 @@ void MachineSetting::on_toolButton_Import_clicked()
     if (cglobal::g_StartTesting.load() || cglobal::g_quality_start.load()
             || cglobal::g_hitTesting.load()
             || Performanceverification::instance()->returnPerformanceTestFlag()) {
-        QMessageBox::about(this, QString::fromUtf8("导入坐标文件"),
+        CustomMessageBox::information(this, QString::fromUtf8("导入坐标文件"),
                            QString::fromUtf8("仪器正在测试，未导入。"));
         return;
     }
@@ -2992,23 +3350,23 @@ void MachineSetting::on_toolButton_Import_clicked()
     try {
         imported = SingletonAxis::GetInstance()->importFromCoordinateText(filePath);
     } catch (const std::exception &e) {
-        QMessageBox::about(this, QString::fromUtf8("导入坐标文件"),
+        CustomMessageBox::information(this, QString::fromUtf8("导入坐标文件"),
                            QString::fromUtf8("导入失败: ") + QString::fromUtf8(e.what()));
         return;
     }
     if (!imported) {
-        QMessageBox::about(this, QString::fromUtf8("导入坐标文件"),
+        CustomMessageBox::information(this, QString::fromUtf8("导入坐标文件"),
                            QString::fromUtf8("导入坐标文件失败!"));
         return;
     }
 
     QString why;
     if (queueImportedCoordinates(why)) {
-        QMessageBox::about(this, QString::fromUtf8("导入坐标文件"),
+        CustomMessageBox::information(this, QString::fromUtf8("导入坐标文件"),
                            QString::fromUtf8("导入成功，坐标已写入仪器。"));
         return;
     }
-    QMessageBox::about(this, QString::fromUtf8("导入坐标文件"),
+    CustomMessageBox::information(this, QString::fromUtf8("导入坐标文件"),
                        QString::fromUtf8("坐标已导入到程序，仪器未写入。") + why);
 }
 
@@ -3021,7 +3379,7 @@ void MachineSetting::on_toolButton_export_clicked()
     QString strPath = QApplication::applicationDirPath() + "/coordinateFile.txt";
     const bool isExport = SingletonAxis::GetInstance()->writeCoordinate(strPath);
     QString stateInfo = (isExport)? "导出坐标文件成功!":"导出坐标文件失败!";
-    QMessageBox::about(this,"导出坐标文件",stateInfo);
+    CustomMessageBox::information(this,"导出坐标文件",stateInfo);
     return;
 }
 
@@ -3116,9 +3474,7 @@ void MachineSetting::onMaintenanceButtonClicked(){
     }
     if (inputPassword == storedPassword) {
         ui->lineEdit_maintenance->clear();
-        ui->lineEdit_maintenance->hide();
-        ui->label_maintenance->hide();
-        ui->pushButton_maintenance->setText("退出维护");
+        ui->pushButton_maintenance->setText("登入维护(F4)");
         disconnectEnterReturnShortcuts();
         Engineerinterfacelayout(true);  // 统一由该函数管理界面状态
         m_engineerMode = true;
@@ -3148,7 +3504,7 @@ void MachineSetting::onMaintenanceButtonClicked(){
         ui->pushButton_maintenance->setText("登入维护(F4)");
         connectEnterReturnShortcuts();
         if (!inputPassword.isEmpty()) {
-			QMessageBox::warning(this, "错误", "密码错误");  // 增加错误反馈
+			CustomMessageBox::warning(this, "错误", "密码错误");  // 增加错误反馈
 			return;
 		}    
     }
@@ -3159,47 +3515,170 @@ void MachineSetting::Engineerinterfacelayout(bool enterEngineerMode)
     if (m_channelDimmingItem) {
         m_channelDimmingItem->setHidden(!enterEngineerMode);
     }
+    applyLoginScreenChrome(!enterEngineerMode);
+
+    if (auto *sideLay = qobject_cast<QVBoxLayout *>(ui->widget_side->layout())) {
+        sideLay->setStretchFactor(ui->tabWidget_config, enterEngineerMode ? 1 : 0);
+        sideLay->setStretchFactor(ui->widget_loginpassword, enterEngineerMode ? 0 : 1);
+    }
+
     if (enterEngineerMode) {
         ensureChannelDimmingTabVisible();
-        // 延迟创建动画对象
-        if (!m_propertyAnimation) {
-            m_propertyAnimation = new QPropertyAnimation(ui->widget_loginpassword, "geometry");
-            m_propertyAnimation->setDuration(500);
-            m_propertyAnimation->setEasingCurve(QEasingCurve::OutBounce); // 弹跳效果 [[15]][[16]]
+        // 退出维护：右下角悬浮圆形返回箭头按钮，不再占用底部整条区域
+        ensureFloatingExitButton();
+        m_floatExitButton->show();
+        m_floatExitButton->raise();
+        positionFloatingExitButton();
+    } else {
+        if (m_floatExitButton) {
+            m_floatExitButton->hide();
         }
+        ui->widget_loginpassword->show();
+    }
+    ui->widget_side->updateGeometry();
+}
 
-        // 动态计算布局尺寸
-        const int totalWidth = ui->widget_side->width();
-        const int totalHeight = ui->widget_side->height();
-        const int loginHeight = 120;
-        const int tableHeight = totalHeight - loginHeight;
-
-        // 设置组件尺寸
-        ui->widget_loginpassword->setFixedSize(totalWidth, loginHeight);
-        ui->tabWidget_config->setFixedSize(totalWidth, tableHeight);
-
-        // 动画起始位置：右下角居中
-        m_propertyAnimation->setStartValue(QRect(
-            width() - totalWidth / 2,
-            height() - loginHeight / 2,
-            totalWidth,
-            loginHeight
-        ));
-
-        // 动画结束位置：底部贴边
-        m_propertyAnimation->setEndValue(QRect(
-            0,
-            tableHeight, // 紧贴参数界面的底部
-            totalWidth,
-            loginHeight
-        ));
-
-        m_propertyAnimation->start();
+void MachineSetting::applyLoginScreenChrome(bool loginMode)
+{
+    // 登录维护铺满整个「维护参数」子页面，但保留左侧导航和页头
+    if (auto *sideLay = qobject_cast<QVBoxLayout *>(ui->widget_side->layout())) {
+        sideLay->setStretchFactor(ui->tabWidget_config, loginMode ? 0 : 1);
+        sideLay->setStretchFactor(ui->widget_loginpassword, loginMode ? 1 : 0);
+    }
+    if (ui->tab_fucn && ui->tab_fucn->layout()) {
+        ui->tab_fucn->layout()->setContentsMargins(loginMode ? 0 : 16,
+                                                   loginMode ? 0 : 12,
+                                                   loginMode ? 0 : 16,
+                                                   loginMode ? 0 : 16);
+    }
+    if (ui->verticalLayout_ParametersSet) {
+        ui->verticalLayout_ParametersSet->setContentsMargins(loginMode ? 0 : 5,
+                                                             loginMode ? 0 : 0,
+                                                             loginMode ? 0 : 5,
+                                                             loginMode ? 0 : 5);
+    }
+    if (QWidget *work = findChild<QWidget *>(QStringLiteral("settingsWork"))) {
+        work->setStyleSheet(QStringLiteral(
+            "QWidget#settingsWork {"
+            " background: qlineargradient(x1:0, y1:0, x2:1, y2:1,"
+            "   stop:0 #F2F7FC, stop:1 #EAF2F9); }"));
+    }
+    if (ui->widget_loginpassword) {
+        ui->widget_loginpassword->setAttribute(Qt::WA_StyledBackground, true);
+        if (loginMode) {
+            ui->widget_loginpassword->setStyleSheet(QStringLiteral(
+                "QWidget#widget_loginpassword {"
+                "  background: qlineargradient(x1:0, y1:0, x2:1, y2:1,"
+                "    stop:0 #EDF6FC, stop:0.5 #F8FBFE, stop:1 #E3F0FA);"
+                "  border: none;"
+                "  border-radius: 0px;"
+                "}"));
+            if (ui->label_maintenance) {
+                ui->label_maintenance->setStyleSheet(QStringLiteral(
+                    "QLabel { color: #1F4E79; font-family: 'Microsoft YaHei';"
+                    " font-size: 16px; font-weight: 700; background: transparent;"
+                    " border: none; padding-right: 4px; }"));
+            }
+            if (ui->lineEdit_maintenance) {
+                ui->lineEdit_maintenance->setMinimumSize(280, 42);
+                ui->lineEdit_maintenance->setMaximumSize(300, 42);
+                ui->lineEdit_maintenance->setStyleSheet(QStringLiteral(
+                    "QLineEdit {"
+                    "  background: #FFFFFF;"
+                    "  color: #1A4D6B;"
+                    "  border: 1px solid #A9CCE3;"
+                    "  border-radius: 8px;"
+                    "  padding: 6px 12px;"
+                    "  font-family: 'Microsoft YaHei';"
+                    "  font-size: 15px;"
+                    "}"
+                    "QLineEdit:focus { border-color: #5FA8D3; }"));
+            }
+            if (ui->pushButton_maintenance) {
+                ui->pushButton_maintenance->setMinimumSize(132, 42);
+                ui->pushButton_maintenance->setMaximumSize(132, 42);
+                ui->pushButton_maintenance->setText(tr("登入维护(F4)"));
+                ui->pushButton_maintenance->setStyleSheet(QStringLiteral(
+                    "QPushButton {"
+                    "  background: #2F80B7;"
+                    "  color: #FFFFFF;"
+                    "  border: 1px solid #2673A6;"
+                    "  border-radius: 8px;"
+                    "  padding: 4px 16px;"
+                    "  font-family: 'Microsoft YaHei';"
+                    "  font-size: 15px;"
+                    "  font-weight: 600;"
+                    "}"
+                    "QPushButton:hover { background: #2673A6; }"
+                    "QPushButton:pressed { background: #1F618C; }"));
+            }
+            if (auto *loginLay = ui->widget_loginpassword->layout()) {
+                loginLay->setContentsMargins(24, 24, 24, 24);
+                loginLay->setSpacing(16);
+            }
+            ui->widget_loginpassword->show();
+        } else {
+            ui->widget_loginpassword->setStyleSheet(QStringLiteral(
+                "QWidget#widget_loginpassword { background: transparent; border: none; }"));
+            ui->widget_loginpassword->hide();
+        }
     }
 }
 
+void MachineSetting::ensureFloatingExitButton()
+{
+    if (m_floatExitButton) {
+        return;
+    }
+    m_floatExitButton = new QToolButton(this);
+    m_floatExitButton->setObjectName(QStringLiteral("floatingExitMaintenance"));
+    m_floatExitButton->setFixedSize(44, 44);
+    m_floatExitButton->setIcon(QIcon(QStringLiteral(":/Picture/circle_arrow_left.png")));
+    m_floatExitButton->setIconSize(QSize(24, 24));
+    m_floatExitButton->setCursor(Qt::PointingHandCursor);
+    m_floatExitButton->setToolTip(tr("退出维护"));
+    m_floatExitButton->setStyleSheet(QStringLiteral(
+        "QToolButton#floatingExitMaintenance {"
+        "  background: #FFFFFF;"
+        "  border: 1px solid #B7D8EE;"
+        "  border-radius: 22px;"
+        "  padding: 0px;"
+        "}"
+        "QToolButton#floatingExitMaintenance:hover {"
+        "  background: #EAF4FC;"
+        "  border-color: #5FA8D3;"
+        "}"
+        "QToolButton#floatingExitMaintenance:pressed {"
+        "  background: #D6EAF8;"
+        "}"));
+    auto *shadow = new QGraphicsDropShadowEffect(m_floatExitButton);
+    shadow->setBlurRadius(16);
+    shadow->setOffset(0, 3);
+    shadow->setColor(QColor(31, 78, 121, 80));
+    m_floatExitButton->setGraphicsEffect(shadow);
+    connect(m_floatExitButton, &QToolButton::clicked, this, [this]() {
+        ui->lineEdit_maintenance->clear();
+        onMaintenanceButtonClicked();
+    });
+    m_floatExitButton->hide();
+}
 
+void MachineSetting::positionFloatingExitButton()
+{
+    if (!m_floatExitButton) {
+        return;
+    }
+    const int margin = 20;
+    m_floatExitButton->move(width() - m_floatExitButton->width() - margin,
+                            height() - m_floatExitButton->height() - margin);
+    m_floatExitButton->raise();
+}
 
+void MachineSetting::resizeEvent(QResizeEvent *event)
+{
+    QWidget::resizeEvent(event);
+    positionFloatingExitButton();
+}
 
 void MachineSetting::connectSetting(QWidget* widget, SettingAction action)
 {
@@ -3634,32 +4113,24 @@ constexpr int kSpeedNormal = 936;
 constexpr int kChannelsPerModule = 4;
 
 const QColor kModuleBand[] = {
-    QColor(QStringLiteral("#E8F3FB")),
-    QColor(QStringLiteral("#F7F4EC")),
-    QColor(QStringLiteral("#F3F7F1"))
+    QColor(QStringLiteral("#F2F8FD")),
+    QColor(QStringLiteral("#F0F9F6")),
+    QColor(QStringLiteral("#F4F4FC"))
 };
-
-QSpinBox *dimmingSpin(QTableWidget *table, int row, int col)
-{
-    QWidget *cell = table ? table->cellWidget(row, col) : nullptr;
-    if (!cell) {
-        return nullptr;
-    }
-    if (auto *spin = qobject_cast<QSpinBox *>(cell)) {
-        return spin;
-    }
-    // 转速/调光电流/模组调光 单元格里放的是「＋ 数值 −」组合控件
-    return cell->findChild<QSpinBox *>(QString(), Qt::FindDirectChildrenOnly);
-}
+const QColor kModuleAccent[] = {
+    QColor(QStringLiteral("#2F7FB5")),
+    QColor(QStringLiteral("#2A9D8F")),
+    QColor(QStringLiteral("#6B7FD1"))
+};
 
 struct SpinStepperWidgets {
     QWidget *container = nullptr;
-    QPushButton *plus = nullptr;    // 左侧 +：增加
-    QPushButton *minus = nullptr;   // 右侧 −：减少
+    QPushButton *plus = nullptr;    // 右侧 +：增加
+    QPushButton *minus = nullptr;   // 左侧 -：减少
 };
 
-/* 把 QSpinBox 包成「[+] 数值 [−]」的横向微调控件，
-   左右各一个按钮，替代原来挤在右侧的上下箭头。 */
+/* 把 QSpinBox 包成「[-] 数值 [+]」的胶囊形微调控件：
+   白色圆角底、左右透明按钮，替代原来挤压的边框样式。 */
 SpinStepperWidgets makeSpinStepper(QSpinBox *spin, QWidget *parent)
 {
     SpinStepperWidgets stepper;
@@ -3669,63 +4140,67 @@ SpinStepperWidgets makeSpinStepper(QSpinBox *spin, QWidget *parent)
 
     auto *container = new QWidget(parent);
     container->setObjectName(QStringLiteral("dimmingSpinStepper"));
+    container->setAttribute(Qt::WA_StyledBackground, true);
+    container->setFixedHeight(34);
+    container->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    container->setStyleSheet(QStringLiteral(
+        "QWidget#dimmingSpinStepper {"
+        "  background: #FFFFFF;"
+        "  border: 1px solid #C7DCEB;"
+        "  border-radius: 9px;"
+        "}"));
     stepper.container = container;
 
     auto *layout = new QHBoxLayout(container);
-    layout->setContentsMargins(6, 0, 6, 0);
+    layout->setContentsMargins(2, 1, 2, 1);
     layout->setSpacing(0);
 
     const QString stepButtonStyle = QStringLiteral(
         "QPushButton {"
-        "  background: #F2F7FC;"
-        "  color: #1F4E79;"
-        "  border: 1px solid #8FB4D6;"
+        "  background: transparent;"
+        "  color: #2370A2;"
+        "  border: none;"
         "  font-family: 'Microsoft YaHei';"
-        "  font-size: 16px;"
+        "  font-size: 17px;"
         "  font-weight: 700;"
         "  padding: 0px;"
         "}"
-        "QPushButton:hover { background: #E3EFFA; }"
-        "QPushButton:pressed { background: #D0E4F5; }");
+        "QPushButton:hover {"
+        "  background: #E8F4FC;"
+        "  border-radius: 7px;"
+        "  color: #165D8C;"
+        "}"
+        "QPushButton:pressed {"
+        "  background: #D4E9F8;"
+        "  border-radius: 7px;"
+        "}");
 
-    stepper.plus = new QPushButton(QStringLiteral("+"), container);
-    stepper.plus->setStyleSheet(stepButtonStyle + QStringLiteral(
-        "QPushButton {"
-        "  border-top-left-radius: 4px;"
-        "  border-bottom-left-radius: 4px;"
-        "  border-right: 1px solid #D5E3F0;"
-        "}"));
-    stepper.plus->setFixedSize(26, 28);
-    stepper.plus->setFocusPolicy(Qt::NoFocus);
-    stepper.plus->setCursor(Qt::PointingHandCursor);
-    stepper.plus->setToolTip(QObject::tr("增加"));
-    stepper.plus->setAutoRepeat(true);
-    stepper.plus->setAutoRepeatDelay(400);
-    stepper.plus->setAutoRepeatInterval(60);
-    layout->addWidget(stepper.plus, 0, Qt::AlignVCenter);
+    auto createStepButton = [container, &stepButtonStyle](const QString &text,
+                                                          const QString &tip) {
+        auto *btn = new QPushButton(text, container);
+        btn->setFixedSize(28, 30);
+        btn->setStyleSheet(stepButtonStyle);
+        btn->setFocusPolicy(Qt::NoFocus);
+        btn->setCursor(Qt::PointingHandCursor);
+        btn->setToolTip(tip);
+        btn->setAutoRepeat(true);
+        btn->setAutoRepeatDelay(400);
+        btn->setAutoRepeatInterval(60);
+        return btn;
+    };
+    stepper.minus = createStepButton(QStringLiteral("-"), QObject::tr("减少"));
+    stepper.plus = createStepButton(QStringLiteral("+"), QObject::tr("增加"));
+
+    layout->addWidget(stepper.minus, 0, Qt::AlignVCenter);
 
     spin->setParent(container);
     spin->setButtonSymbols(QAbstractSpinBox::NoButtons);   // 去掉原生上下箭头
-    spin->setFixedHeight(28);
+    spin->setFixedHeight(30);
     spin->setMinimumWidth(48);
     spin->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     layout->addWidget(spin, 1, Qt::AlignVCenter);
 
-    stepper.minus = new QPushButton(QStringLiteral("-"), container);
-    stepper.minus->setStyleSheet(stepButtonStyle + QStringLiteral(
-        "QPushButton {"
-        "  border-top-right-radius: 4px;"
-        "  border-bottom-right-radius: 4px;"
-        "  border-left: 1px solid #D5E3F0;"
-        "}"));
-    stepper.minus->setFixedSize(26, 28);
-    stepper.minus->setFocusPolicy(Qt::NoFocus);
-    stepper.minus->setCursor(Qt::PointingHandCursor);
-    stepper.minus->setToolTip(QObject::tr("减少"));
-    stepper.minus->setAutoRepeat(true);
-    stepper.minus->setAutoRepeatDelay(400);
-    stepper.minus->setAutoRepeatInterval(60);
-    layout->addWidget(stepper.minus, 0, Qt::AlignVCenter);
+    layout->addWidget(stepper.plus, 0, Qt::AlignVCenter);
 
     return stepper;
 }
@@ -3749,6 +4224,14 @@ void MachineSetting::slotsendReminder(QString reminderstr,const int indexActive)
 
 void MachineSetting::slotmoduleSpeedData(quint8 indexModule,int chnIData,int chnIIData,int chnIIIData,int chnIVData)
 {
+    QLOG_INFO() << "模组" << indexModule << "转速回读值:"
+                << chnIData << chnIIData << chnIIIData << chnIVData;
+    if (m_pendingSpeedReadModule != indexModule) {
+        QLOG_INFO() << "忽略未点击读取的转速报告, module:" << indexModule
+                    << "等待的模组:" << m_pendingSpeedReadModule;
+        return;
+    }
+    m_pendingSpeedReadModule = 0;
 
     // 1. 定义模块通道映射常量 - 提高可读性
     static const QMap<quint8, QPair<quint8, quint8>> MODULE_CHANNEL_MAP = {
@@ -3759,9 +4242,6 @@ void MachineSetting::slotmoduleSpeedData(quint8 indexModule,int chnIData,int chn
     // 2. 使用安全数据结构
     QVector<int> speedData = { chnIData, chnIIData, chnIIIData, chnIVData };
     const int CHANNELS_PER_MODULE = 4; // 显式定义通道数
-
-    // 3. 信号阻塞使用RAII模式 - 更安全
-    QSignalBlocker blocker(ui->tableWidget_controlChn);
 
     // 4. 边界检查与错误处理
     if (!MODULE_CHANNEL_MAP.contains(indexModule)) {
@@ -3785,7 +4265,8 @@ void MachineSetting::slotmoduleSpeedData(quint8 indexModule,int chnIData,int chn
 
    for (int i = 0; i < CHANNELS_PER_MODULE; ++i) {
        const int row = startRow + i;
-       QSpinBox *spin = dimmingSpin(ui->tableWidget_controlChn, row, COL_SPEED);
+       QSpinBox *spin = (row >= 0 && row < m_speedSpins.size())
+               ? m_speedSpins.at(row) : nullptr;
        if (!spin) {
            continue;
        }
@@ -3799,6 +4280,10 @@ void MachineSetting::slotmoduleSpeedData(quint8 indexModule,int chnIData,int chn
        const QSignalBlocker blockSpin(spin);
        spin->setValue(shown);
        spin->setProperty("committed", shown);
+       if (row < m_channelMotorRunning.size()) {
+           m_channelMotorRunning[row] = (reported >= kSpeedMin && reported < kSpeedMax);
+           updateDimmingChannelMotorUi(row);
+       }
        if (reported < kSpeedMin || reported > kSpeedMax) {
            spin->setToolTip(tr("回读 %1，超出 0–1028，表内显示为 %2").arg(reported).arg(shown));
        } else if (reported == 1028) {
@@ -3859,9 +4344,10 @@ void MachineSetting::slotmoduleLedData(quint8 indexModule, int chnIData, int chn
         const int data = qBound(static_cast<int>(MIN_LEDDRIVECURRENT),
                                 rawData,
                                 static_cast<int>(MAX_LEDDRIVECURRENT));
-        auto *box = dimmingSpin(ui->tableWidget_controlChn, i, COL_LED_READ);
+        auto *box = (i >= 0 && i < m_ledReadSpins.size())
+                ? m_ledReadSpins.at(i) : nullptr;
         if (!box) {
-            QLOG_WARN() << "COL_LED_READ cellWidget missing at row" << i;
+            QLOG_WARN() << "LED 电流输入框缺失，通道行" << i;
             continue;
         }
 
@@ -3885,7 +4371,9 @@ void MachineSetting::slotmoduleLedData(quint8 indexModule, int chnIData, int chn
     // 不能写进“模组调光”设定值/INI，否则会把调光值改成 300 之类。
     const bool looksLikeDimming = chnIData > MAX_LEDDRIVECURRENT
             && chnIData <= MODULE_LED_DIMMING_MAX;
-    QSpinBox *ledSet = dimmingSpin(ui->tableWidget_controlChn, ifrom, COL_LED_SET);
+    const int moduleRow = static_cast<int>(indexModule) - 1;
+    QSpinBox *ledSet = (moduleRow >= 0 && moduleRow < m_ledSetSpins.size())
+            ? m_ledSetSpins.at(moduleRow) : nullptr;
     if (sameValue && looksLikeDimming && ledSet && !ledSet->hasFocus()) {
         const QSignalBlocker blockLed(ledSet);
         ledSet->setValue(chnIData);
@@ -3907,178 +4395,73 @@ void MachineSetting::slotmoduleLedData(quint8 indexModule, int chnIData, int chn
 
 void MachineSetting::buildRealtimeValueColumn()
 {
-    QTableWidget *table = ui->tableWidget_controlChn;
-    if (!table) {
-        return;
+    // 实时 AD 直接显示在通道卡片上；这里只保证缓存长度与通道数一致
+    if (m_latestChannelAd.size() != m_totalChannels) {
+        m_latestChannelAd = QVector<int>(m_totalChannels, -1);
     }
-
-    m_realtimeItems.clear();
-    m_colRealtimeValue = -1;
-
-    // 1. 定位"实时值"列（按表头文字）
-    for (int c = 0; c < table->columnCount(); ++c) {
-        QTableWidgetItem *h = table->horizontalHeaderItem(c);
-        if (h && h->text() == tr("实时值")) {
-            m_colRealtimeValue = c;
-            break;
-        }
-    }
-
-    // 2. 没有就追加一列
-    if (m_colRealtimeValue < 0) {
-        m_colRealtimeValue = table->columnCount();
-        table->setColumnCount(m_colRealtimeValue + 1);
-        QTableWidgetItem *h = new QTableWidgetItem(tr("实时值"));
-        h->setTextAlignment(Qt::AlignCenter);
-        table->setHorizontalHeaderItem(m_colRealtimeValue, h);
-    }
-    table->setColumnWidth(m_colRealtimeValue, 80);
-
-    // 3. 定位"通道"列：按表头文字找 "通道"/"通道号"/"CH"
-    int colChannel = -1;
-    for (int c = 0; c < table->columnCount(); ++c) {
-        QTableWidgetItem *h = table->horizontalHeaderItem(c);
-        if (!h) continue;
-        const QString t = h->text();
-        if (t == tr("通道") || t == tr("通道号") || t == tr("CH")) {
-            colChannel = c;
-            break;
-        }
-    }
-
-    // 4. 建 通道号->item 缓存
-    for (int row = 0; row < table->rowCount(); ++row) {
-        int channelIndex = -1;
-        if (colChannel >= 0) {
-            QTableWidgetItem *chItem = table->item(row, colChannel);
-            if (!chItem) continue;
-            const int ch = QUIUtils::StringFindintnum(chItem->text());
-            if (ch <= 0) continue;
-            channelIndex = ch - 1;
-        } else {
-            channelIndex = row;   // 无通道列：行号即通道号
-        }
-
-        QTableWidgetItem *valItem = table->item(row, m_colRealtimeValue);
-        if (!valItem) {
-            valItem = new QTableWidgetItem(QStringLiteral("-"));
-            valItem->setTextAlignment(Qt::AlignCenter);
-            valItem->setFlags(valItem->flags() & ~Qt::ItemIsEditable);
-            table->setItem(row, m_colRealtimeValue, valItem);
-        }
-        m_realtimeItems.insert(channelIndex, valItem);
-    }
-
-    QLOG_DEBUG() << "buildRealtimeValueColumn: 列=" << m_colRealtimeValue
-                 << "缓存通道数=" << m_realtimeItems.size();
 }
-
 
 //通到数据调光表
 void MachineSetting::initDimmingTab(QTableWidget *pdimmingTable, const quint8 indexequipment)
 {
+    Q_UNUSED(pdimmingTable);
     static const QMap<quint8, quint8> deviceChannelMap = {
+        {KS600,  4},
         {KS800,  8},
-        {KS1200, 12},
-        {KS600,  4}
+        {KS1200, 12}
     };
     const int totalChn = deviceChannelMap.value(indexequipment, 12);
+    initChannelDimmingCards(totalChn);
+    m_initedDimmingTable = true;
+}
 
-    QStringList headers = {
-        tr("模组"), tr("通道"), tr("转速"), tr("调光电流"),
-        tr("实时值"), tr("模组调光"), tr("操作")
-    };
-    QStringList rowLabels;
-    for (int i = 0; i < totalChn; ++i) {
-        rowLabels << QString::number(i + 1);
-    }
+void MachineSetting::initChannelDimmingCards(int totalChn)
+{
+    const int channelCount = qMax(1, totalChn);
+    m_totalChannels = channelCount;
+    m_speedSpins = QVector<QSpinBox *>(channelCount, nullptr);
+    m_channelStartButtons = QVector<QPushButton *>(channelCount, nullptr);
+    m_channelStopButtons = QVector<QPushButton *>(channelCount, nullptr);
+    m_channelMotorRunning = QVector<bool>(channelCount, false);
+    m_ledReadSpins = QVector<QSpinBox *>(channelCount, nullptr);
+    m_channelAdLabels = QVector<QLabel *>(channelCount, nullptr);
+    m_latestChannelAd = QVector<int>(channelCount, -1);
 
-    QSignalBlocker blocker(pdimmingTable);
-    GlobalData::QTableWidgetinitSheet(pdimmingTable, tr("通道调光"), headers, rowLabels, true);
-    pdimmingTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    pdimmingTable->setSelectionMode(QAbstractItemView::NoSelection);
-    pdimmingTable->setFocusPolicy(Qt::NoFocus);
-    pdimmingTable->setShowGrid(true);
-    pdimmingTable->verticalHeader()->setDefaultSectionSize(42);
-    pdimmingTable->horizontalHeader()->setDefaultAlignment(Qt::AlignCenter);
-    pdimmingTable->horizontalHeader()->setMinimumHeight(36);
-    pdimmingTable->setStyleSheet(QStringLiteral(
-        "QTableWidget {"
-        "  background: #FFFFFF;"
-        "  gridline-color: #E3EAF1;"
-        "  font-family: 'Microsoft YaHei';"
-        "  font-size: 13px;"
-        "  border: 1px solid #D5E3F0;"
-        "  border-radius: 6px;"
-        "}"
-        "QHeaderView::section {"
-        "  background: #1F4E79;"
-        "  color: white;"
-        "  padding: 6px;"
-        "  border: none;"
-        "  font-family: 'Microsoft YaHei';"
-        "  font-size: 13px;"
-        "}"));
+    const int groupCount = (channelCount + kChannelsPerModule - 1) / kChannelsPerModule;
+    m_ledSetSpins = QVector<QSpinBox *>(groupCount, nullptr);
 
-    const QString headerTips[] = {
-        tr("从机地址：模组1 / 模组2 / 模组3"),
-        tr("模组内第 1–4 路，对应协议通道数据的 4 个双字节"),
-        tr("电机转速 700–1028。数值越大越慢，936 正常，1028 停止。改完回车写入这一路"),
-        tr("读取 LED 调光后，这里显示 4 路各自的应答"),
-        tr("检测读数实时显示，每行对应上方通道"),
-        tr("调光 2000–3300。写入时这一模组的 4 路使用同一个值"),
-        tr("读转速、读调光，或把当前参数保存进模组并同步主板")
-    };
-    for (int col = 0; col < headers.size(); ++col) {
-        if (QTableWidgetItem *head = pdimmingTable->horizontalHeaderItem(col)) {
-            head->setToolTip(headerTips[col]);
-        }
-    }
+    m_dimmingCardsContainer = new QWidget(ui->widget_valuediaplay);
+    m_dimmingCardsContainer->setObjectName(QStringLiteral("channelDimmingCards"));
+    m_dimmingCardsContainer->setAttribute(Qt::WA_StyledBackground, true);
+    m_dimmingCardsContainer->setStyleSheet(QStringLiteral(
+        "QWidget#channelDimmingCards { background: transparent; border: none; }"));
+    auto *cardsLayout = new QVBoxLayout(m_dimmingCardsContainer);
+    cardsLayout->setContentsMargins(0, 0, 6, 0);
+    cardsLayout->setSpacing(12);
 
-    /* 数值框是「[+] 数值 [−]」三段式控件的中间一段：
-       左右边框由两侧按钮提供，避免出现双线。 */
     const QString spinStyle = QStringLiteral(
         "QSpinBox {"
-        "  border: 1px solid #8FB4D6;"
-        "  border-left: none;"
-        "  border-right: none;"
-        "  border-radius: 0px;"
-        "  padding: 2px 6px;"
-        "  background: #FFFFFF;"
-        "  color: #1F2D3D;"
+        "  border: none;"
+        "  background: transparent;"
+        "  color: #16384A;"
         "  font-family: 'Microsoft YaHei';"
-        "  font-size: 13px;"
+        "  font-size: 14px;"
+        "  font-weight: 600;"
+        "  padding: 0px 2px;"
         "  selection-background-color: #2C7BBF;"
         "  selection-color: #FFFFFF;"
         "}"
-        "QSpinBox:hover { border-color: #2C7BBF; }"
-        "QSpinBox:focus {"
-        "  border-top-color: #2C7BBF;"
-        "  border-bottom-color: #2C7BBF;"
-        "  background: #F7FBFF;"
-        "}"
-        "QSpinBox:disabled {"
-        "  border-color: #E0E6ED;"
-        "  background: #F5F7FA;"
-        "  color: #A0AAB5;"
-        "}"
-        /* 超范围标红（读回调光电流超出 2000–3300 时由 setProperty("outOfRange", true) 触发） */
+        "QSpinBox:focus { color: #165D8C; background: transparent; }"
+        "QSpinBox:disabled { color: #A0AAB5; }"
         "QSpinBox[outOfRange=\"true\"] {"
         "  color: #C62828;"
-        "  border-top-color: #C62828;"
-        "  border-bottom-color: #C62828;"
-        "  background: #FFF6F6;"
+        "  background: #FFF1F1;"
+        "  border-radius: 8px;"
         "}"
-        "QSpinBox[outOfRange=\"true\"]:focus {"
-        "  border-top-color: #C62828;"
-        "  border-bottom-color: #C62828;"
-        "  background: #FFF0F0;"
-        "}");
+        "QSpinBox[outOfRange=\"true\"]:focus { background: #FFE8E8; }");
 
-    /* 给数值框接上左右 +/− 按钮：点按立即改值，停顿约 260ms 后再写模组，
-       避免连点或长按把协议命令刷满；回车/失焦仍然立即写入。 */
-    auto attachDimmingStepper = [this, pdimmingTable](QSpinBox *spin, int row, int col) -> QWidget * {
-        const SpinStepperWidgets stepper = makeSpinStepper(spin, pdimmingTable);
+    auto attachDimmingStepper = [this](QSpinBox *spin, int row, int col, QWidget *parent) -> QWidget * {
+        const SpinStepperWidgets stepper = makeSpinStepper(spin, parent);
 
         auto commit = [this, spin, row, col]() {
             const int val = spin->value();
@@ -4093,7 +4476,6 @@ void MachineSetting::initDimmingTab(QTableWidget *pdimmingTable, const quint8 in
         writeTimer->setSingleShot(true);
         writeTimer->setInterval(260);
         QObject::connect(writeTimer, &QTimer::timeout, this, commit);
-
         QObject::connect(spin, &QSpinBox::editingFinished, this, [commit, writeTimer]() {
             writeTimer->stop();
             commit();
@@ -4106,114 +4488,365 @@ void MachineSetting::initDimmingTab(QTableWidget *pdimmingTable, const quint8 in
             spin->setValue(spin->value() - spin->singleStep());
             writeTimer->start();
         });
-
         return stepper.container;
     };
 
-    for (int i = 0; i < totalChn; ++i) {
-        const int band = (i / kChannelsPerModule) % 3;
-        const QColor bandColor = kModuleBand[band];
-        insertDataItem(pdimmingTable, i, DimmingCol::COL_CHANNEL,
-                       tr("通道 %1").arg(i + 1), true);
-        if (QTableWidgetItem *channelItem = pdimmingTable->item(i, DimmingCol::COL_CHANNEL)) {
-            channelItem->setBackground(bandColor);
-        }
+    const QString readBtnStyle = QStringLiteral(
+        "QPushButton {"
+        "  background: #FFFFFF;"
+        "  color: #1F5F8B;"
+        "  border: 1px solid #A9CCE3;"
+        "  border-radius: 6px;"
+        "  padding: 3px 10px;"
+        "  font-family: 'Microsoft YaHei';"
+        "  font-size: 12px;"
+        "  font-weight: 600;"
+        "}"
+        "QPushButton:hover { background: #EAF4FC; border-color: #7FB4D6; }"
+        "QPushButton:pressed { background: #DCEDF8; }");
 
-
-
-//        insertDataItem(pdimmingTable, i, COL_LED_READ, tr("—"), true);
-//        if (QTableWidgetItem *ledItem = pdimmingTable->item(i, COL_LED_READ)) {
-//            ledItem->setBackground(bandColor);
-//            ledItem->setForeground(QColor(QStringLiteral("#8AA0B2")));
-//        }
-
-        // 锚点 item：仅背景，不可编辑（不要加 ItemIsEditable）
-        if (QTableWidgetItem *anchor = new QTableWidgetItem()) {
-            anchor->setFlags(Qt::ItemIsEnabled);
-            anchor->setBackground(bandColor);
-            pdimmingTable->setItem(i, COL_LED_READ, anchor);
-        }
-
-        auto *ledRead = new QSpinBox(pdimmingTable);
-        ledRead->setRange(MIN_LEDDRIVECURRENT, MAX_LEDDRIVECURRENT);
-        ledRead->setValue(MIN_LEDDRIVECURRENT);   // 占位，读回后覆盖
-        ledRead->setAlignment(Qt::AlignCenter);
-        ledRead->setStyleSheet(spinStyle);
-        ledRead->setFocusPolicy(Qt::StrongFocus);
-        ledRead->setKeyboardTracking(false);
-        ledRead->setProperty("committed", MIN_LEDDRIVECURRENT);
-        ledRead->setProperty("outOfRange", false);
-        ledRead->setToolTip(tr("调光电流 0–600。读调光后显示这一路的应答；点 + / − 调整或回车后写入这一路。"));
-        ledRead->installEventFilter(this);
-        pdimmingTable->setCellWidget(
-                    i, COL_LED_READ, attachDimmingStepper(ledRead, i, COL_LED_READ));
-
-
-
-        const int savedSpeed = qBound(kSpeedMin,
-                                      INI_File().getChannelSpeedVal(static_cast<quint8>(i + 1)),
-                                      kSpeedMax);
-        auto *speed = new QSpinBox(pdimmingTable);
-        speed->setRange(kSpeedMin, kSpeedMax);
-        speed->setValue(savedSpeed);
-        speed->setAlignment(Qt::AlignCenter);
-        speed->setStyleSheet(spinStyle);
-        speed->setProperty("committed", savedSpeed);
-        speed->setToolTip(tr("转速 700–1028，数值越大越慢。936 正常，1028 停止。点 + / − 调整或回车后写入这一路并记住。"));
-        speed->installEventFilter(this);
-        pdimmingTable->setCellWidget(
-                    i, COL_SPEED, attachDimmingStepper(speed, i, COL_SPEED));
-    }
-
-    const int groupCount = (totalChn + kChannelsPerModule - 1) / kChannelsPerModule;
     for (int groupIdx = 0; groupIdx < groupCount; ++groupIdx) {
         const int firstRow = groupIdx * kChannelsPerModule;
-        const int rowSpan = qMin(kChannelsPerModule, totalChn - firstRow);
+        const int rowCount = qMin(kChannelsPerModule, channelCount - firstRow);
         const QColor bandColor = kModuleBand[groupIdx % 3];
+        const QColor accentColor = kModuleAccent[groupIdx % 3];
 
-        auto *moduleLabel = new QLabel(tr("模组 %1").arg(groupIdx + 1), pdimmingTable);
-        moduleLabel->setAlignment(Qt::AlignCenter);
-        moduleLabel->setStyleSheet(QStringLiteral(
-            "QLabel {"
-            "  background: %1;"
-            "  color: #1F4E79;"
-            "  font-family: 'Microsoft YaHei';"
-            "  font-size: 15px;"
-            "  font-weight: 600;"
-            "}").arg(bandColor.name()));
-        pdimmingTable->setSpan(firstRow, COL_MODULE, rowSpan, 1);
-        pdimmingTable->setCellWidget(firstRow, COL_MODULE, moduleLabel);
-        if (QTableWidgetItem *anchor = new QTableWidgetItem()) {
-            anchor->setFlags(Qt::ItemIsEnabled);
-            anchor->setBackground(bandColor);
-            pdimmingTable->setItem(firstRow, COL_MODULE, anchor);
-        }
+        auto *card = new QWidget(m_dimmingCardsContainer);
+        card->setObjectName(QStringLiteral("dimmingModuleCard"));
+        card->setAttribute(Qt::WA_StyledBackground, true);
+        card->setStyleSheet(QStringLiteral(
+            "QWidget#dimmingModuleCard {"
+            "  background: #FFFFFF;"
+            "  border: 1px solid #D9E8F3;"
+            "  border-radius: 12px;"
+            "}"
+            "QLabel { background: transparent; border: none; }"));
+        auto *cardLayout = new QVBoxLayout(card);
+        cardLayout->setContentsMargins(16, 12, 16, 14);
+        cardLayout->setSpacing(10);
+
+        auto *header = new QHBoxLayout();
+        header->setSpacing(10);
+
+        auto *accentBar = new QLabel(card);
+        accentBar->setFixedSize(4, 30);
+        accentBar->setStyleSheet(QStringLiteral(
+            "background: %1; border-radius: 2px;").arg(accentColor.name()));
+        header->addWidget(accentBar, 0, Qt::AlignVCenter);
+
+        auto *titleCol = new QVBoxLayout();
+        titleCol->setSpacing(1);
+        auto *title = new QLabel(tr("模组 %1").arg(groupIdx + 1), card);
+        title->setStyleSheet(QStringLiteral(
+            "QLabel { color: #1F4E79; font-family: 'Microsoft YaHei';"
+            " font-size: 15px; font-weight: 700; }"));
+        const int firstChannel = firstRow + 1;
+        const int lastChannel = firstRow + rowCount;
+        auto *subTitle = new QLabel(tr("通道 %1 – %2").arg(firstChannel).arg(lastChannel), card);
+        subTitle->setStyleSheet(QStringLiteral(
+            "QLabel { color: #7A9AB0; font-family: 'Microsoft YaHei'; font-size: 11px; }"));
+        titleCol->addWidget(title);
+        titleCol->addWidget(subTitle);
+        header->addLayout(titleCol);
+        header->addStretch(1);
+
+        auto *ledSetLabel = new QLabel(tr("模组调光"), card);
+        ledSetLabel->setStyleSheet(QStringLiteral(
+            "QLabel { color: #2C5F8A; font-family: 'Microsoft YaHei';"
+            " font-size: 12px; font-weight: 600; }"));
+        header->addWidget(ledSetLabel, 0, Qt::AlignVCenter);
 
         const int dimmingVal = qBound(MODULE_LED_DIMMING_MIN,
                                       INI_File().getModuledimmingVal(static_cast<quint8>(groupIdx + 1)),
                                       MODULE_LED_DIMMING_MAX);
-        auto *led = new QSpinBox(pdimmingTable);
+        auto *led = new QSpinBox(card);
         led->setRange(MODULE_LED_DIMMING_MIN, MODULE_LED_DIMMING_MAX);
         led->setValue(dimmingVal);
         led->setAlignment(Qt::AlignCenter);
         led->setStyleSheet(spinStyle);
+        led->setKeyboardTracking(false);
         led->setProperty("committed", dimmingVal);
-        led->setToolTip(tr("调光 0–4095。点 + / − 调整或回车后写入这一模组的 4 路。"));
+        led->setToolTip(tr("调光 2000–3300。点 + / − 调整或回车后写入这一模组的 4 路。"));
         led->installEventFilter(this);
-        pdimmingTable->setSpan(firstRow, COL_LED_SET, rowSpan, 1);
-        pdimmingTable->setCellWidget(
-                    firstRow, COL_LED_SET, attachDimmingStepper(led, firstRow, COL_LED_SET));
+        header->addWidget(attachDimmingStepper(led, firstRow, DimmingCol::COL_LED_SET, card),
+                          0, Qt::AlignVCenter);
+        m_ledSetSpins[groupIdx] = led;
 
-        pdimmingTable->setSpan(firstRow, COL_ACTIONS, rowSpan, 1);
-        installDimmingActionBar(pdimmingTable, firstRow, groupIdx);
+        header->addSpacing(6);
+
+        const QString saveBtnStyle = QStringLiteral(
+            "QPushButton {"
+            "  background: %1;"
+            "  color: #FFFFFF;"
+            "  border: 1px solid %1;"
+            "  border-radius: 6px;"
+            "  padding: 3px 10px;"
+            "  font-family: 'Microsoft YaHei';"
+            "  font-size: 12px;"
+            "  font-weight: 600;"
+            "}"
+            "QPushButton:hover { background: #2673A6; border-color: #2673A6; }"
+            "QPushButton:pressed { background: #1F618C; border-color: #1F618C; }")
+                .arg(accentColor.name());
+
+        auto addActionButton = [this, card, header, groupIdx, &readBtnStyle, &saveBtnStyle](
+                const QString &text, int actionColumn, bool primary, const QString &tip) {
+            auto *button = new QPushButton(text, card);
+            button->setFixedSize(84, 30);
+            button->setStyleSheet(primary ? saveBtnStyle : readBtnStyle);
+            button->setCursor(Qt::PointingHandCursor);
+            button->setToolTip(tip);
+            connect(button, &QPushButton::clicked, this, [this, groupIdx, actionColumn]() {
+                handleButtonAction(groupIdx, actionColumn);
+            });
+            header->addWidget(button, 0, Qt::AlignVCenter);
+        };
+        addActionButton(tr("读转速"), 4, false,
+                        tr("读取这一模组 4 路转速（协议：设置电机转速，读）"));
+        addActionButton(tr("读调光"), 5, false,
+                        tr("读取这一模组 4 路调光（协议：设置 LED 调光，读）"));
+        addActionButton(tr("保存"), 6, true,
+                        tr("保存模组参数，并把调光值写入主板"));
+        cardLayout->addLayout(header);
+
+        auto *grid = new QGridLayout();
+        grid->setContentsMargins(0, 2, 0, 0);
+        grid->setHorizontalSpacing(12);
+        grid->setVerticalSpacing(8);
+        grid->setColumnStretch(0, 0);
+        grid->setColumnStretch(1, 1);
+        grid->setColumnStretch(2, 1);
+        grid->setColumnStretch(3, 1);
+        grid->setColumnStretch(4, 0);
+        auto makeColLabel = [card](const QString &text) {
+            auto *label = new QLabel(text, card);
+            label->setStyleSheet(QStringLiteral(
+                "QLabel { color: #7C9CB3; font-family: 'Microsoft YaHei';"
+                " font-size: 11px; font-weight: 600; padding: 0 4px; }"));
+            return label;
+        };
+        grid->addWidget(makeColLabel(tr("通道")), 0, 0);
+        grid->addWidget(makeColLabel(tr("转速 (700–1028)")), 0, 1);
+        grid->addWidget(makeColLabel(tr("LED 电流 (0–600)")), 0, 2);
+        grid->addWidget(makeColLabel(tr("实时 AD")), 0, 3);
+        grid->addWidget(makeColLabel(tr("电机")), 0, 4);
+
+        for (int local = 0; local < rowCount; ++local) {
+            const int row = firstRow + local;
+
+            auto *badge = new QLabel(tr("CH %1").arg(row + 1, 2, 10, QLatin1Char('0')), card);
+            badge->setAlignment(Qt::AlignCenter);
+            badge->setFixedSize(72, 30);
+            badge->setStyleSheet(QStringLiteral(
+                "QLabel { background: %1; color: %2; border: none; border-radius: 15px;"
+                " font-family: 'Microsoft YaHei'; font-size: 13px; font-weight: 700; }")
+                    .arg(bandColor.name(), accentColor.name()));
+            badge->setToolTip(tr("模组%1 · 通道%2").arg(groupIdx + 1).arg(row + 1));
+            grid->addWidget(badge, local + 1, 0, Qt::AlignVCenter);
+
+            const int savedSpeed = qBound(kSpeedMin,
+                                          INI_File().getChannelSpeedVal(static_cast<quint8>(row + 1)),
+                                          kSpeedMax);
+            auto *speed = new QSpinBox(card);
+            speed->setRange(kSpeedMin, kSpeedMax);
+            speed->setValue(savedSpeed);
+            speed->setAlignment(Qt::AlignCenter);
+            speed->setStyleSheet(spinStyle);
+            speed->setKeyboardTracking(false);
+            speed->setProperty("committed", savedSpeed);
+            speed->setToolTip(tr("转速 700–1028，数值越大越慢。936 正常，1028 停止。点 + / − 调整或回车后写入这一路并记住。"));
+            speed->installEventFilter(this);
+            grid->addWidget(attachDimmingStepper(speed, row, DimmingCol::COL_SPEED, card),
+                            local + 1, 1);
+            m_speedSpins[row] = speed;
+
+            auto *ledRead = new QSpinBox(card);
+            ledRead->setRange(MIN_LEDDRIVECURRENT, MAX_LEDDRIVECURRENT);
+            ledRead->setValue(MIN_LEDDRIVECURRENT);
+            ledRead->setAlignment(Qt::AlignCenter);
+            ledRead->setStyleSheet(spinStyle);
+            ledRead->setFocusPolicy(Qt::StrongFocus);
+            ledRead->setKeyboardTracking(false);
+            ledRead->setProperty("committed", MIN_LEDDRIVECURRENT);
+            ledRead->setProperty("outOfRange", false);
+            ledRead->setToolTip(tr("调光电流 0–600。读调光后显示这一路的应答；点 + / − 调整或回车后写入这一路。"));
+            ledRead->installEventFilter(this);
+            grid->addWidget(attachDimmingStepper(ledRead, row, DimmingCol::COL_LED_READ, card),
+                            local + 1, 2);
+            m_ledReadSpins[row] = ledRead;
+
+            auto *adValue = new QLabel(QString::fromUtf8("—"), card);
+            adValue->setAlignment(Qt::AlignCenter);
+            adValue->setMinimumHeight(36);
+            adValue->setStyleSheet(QStringLiteral(
+                "QLabel { color: #1F4E79; background: #F4F9FD; border: 1px solid #DCEAF5;"
+                " border-radius: 8px; font-family: 'Microsoft YaHei';"
+                " font-size: 18px; font-weight: 700; padding: 2px 8px; }"));
+            adValue->setToolTip(tr("通道%1 实时 AD 值").arg(row + 1));
+            grid->addWidget(adValue, local + 1, 3);
+            m_channelAdLabels[row] = adValue;
+
+            // 每路单独的转动/停止控制，按该路当前设置转速旋转；
+            // 转动时按钮样式和文字同步变化，便于区分当前状态
+            auto *motorBox = new QWidget(card);
+            motorBox->setStyleSheet(QStringLiteral("background: transparent; border: none;"));
+            auto *motorLayout = new QHBoxLayout(motorBox);
+            motorLayout->setContentsMargins(0, 0, 0, 0);
+            motorLayout->setSpacing(4);
+            auto *startMotorBtn = new QPushButton(tr("转动"), motorBox);
+            startMotorBtn->setFixedSize(52, 30);
+            startMotorBtn->setCursor(Qt::PointingHandCursor);
+            auto *stopMotorBtn = new QPushButton(tr("停止"), motorBox);
+            stopMotorBtn->setFixedSize(52, 30);
+            stopMotorBtn->setCursor(Qt::PointingHandCursor);
+            motorLayout->addWidget(startMotorBtn);
+            motorLayout->addWidget(stopMotorBtn);
+            m_channelStartButtons[row] = startMotorBtn;
+            m_channelStopButtons[row] = stopMotorBtn;
+            connect(startMotorBtn, &QPushButton::clicked, this, [this, row]() {
+                startDimmingChannelMotor(row);
+            });
+            connect(stopMotorBtn, &QPushButton::clicked, this, [this, row]() {
+                stopDimmingChannelMotor(row);
+            });
+            updateDimmingChannelMotorUi(row);
+            grid->addWidget(motorBox, local + 1, 4, Qt::AlignVCenter);
+        }
+        cardLayout->addLayout(grid);
+        cardsLayout->addWidget(card);
     }
-
-    pdimmingTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    pdimmingTable->horizontalHeader()->setSectionResizeMode(COL_MODULE, QHeaderView::ResizeToContents);
-    pdimmingTable->horizontalHeader()->setSectionResizeMode(COL_ACTIONS, QHeaderView::ResizeToContents);
-    m_initedDimmingTable = true;
+    cardsLayout->addStretch(1);
 }
 
+void MachineSetting::updateDimmingChannelMotorUi(int row)
+{
+    if (row < 0 || row >= m_channelMotorRunning.size()) {
+        return;
+    }
+    const bool running = m_channelMotorRunning.at(row);
+
+    if (row < m_channelStartButtons.size() && m_channelStartButtons.at(row)) {
+        QPushButton *btn = m_channelStartButtons.at(row);
+        if (running) {
+            btn->setText(tr("转动中"));
+            btn->setStyleSheet(QStringLiteral(
+                "QPushButton {"
+                "  background: #2A9D8F;"
+                "  color: #FFFFFF;"
+                "  border: 1px solid #23867A;"
+                "  border-radius: 7px;"
+                "  padding: 0px;"
+                "  font-family: 'Microsoft YaHei';"
+                "  font-size: 12px;"
+                "  font-weight: 700;"
+                "}"
+                "QPushButton:hover { background: #248F83; border-color: #1F7A70; }"
+                "QPushButton:pressed { background: #1E7A70; }"));
+            btn->setToolTip(tr("通道%1正在转动，按当前设置转速运行").arg(row + 1));
+        } else {
+            btn->setText(tr("转动"));
+            btn->setStyleSheet(QStringLiteral(
+                "QPushButton {"
+                "  background: #E8F6EF;"
+                "  color: #1E7A55;"
+                "  border: 1px solid #A8DCC4;"
+                "  border-radius: 7px;"
+                "  padding: 0px;"
+                "  font-family: 'Microsoft YaHei';"
+                "  font-size: 12px;"
+                "  font-weight: 600;"
+                "}"
+                "QPushButton:hover { background: #D5EFE3; border-color: #7CC8A8; }"
+                "QPushButton:pressed { background: #C2E7D6; }"));
+            btn->setToolTip(tr("按通道%1当前设置转速启动转动").arg(row + 1));
+        }
+    }
+
+    if (row < m_channelStopButtons.size() && m_channelStopButtons.at(row)) {
+        QPushButton *btn = m_channelStopButtons.at(row);
+        if (running) {
+            btn->setText(tr("停止"));
+            btn->setStyleSheet(QStringLiteral(
+                "QPushButton {"
+                "  background: #E67E22;"
+                "  color: #FFFFFF;"
+                "  border: 1px solid #C96A17;"
+                "  border-radius: 7px;"
+                "  padding: 0px;"
+                "  font-family: 'Microsoft YaHei';"
+                "  font-size: 12px;"
+                "  font-weight: 700;"
+                "}"
+                "QPushButton:hover { background: #D9731B; border-color: #B65F14; }"
+                "QPushButton:pressed { background: #C96A17; }"));
+            btn->setToolTip(tr("通道%1正在转动，点击停止").arg(row + 1));
+        } else {
+            btn->setText(tr("停止"));
+            btn->setStyleSheet(QStringLiteral(
+                "QPushButton {"
+                "  background: #F5F7FA;"
+                "  color: #9AA7B4;"
+                "  border: 1px solid #DCE5EE;"
+                "  border-radius: 7px;"
+                "  padding: 0px;"
+                "  font-family: 'Microsoft YaHei';"
+                "  font-size: 12px;"
+                "  font-weight: 600;"
+                "}"
+                "QPushButton:hover { background: #EDF2F7; border-color: #C9D6E2; color: #6F7E8D; }"
+                "QPushButton:pressed { background: #E3EAF2; }"));
+            btn->setToolTip(tr("通道%1当前未转动").arg(row + 1));
+        }
+    }
+}
+
+void MachineSetting::startDimmingChannelMotor(int row)
+{
+    if (row < 0 || row >= m_speedSpins.size()) {
+        return;
+    }
+    QSpinBox *spin = m_speedSpins.at(row);
+    int speed = spin ? qBound(kSpeedMin, spin->value(), kSpeedMax) : kSpeedNormal;
+    // 1028 是协议里的停止值，不能当启动转速；与测试流程一致回退到 936
+    if (speed >= kSpeedMax) {
+        speed = kSpeedNormal;
+        if (spin) {
+            const QSignalBlocker blocker(spin);
+            spin->setValue(speed);
+            spin->setProperty("committed", speed);
+        }
+    }
+    INI_File().setChannelSpeedVal(static_cast<quint8>(row + 1), speed);
+    emit OpenChannelMotor(row, true);
+    if (row < m_channelMotorRunning.size()) {
+        m_channelMotorRunning[row] = true;
+        updateDimmingChannelMotorUi(row);
+    }
+    const int moduleNo = row / kChannelsPerModule + 1;
+    if (ui->label_displayReminder) {
+        ui->label_displayReminder->setText(
+            tr("已启动模组%1通道%2转动（转速%3）").arg(moduleNo).arg(row + 1).arg(speed));
+    }
+    QLOG_INFO() << "调光界面启动通道" << row + 1 << "转动 转速:" << speed;
+}
+
+void MachineSetting::stopDimmingChannelMotor(int row)
+{
+    if (row < 0 || row >= m_speedSpins.size()) {
+        return;
+    }
+    emit OpenChannelMotor(row, false);
+    if (row < m_channelMotorRunning.size()) {
+        m_channelMotorRunning[row] = false;
+        updateDimmingChannelMotorUi(row);
+    }
+    const int moduleNo = row / kChannelsPerModule + 1;
+    if (ui->label_displayReminder) {
+        ui->label_displayReminder->setText(
+            tr("已停止模组%1通道%2转动").arg(moduleNo).arg(row + 1));
+    }
+    QLOG_INFO() << "调光界面停止通道" << row + 1 << "转动";
+}
 
 void MachineSetting::itemChangeValue(const int row, const int cols, const int val) {
     const int SPEED_COLUMN = COL_SPEED;
@@ -4275,7 +4908,9 @@ void MachineSetting::itemChangeValue(const int row, const int cols, const int va
             emit WriteArryCommand(senddata, commandDescription);
 
             // 夹取后回显，并同步 committed，避免重复提交
-            if (auto *box = dimmingSpin(ui->tableWidget_controlChn, row, COL_LED_READ)) {
+            QSpinBox *box = (row >= 0 && row < m_ledReadSpins.size())
+                    ? m_ledReadSpins.at(row) : nullptr;
+            if (box) {
                 const QSignalBlocker blocker(box);
                 box->setValue(bounded);
                 box->setProperty("committed", bounded);
@@ -4319,47 +4954,70 @@ void MachineSetting::insertDataItem(QTableWidget* pdimmingTable,
 void MachineSetting::installDimmingActionBar(QTableWidget *pdimmingTable, int row, int moduleIndex)
 {
     auto *panel = new QWidget(pdimmingTable);
+    panel->setObjectName(QStringLiteral("dimmingActionPanel"));
+    panel->setAttribute(Qt::WA_StyledBackground, true);
     const QColor bandColor = kModuleBand[(row / kChannelsPerModule) % 3];
-    panel->setStyleSheet(QStringLiteral("background: %1;").arg(bandColor.name()));
+    const QColor accentColor = kModuleAccent[moduleIndex % 3];
+    panel->setStyleSheet(QStringLiteral(
+        "QWidget#dimmingActionPanel {"
+        "  background: %1;"
+        "  border: none;"
+        "  border-left: 1px solid #E1ECF5;"
+        "}").arg(bandColor.name()));
     auto *layout = new QVBoxLayout(panel);
-    layout->setContentsMargins(8, 8, 8, 8);
-    layout->setSpacing(8);
+    layout->setContentsMargins(10, 8, 10, 8);
+    layout->setSpacing(6);
     layout->setAlignment(Qt::AlignCenter);
 
-    const QString btnStyle = QStringLiteral(
+    const QString readBtnStyle = QStringLiteral(
         "QPushButton {"
         "  background: #FFFFFF;"
-        "  color: #1F4E79;"
-        "  border: 1px solid #8FB4D6;"
-        "  border-radius: 4px;"
-        "  padding: 4px 12px;"
-        "  min-width: 72px;"
-        "  min-height: 28px;"
+        "  color: #1F5F8B;"
+        "  border: 1px solid #A9CCE3;"
+        "  border-radius: 6px;"
+        "  padding: 4px 10px;"
         "  font-family: 'Microsoft YaHei';"
         "  font-size: 12px;"
+        "  font-weight: 600;"
         "}"
-        "QPushButton:hover { background: #E7F1FA; }"
-        "QPushButton:pressed { background: #D0E4F5; }");
+        "QPushButton:hover { background: #EAF4FC; border-color: #7FB4D6; }"
+        "QPushButton:pressed { background: #DCEDF8; }");
+    const QString saveBtnStyle = QStringLiteral(
+        "QPushButton {"
+        "  background: %1;"
+        "  color: #FFFFFF;"
+        "  border: 1px solid %1;"
+        "  border-radius: 6px;"
+        "  padding: 4px 10px;"
+        "  font-family: 'Microsoft YaHei';"
+        "  font-size: 12px;"
+        "  font-weight: 600;"
+        "}"
+        "QPushButton:hover { background: #2673A6; border-color: #2673A6; }"
+        "QPushButton:pressed { background: #1F618C; border-color: #1F618C; }")
+            .arg(accentColor.name());
 
     const struct {
         const char *text;
         int actionColumn;
         const char *tip;
+        bool primary;
     } actions[] = {
-        { "读转速", 4, "读取这一模组 4 路转速（协议：设置电机转速，读）" },
-        { "读调光", 5, "读取这一模组 4 路调光（协议：设置 LED 调光，读）" },
-        { "保存", 6, "保存模组参数，并把调光值写入主板" }
+        { "读转速", 4, "读取这一模组 4 路转速（协议：设置电机转速，读）", false },
+        { "读调光", 5, "读取这一模组 4 路调光（协议：设置 LED 调光，读）", false },
+        { "保存", 6, "保存模组参数，并把调光值写入主板", true }
     };
     for (const auto &action : actions) {
         auto *button = new QPushButton(tr(action.text), panel);
-        button->setStyleSheet(btnStyle);
+        button->setFixedSize(96, 30);
+        button->setStyleSheet(action.primary ? saveBtnStyle : readBtnStyle);
         button->setCursor(Qt::PointingHandCursor);
         button->setToolTip(tr(action.tip));
         const int actionColumn = action.actionColumn;
         connect(button, &QPushButton::clicked, this, [this, moduleIndex, actionColumn]() {
             handleButtonAction(moduleIndex, actionColumn);
         });
-        layout->addWidget(button);
+        layout->addWidget(button, 0, Qt::AlignCenter);
     }
     pdimmingTable->setCellWidget(row, COL_ACTIONS, panel);
 }
@@ -4424,7 +5082,7 @@ void MachineSetting::handleButtonAction(int moduleIndex, int column)
     const ModuleAction& action = it->second;
 
     // 4. 非阻塞式延时处理
-    auto executeAction = [this, action, moduleIndex] {
+    auto executeAction = [this, action, moduleIndex, column] {
         if (action.requiresPause) {
             m_modulePollPaused = true;
             const int generation = ++m_savePauseGeneration;
@@ -4451,7 +5109,8 @@ void MachineSetting::handleButtonAction(int moduleIndex, int column)
                 for (int i = 0; i < kChannelsPerModule; ++i) {
                     const int row = firstRow + i;
                     const quint8 chn = static_cast<quint8>(row + 1);
-                    QSpinBox *spin = dimmingSpin(ui->tableWidget_controlChn, row, COL_SPEED);
+                    QSpinBox *spin = (row >= 0 && row < m_speedSpins.size())
+                            ? m_speedSpins.at(row) : nullptr;
                     const int val = spin
                             ? qBound(kSpeedMin, spin->value(), kSpeedMax)
                             : qBound(kSpeedMin, INI_File().getChannelSpeedVal(chn), kSpeedMax);
@@ -4468,6 +5127,14 @@ void MachineSetting::handleButtonAction(int moduleIndex, int column)
                 emit WriteArryCommand(speedData, tr("同步模组%1转速").arg(moduleNo));
             }
 
+            if (column == 4) {
+                m_pendingSpeedReadModule = static_cast<quint8>(moduleIndex + 1);
+                QTimer::singleShot(3000, this, [this, moduleIndex]() {
+                    if (m_pendingSpeedReadModule == static_cast<quint8>(moduleIndex + 1)) {
+                        m_pendingSpeedReadModule = 0;
+                    }
+                });
+            }
             QByteArray sendData = action.getData();
             emit WriteArryCommand(sendData, action.actionName);
             // 「保存模组」同时写入主控 0x1B，无需再单独点「写入调光值」
@@ -4492,7 +5159,7 @@ void MachineSetting::handleButtonAction(int moduleIndex, int column)
 void MachineSetting::loadPerformanceEvaluation(QWidget *parentWidget){
     // 检查测试状态（线程安全方式）
     if(cglobal::g_StartTesting) {
-        QMessageBox::warning(parentWidget,
+        CustomMessageBox::warning(parentWidget,
                            tr("操作禁止"),
                            tr("仪器测试中，请等待当前测试完成。"),
                            QMessageBox::Ok);

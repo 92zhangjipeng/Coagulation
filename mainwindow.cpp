@@ -670,13 +670,8 @@ void MainWindow::initStyleAll()
     // 连接通道数据错误信号，显示非阻塞提示给用户
     connect(mshowModuledata.data(), &displayChanneldata::channelDataError,
             this, [=](const QString &errorMsg) {
-        // 创建非模态对话框
-        QMessageBox *msgBox = new QMessageBox(this);
-        msgBox->setWindowTitle("提示");
-        msgBox->setText(errorMsg);
-        msgBox->setStandardButtons(QMessageBox::Ok);
-        msgBox->setAttribute(Qt::WA_DeleteOnClose); // 关闭时自动删除
-        msgBox->show(); // 非阻塞显示
+        // 非模态自定义提示框
+        CustomMessageBox::warningNonModal(this, tr("提示"), errorMsg);
     });
 
 
@@ -2147,8 +2142,8 @@ void MainWindow::refreshConsumableStockHint()
         lab->hide();
         return;
     }
-    const QString shown = QString::fromUtf8("\xe8\xaf\xb7\xe5\x8f\x8a\xe6\x97\xb6\xe5\x85\x85\xe5\x80\xbc %1")
-            .arg(lowNames.join(QString::fromUtf8("\xe3\x80\x81")));
+    const QString shown = QString::fromUtf8("请及时充值 %1")
+            .arg(lowNames.join(QString::fromUtf8("、")));
     lab->setToolTip(shown);
     lab->setStyleSheet(QStringLiteral(
         "QLabel#label_consumableRecharge{background:#FFF4D6;color:#9A6B00;"
@@ -3751,6 +3746,12 @@ void MainWindow::begingTesting()
         CustomMessageBox::warning(this, tr("开始失败"), tr("主板升级进行中，请稍后再开始!"));
         return;
     }
+    MachineSetting *cfg = FullyAutomatedPlatelets::pinstanceequipmentconfig();
+    if (cfg && cfg->isAdRecording()) {
+        CustomMessageBox::warning(this, tr("开始失败"),
+            tr("正在记录通道AD值，请先在通道调光页停止记录后再开始测试!"));
+        return;
+    }
     if (cglobal::g_StartTesting.load()) {
         CustomMessageBox::information(this, tr("开始无效"), tr("测试已在进行中，请勿重复开始。"));
         return;
@@ -4226,7 +4227,15 @@ void MainWindow::slotbootInitCleanFinished()
     //机器已经初始化清洗
     m_MachineAlreadyInitCleanned = true;
 
+    // 清洗完成之后才允许处理模组温度和开始控温/调光步骤
+    if (mtestmoduleprotocol) {
+        mtestmoduleprotocol->setBootCleanFinished(true);
+    }
+
     FullyAutomatedPlatelets::pinstanceWirteBoard()->Start();
+
+    // 开机初始化完成后先明确下发一次全部停止，确保上电默认不转
+    emit controlallchnstate(false);
 
     //开始每秒读取主板耗材信息
     initBoardDataAcquisition(); //遍历主板线程

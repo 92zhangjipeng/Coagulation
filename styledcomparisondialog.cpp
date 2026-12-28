@@ -16,6 +16,7 @@
 #include <QTextStream>
 #include <QDateTime>
 #include <QMessageBox>
+#include "custom_style/custommessagebox.h"
 #include <QComboBox>
 #include <QGroupBox>
 #include <QPainter>
@@ -558,7 +559,7 @@ void StyledComparisonDialog::onFilterChanged(int index)
 void StyledComparisonDialog::onCalibrateClicked()
 {
     if(m_calibrationCallback) {
-        QMessageBox::StandardButton reply = QMessageBox::question(
+        QMessageBox::StandardButton reply = CustomMessageBox::question(
             this,
             "确认校准",
             "此操作将使用仪器当前坐标覆盖配置文件中的坐标。\n\n"
@@ -569,11 +570,11 @@ void StyledComparisonDialog::onCalibrateClicked()
 
         if(reply == QMessageBox::Yes) {
             if(m_calibrationCallback()) {
-                QMessageBox::information(this, "校准完成",
+                CustomMessageBox::information(this, "校准完成",
                                         "轴坐标校准成功！\n配置文件已更新。");
                 accept();
             } else {
-                QMessageBox::critical(this, "校准失败",
+                CustomMessageBox::critical(this, "校准失败",
                                      "轴坐标校准失败，请检查日志。");
             }
         }
@@ -654,7 +655,7 @@ void StyledComparisonDialog::exportToFile()
         }
 
         file.close();
-        QMessageBox::information(this, "导出成功",
+        CustomMessageBox::information(this, "导出成功",
                                 QString("报告已保存到:\n%1").arg(fileName));
     }
 }

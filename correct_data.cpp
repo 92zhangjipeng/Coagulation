@@ -371,14 +371,14 @@ bool Correct_Data::processSampleChange(const QString &inputText)
 bool Correct_Data::processBloodHeightChange(const QString &inputText)
 {
     if (inputText.trimmed().isEmpty()) {
-        QMessageBox::information(this, tr("保存失败"), tr("修正测高值不能为空!"));
+        CustomMessageBox::information(this, tr("保存失败"), tr("修正测高值不能为空!"));
         return false;
     }
 
     bool isNumber = false;
     double heightValue = inputText.toDouble(&isNumber);
     if (!isNumber || heightValue < 0) {
-        QMessageBox::information(this, tr("保存失败"), tr("请输入有效的数值!"));
+        CustomMessageBox::information(this, tr("保存失败"), tr("请输入有效的数值!"));
         return false;
     }
 

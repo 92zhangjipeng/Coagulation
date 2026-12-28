@@ -1,4 +1,4 @@
-#if defined(_MSC_VER) && (_MSC_VER >= 1900)
+﻿#if defined(_MSC_VER) && (_MSC_VER >= 1900)
 #pragma execution_character_set("utf-8")
 #endif
 #include "customqctestwidget.h"
@@ -78,7 +78,7 @@ void CustomQcTestWidget::buildUi()
     root->setSpacing(8);
 
     auto *topBar = new QHBoxLayout();
-    m_lblRunStatus = new QLabel(qcUi("\xe5\xb0\xb1\xe7\xbb\xaa"));
+    m_lblRunStatus = new QLabel(qcUi("就绪"));
     m_lblRunStatus->setStyleSheet(
         QStringLiteral("padding:6px 12px; background:#ECEFF1; border-radius:4px; font-weight:bold;"));
     topBar->addWidget(m_lblRunStatus);
@@ -90,14 +90,14 @@ void CustomQcTestWidget::buildUi()
     topBar->addWidget(m_lblMonth);
     auto *btnPrev = new QPushButton(QStringLiteral("<"));
     auto *btnNext = new QPushButton(QStringLiteral(">"));
-    auto *btnToday = new QPushButton(qcUi("\xe4\xbb\x8a\xe6\x9c\x88"));
+    auto *btnToday = new QPushButton(qcUi("今月"));
     btnPrev->setFixedWidth(36);
     btnNext->setFixedWidth(36);
     topBar->addWidget(btnPrev);
     topBar->addWidget(btnNext);
     topBar->addWidget(btnToday);
     topBar->addSpacing(16);
-    m_btnStart = new QPushButton(qcUi("\xe5\xbc\x80\xe5\xa7\x8b\xe8\x87\xaa\xe7\xa0\x94\xe8\xb4\xa8\xe6\x8e\xa7"));
+    m_btnStart = new QPushButton(qcUi("开始自研质控"));
     m_btnStart->setMinimumHeight(40);
     m_btnStart->setMinimumWidth(160);
     QFile styleFile(QStringLiteral(":/Picture/SetPng/wholePushbutton.qss"));
@@ -120,7 +120,7 @@ void CustomQcTestWidget::buildUi()
     auto *leftLayout = new QVBoxLayout(left);
     leftLayout->setSpacing(10);
 
-    auto *targetBox = new QGroupBox(qcUi("\xe8\xb4\xa8\xe6\x8e\xa7\xe9\x9d\xb6\xe5\x80\xbc\xe4\xb8\x8e\xe5\x85\x81\xe5\xb7\xae"));
+    auto *targetBox = new QGroupBox(qcUi("质控靶值与允差"));
     auto *tg = new QGridLayout(targetBox);
     m_spinTargetH = new QDoubleSpinBox(targetBox);
     m_spinTargetM = new QDoubleSpinBox(targetBox);
@@ -141,17 +141,17 @@ void CustomQcTestWidget::buildUi()
     m_spinTolerance->setDecimals(2);
     m_spinTolerance->setSuffix(QStringLiteral(" %"));
     m_spinTolerance->setValue(5.0);
-    tg->addWidget(new QLabel(qcUi("\xe9\xab\x98\xe5\x80\xbc\xe9\x9d\xb6\xe5\x80\xbc")), 0, 0);
+    tg->addWidget(new QLabel(qcUi("高值靶值")), 0, 0);
     tg->addWidget(m_spinTargetH, 0, 1);
-    tg->addWidget(new QLabel(qcUi("\xe4\xb8\xad\xe5\x80\xbc\xe9\x9d\xb6\xe5\x80\xbc")), 1, 0);
+    tg->addWidget(new QLabel(qcUi("中值靶值")), 1, 0);
     tg->addWidget(m_spinTargetM, 1, 1);
-    tg->addWidget(new QLabel(qcUi("\xe4\xbd\x8e\xe5\x80\xbc\xe9\x9d\xb6\xe5\x80\xbc")), 2, 0);
+    tg->addWidget(new QLabel(qcUi("低值靶值")), 2, 0);
     tg->addWidget(m_spinTargetL, 2, 1);
-    tg->addWidget(new QLabel(qcUi("\xe5\x85\x81\xe5\xb7\xae")), 3, 0);
+    tg->addWidget(new QLabel(qcUi("允差")), 3, 0);
     tg->addWidget(m_spinTolerance, 3, 1);
     leftLayout->addWidget(targetBox);
 
-    auto *holeBox = new QGroupBox(qcUi("\xe8\xa1\x80\xe6\xa0\xb7\xe5\x8c\xba\xe5\xad\x94\xe4\xbd\x8d(\xe4\xbb\x8e0\xe8\xb5\xb7)"));
+    auto *holeBox = new QGroupBox(qcUi("血样区孔位(从0起)"));
     auto *hg = new QGridLayout(holeBox);
     auto mkHole = [holeBox]() {
         auto *sb = new QSpinBox(holeBox);
@@ -168,28 +168,28 @@ void CustomQcTestWidget::buildUi()
     m_spinHoleHigh->setValue(2);
     m_spinHoleMid->setValue(3);
     m_spinHoleLow->setValue(4);
-    hg->addWidget(new QLabel(qcUi("\xe6\xb0\xb4")), 0, 0);
+    hg->addWidget(new QLabel(qcUi("水")), 0, 0);
     hg->addWidget(m_spinHoleWater, 0, 1);
-    hg->addWidget(new QLabel(qcUi("\xe6\xa0\x87\xe5\x87\x86\xe7\x89\xa9")), 0, 2);
+    hg->addWidget(new QLabel(qcUi("标准物")), 0, 2);
     hg->addWidget(m_spinHoleStandard, 0, 3);
-    hg->addWidget(new QLabel(qcUi("\xe9\xab\x98")), 1, 0);
+    hg->addWidget(new QLabel(qcUi("高")), 1, 0);
     hg->addWidget(m_spinHoleHigh, 1, 1);
-    hg->addWidget(new QLabel(qcUi("\xe4\xb8\xad")), 1, 2);
+    hg->addWidget(new QLabel(qcUi("中")), 1, 2);
     hg->addWidget(m_spinHoleMid, 1, 3);
-    hg->addWidget(new QLabel(qcUi("\xe4\xbd\x8e")), 2, 0);
+    hg->addWidget(new QLabel(qcUi("低")), 2, 0);
     hg->addWidget(m_spinHoleLow, 2, 1);
     leftLayout->addWidget(holeBox);
 
     auto *prepHint = new QLabel(
-        qcUi("\xe6\xaf\x8f\xe9\x80\x9a\xe9\x81\x93\xe8\xaf\x95\xe6\x9d\xaf\xe6\x9e\xb6 5 \xe7\xa9\xba\xe6\x9d\xaf\xef\xbc\x9b"
-             "\xe8\x87\xaa\xe5\x8a\xa8\xe4\xbb\x8e\xe8\xa1\x80\xe6\xa0\xb7\xe5\x8c\xba\xe9\x85\x8d\xe6\xb6\xb2\xef\xbc\x8c"
-             "\xe9\x80\x9a\xe9\x81\x93\xe6\xb5\x8b\xe8\x92\xb8\xe9\xa6\x96\xe6\xb0\xb4\xe4\xb8\x8e\xe6\xa0\x87\xe5\x87\x86\xe7\x89\xa9 AD\xef\xbc\x8c"
-             "\xe5\x86\x8d\xe6\xb5\x8b\xe9\xab\x98/\xe4\xb8\xad/\xe4\xbd\x8e\xe8\xb4\xa8\xe6\x8e\xa7\xe6\xb6\xb2\xe3\x80\x82"));
+        qcUi("每通道试杯架 5 空杯；"
+             "自动从血样区配液，"
+             "通道测蒸首水与标准物 AD，"
+             "再测高/中/低质控液。"));
     prepHint->setWordWrap(true);
     prepHint->setStyleSheet(QStringLiteral("color:#546E7A; font-size:11px;"));
     leftLayout->addWidget(prepHint);
 
-    auto *chBox = new QGroupBox(qcUi("\xe6\xb5\x8b\xe8\xaf\x95\xe9\x80\x9a\xe9\x81\x93"));
+    auto *chBox = new QGroupBox(qcUi("测试通道"));
     auto *chLayout = new QHBoxLayout(chBox);
     const int nCh = channelCountForEquipment(m_equipmentKind);
     createChannelButtons(nCh);
@@ -198,7 +198,7 @@ void CustomQcTestWidget::buildUi()
         chLayout->addWidget(btn);
     }
     chLayout->addStretch();
-    chBox->setTitle(qcUi("\xe9\x80\x9a\xe9\x81\x93 1-%1").arg(nCh));
+    chBox->setTitle(qcUi("通道 1-%1").arg(nCh));
     leftLayout->addWidget(chBox);
     leftLayout->addStretch();
     leftScroll->setWidget(left);
@@ -206,23 +206,23 @@ void CustomQcTestWidget::buildUi()
     auto *right = new QWidget(splitter);
     auto *rightLayout = new QVBoxLayout(right);
 
-    auto *chartBox = new QGroupBox(qcUi("\xe6\x97\xa5\xe8\xb4\xa8\xe6\x8e\xa7\xe8\xb6\x8b\xe5\x8a\xbf(\xe6\xaf\x8f\xe6\x97\xa5\xe4\xb8\x80\xe7\x82\xb9)"));
+    auto *chartBox = new QGroupBox(qcUi("日质控趋势(每日一点)"));
     auto *chartLayout = new QVBoxLayout(chartBox);
     auto *chartHint = new QLabel(
-        qcUi("\xe5\xae\x9e\xe7\xba\xbf\xef\xbc\x9a\xe6\xb5\x8b\xe5\xbe\x97  \xe2\x94\x82  \xe8\x99\x9a\xe7\xba\xbf\xef\xbc\x9a\xe9\x9d\xb6\xe5\x80\xbc  \xe2\x94\x82  "
-             "\xe6\xaf\x8f\xe5\xa4\xa9\xe4\xbb\x85\xe4\xbf\x9d\xe7\x95\x99\xe4\xb8\x80\xe6\xac\xa1\xe6\x9c\x80\xe6\x96\xb0\xe7\xbb\x93\xe6\x9e\x9c"));
+        qcUi("实线：测得  │  虚线：靶值  │  "
+             "每天仅保留一次最新结果"));
     chartHint->setStyleSheet(QStringLiteral("color:#78909C; font-size:11px;"));
     chartLayout->addWidget(chartHint);
     m_trendPlot = new QCustomPlot(chartBox);
     m_trendPlot->setMinimumHeight(300);
     setupTrendPlot();
     chartLayout->addWidget(m_trendPlot, 1);
-    m_lblLastCal = new QLabel(qcUi("\xe6\x9c\xac\xe6\xac\xa1\xe6\xa0\x87\xe5\xae\x9a\xef\xbc\x9a\xe2\x80\x94"));
+    m_lblLastCal = new QLabel(qcUi("本次标定：—"));
     m_lblLastCal->setWordWrap(true);
     chartLayout->addWidget(m_lblLastCal);
     rightLayout->addWidget(chartBox, 3);
 
-    auto *logBox = new QGroupBox(qcUi("\xe6\xb5\x8b\xe5\xae\x9a\xe8\xae\xb0\xe5\xbd\x95"));
+    auto *logBox = new QGroupBox(qcUi("测定记录"));
     auto *logLayout = new QVBoxLayout(logBox);
     m_tableResult = new QTableWidget(logBox);
     initResultTable();
@@ -258,7 +258,7 @@ void CustomQcTestWidget::setupTrendPlot()
         return;
     }
     m_trendPlot->setBackground(QBrush(Qt::white));
-    m_trendPlot->yAxis->setLabel(qcUi("\xe8\x81\x9a\xe9\x9b\x86\xe7\x8e\x87 (%)"));
+    m_trendPlot->yAxis->setLabel(qcUi("聚集率 (%)"));
     m_trendPlot->yAxis->setRange(0, 100);
     m_trendPlot->yAxis->grid()->setPen(QPen(QColor(220, 220, 220), 1, Qt::DotLine));
     m_trendPlot->xAxis->grid()->setPen(QPen(QColor(235, 235, 235), 1, Qt::DotLine));
@@ -322,7 +322,7 @@ void CustomQcTestWidget::refreshTrendChart()
     ticker->setScaleStrategy(QCPAxisTickerFixed::ssNone);
     m_trendPlot->xAxis->setTicker(ticker);
     m_trendPlot->xAxis->setRange(0.5, days + 0.5);
-    m_trendPlot->xAxis->setLabel(qcUi("\xe6\x97\xa5(\xe5\x8f\xb7)"));
+    m_trendPlot->xAxis->setLabel(qcUi("日(号)"));
     m_lblMonth->setText(QStringLiteral("%1-%2")
                          .arg(m_chartMonth.year())
                          .arg(m_chartMonth.month(), 2, 10, QLatin1Char('0')));
@@ -344,11 +344,11 @@ void CustomQcTestWidget::refreshTrendChart()
     };
 
     addSeries(dayx, yH, QColor(230, 81, 0),
-              qcUi("\xe9\xab\x98\xe5\x80\xbc\xe6\xb5\x8b\xe5\xbe\x97"));
+              qcUi("高值测得"));
     addSeries(dayx, yM, QColor(25, 118, 210),
-              qcUi("\xe4\xb8\xad\xe5\x80\xbc\xe6\xb5\x8b\xe5\xbe\x97"));
+              qcUi("中值测得"));
     addSeries(dayx, yL, QColor(56, 142, 60),
-              qcUi("\xe4\xbd\x8e\xe5\x80\xbc\xe6\xb5\x8b\xe5\xbe\x97"));
+              qcUi("低值测得"));
 
     drawTargetReferenceLines();
     m_trendPlot->replot(QCustomPlot::rpQueuedReplot);
@@ -407,10 +407,10 @@ void CustomQcTestWidget::initResultTable()
 {
     m_tableResult->setColumnCount(9);
     m_tableResult->setHorizontalHeaderLabels(QStringList()
-        << qcUi("\xe6\x97\xb6\xe9\x97\xb4") << qcUi("\xe8\xae\xb0\xe5\xbd\x95ID") << qcUi("\xe9\x80\x9a\xe9\x81\x93")
-        << qcUi("\xe6\xb0\xb4AD") << qcUi("\xe6\xa0\x87\xe5\x87\x86AD")
-        << qcUi("\xe9\xab\x98(%)") << qcUi("\xe4\xb8\xad(%)") << qcUi("\xe4\xbd\x8e(%)")
-        << qcUi("\xe5\x88\xa4\xe5\xae\x9a"));
+        << qcUi("时间") << qcUi("记录ID") << qcUi("通道")
+        << qcUi("水AD") << qcUi("标准AD")
+        << qcUi("高(%)") << qcUi("中(%)") << qcUi("低(%)")
+        << qcUi("判定"));
     m_tableResult->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_tableResult->setEditTriggers(QAbstractItemView::NoEditTriggers);
 }
@@ -462,21 +462,27 @@ void CustomQcTestWidget::onStartClicked()
     saveSettings();
 
     if (!cglobal::gserialConnecStatus.load()) {
-        CustomMessageBox::warning(this, qcUi("\xe5\x90\xaf\xe5\x8a\xa8\xe5\xa4\xb1\xe8\xb4\xa5"), qcUi("\xe4\xbb\xaa\xe5\x99\xa8\xe7\xa6\xbb\xe7\xba\xbf"));
+        CustomMessageBox::warning(this, qcUi("启动失败"), qcUi("仪器离线"));
+        return;
+    }
+    MachineSetting *cfg = FullyAutomatedPlatelets::pinstanceequipmentconfig();
+    if (cfg && cfg->isAdRecording()) {
+        CustomMessageBox::warning(this, qcUi("启动失败"),
+            qcUi("正在记录通道AD值，请先在通道调光页停止记录后再开始测试"));
         return;
     }
     if (cglobal::g_StartTesting.load()) {
-        CustomMessageBox::warning(this, qcUi("\xe5\x90\xaf\xe5\x8a\xa8\xe5\xa4\xb1\xe8\xb4\xa5"), qcUi("\xe4\xbb\xaa\xe5\x99\xa8\xe6\xad\xa3\xe5\x9c\xa8\xe6\x99\xae\xe9\x80\x9a\xe6\xb5\x8b\xe8\xaf\x95"));
+        CustomMessageBox::warning(this, qcUi("启动失败"), qcUi("仪器正在普通测试"));
         return;
     }
     if (Performanceverification::instance()->returnPerformanceTestFlag()) {
-        CustomMessageBox::warning(this, qcUi("\xe5\x90\xaf\xe5\x8a\xa8\xe5\xa4\xb1\xe8\xb4\xa5"), qcUi("\xe8\xb4\xa8\xe6\x8e\xa7\xe6\xb5\x8b\xe8\xaf\x95\xe8\xbf\x9b\xe8\xa1\x8c\xe4\xb8\xad"));
+        CustomMessageBox::warning(this, qcUi("启动失败"), qcUi("质控测试进行中"));
         return;
     }
 
     const QMap<QString, quint8> channels = collectTestChannels();
     if (channels.isEmpty()) {
-        CustomMessageBox::warning(this, qcUi("\xe5\x90\xaf\xe5\x8a\xa8\xe5\xa4\xb1\xe8\xb4\xa5"), qcUi("\xe8\xaf\xb7\xe9\x80\x89\xe6\x8b\xa9\xe9\x80\x9a\xe9\x81\x93"));
+        CustomMessageBox::warning(this, qcUi("启动失败"), qcUi("请选择通道"));
         return;
     }
 
@@ -485,8 +491,8 @@ void CustomQcTestWidget::onStartClicked()
             ? FullyAutomatedPlatelets::pinstancesqlData()->BackEmptyTubeNum()
             : 0;
     if (freeTubes < needTubes) {
-        CustomMessageBox::warning(this, qcUi("\xe5\x90\xaf\xe5\x8a\xa8\xe5\xa4\xb1\xe8\xb4\xa5"),
-                                  qcUi("\xe7\xa9\xba\xe8\xaf\x95\xe7\xae\xa1\xe4\xb8\x8d\xe8\xb6\xb3\xef\xbc\x9a\xe9\x9c\x80 %1 \xe4\xb8\xaa\xef\xbc\x8c\xe7\xa9\xba\xe9\x97\xb2 %2 \xe4\xb8\xaa")
+        CustomMessageBox::warning(this, qcUi("启动失败"),
+                                  qcUi("空试管不足：需 %1 个，空闲 %2 个")
                                   .arg(needTubes).arg(freeTubes));
         return;
     }
@@ -507,7 +513,7 @@ void CustomQcTestWidget::onStartClicked()
     Performanceverification::instance()->setCustomQcCalibration(cal);
     Performanceverification::instance()->setBloodSampleHoles(holes);
 
-    m_lblRunStatus->setText(qcUi("\xe6\xb5\x8b\xe8\xaf\x95\xe4\xb8\xad\xe2\x80\xa6"));
+    m_lblRunStatus->setText(qcUi("测试中…"));
     m_lblRunStatus->setStyleSheet(
         QStringLiteral("padding:6px 12px; background:#FFF9C4; color:#F57F17; font-weight:bold;"));
     setUiBusy(true);
@@ -542,7 +548,7 @@ void CustomQcTestWidget::onTestSessionFinished()
 {
     setUiBusy(false);
     resetTestSelection();
-    m_lblRunStatus->setText(qcUi("\xe5\xb0\xb1\xe7\xbb\xaa"));
+    m_lblRunStatus->setText(qcUi("就绪"));
     m_lblRunStatus->setStyleSheet(
         QStringLiteral("padding:6px 12px; background:#ECEFF1; border-radius:4px; font-weight:bold;"));
 }
@@ -572,13 +578,13 @@ void CustomQcTestWidget::applyResult(const QString &id, quint8 channel,
     m_tableResult->setItem(row, ResMeasM, centeredItem(fmt(measured[1])));
     m_tableResult->setItem(row, ResMeasL, centeredItem(fmt(measured[2])));
 
-    auto *verdict = centeredItem(pass ? qcUi("\xe5\x90\x88\xe6\xa0\xbc") : qcUi("\xe8\xb6\x85\xe5\xb7\xae"));
+    auto *verdict = centeredItem(pass ? qcUi("合格") : qcUi("超差"));
     verdict->setForeground(pass ? QColor(27, 94, 32) : QColor(198, 40, 40));
     m_tableResult->setItem(row, ResVerdict, verdict);
 
     m_lblLastCal->setText(
-        qcUi("\xe6\x9c\xac\xe6\xac\xa1\xe6\xa0\x87\xe5\xae\x9a\xef\xbc\x9a\xe6\xb0\xb4 AD=%1\xef\xbc\x8c\xe6\xa0\x87\xe5\x87\x86\xe7\x89\xa9 AD=%2  \xe2\x94\x82  "
-             "\xe9\xab\x98/%3% \xe4\xb8\xad/%4% \xe4\xbd\x8e/%5%")
+        qcUi("本次标定：水 AD=%1，标准物 AD=%2  │  "
+             "高/%3% 中/%4% 低/%5%")
         .arg(waterChannelAd)
         .arg(standardChannelAd)
         .arg(fmt(measured[0]))
@@ -595,8 +601,8 @@ void CustomQcTestWidget::applyResult(const QString &id, quint8 channel,
         refreshTrendChart();
     }
 
-    m_lblRunStatus->setText(pass ? qcUi("\xe6\x9c\x80\xe8\xbf\x91\xe5\x88\xa4\xe5\xae\x9a\xef\xbc\x9a\xe5\x90\x88\xe6\xa0\xbc")
-                                 : qcUi("\xe6\x9c\x80\xe8\xbf\x91\xe5\x88\xa4\xe5\xae\x9a\xef\xbc\x9a\xe8\xb6\x85\xe5\xb7\xae"));
+    m_lblRunStatus->setText(pass ? qcUi("最近判定：合格")
+                                 : qcUi("最近判定：超差"));
     m_lblRunStatus->setStyleSheet(pass
         ? QStringLiteral("padding:6px 12px; background:#C8E6C9; color:#1B5E20; font-weight:bold;")
         : QStringLiteral("padding:6px 12px; background:#FFCDD2; color:#B71C1C; font-weight:bold;"));

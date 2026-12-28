@@ -2,6 +2,7 @@
 #include "quiutils.h"
 #include "ini_file.h"
 #include <QMessageBox>
+#include "custom_style/custommessagebox.h"
 #include <QIntValidator>
 #include <QVBoxLayout>
 #include <QApplication>
@@ -507,7 +508,7 @@ void CameraWindow::onApplySettings()
     int x = xEdit->text().toInt(&okX);
     int y = yEdit->text().toInt(&okY);
     if (!okX || !okY) {
-        QMessageBox::warning(this, "输入错误", "坐标必须为整数");
+        CustomMessageBox::warning(this, "输入错误", "坐标必须为整数");
         return;
     }
 
@@ -529,7 +530,7 @@ void CameraWindow::onTestSuckPRP()
     int x = xEdit->text().toInt(&okX);
     int y = yEdit->text().toInt(&okY);
     if (!okX || !okY) {
-        QMessageBox::warning(this, "输入错误", "坐标必须为整数");
+        CustomMessageBox::warning(this, "输入错误", "坐标必须为整数");
         return;
     }
 

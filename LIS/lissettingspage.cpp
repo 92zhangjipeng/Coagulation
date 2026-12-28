@@ -1,3 +1,7 @@
+﻿#ifdef _MSC_VER
+#pragma execution_character_set("utf-8")
+#endif
+
 #include "lissettingspage.h"
 
 #include "lisbridge.h"
@@ -12,6 +16,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include "custom_style/custommessagebox.h"
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -28,10 +33,10 @@ static QString zh(const char *utf8)
 
 static QString statusText(const QString &status)
 {
-    if (status == "pending") return zh("\xe5\xbe\x85\xe5\x8f\x91\xe9\x80\x81");
-    if (status == "sending") return zh("\xe5\x8f\x91\xe9\x80\x81\xe4\xb8\xad");
-    if (status == "sent") return zh("\xe5\xb7\xb2\xe9\x80\x81\xe8\xbe\xbe");
-    if (status == "failed") return zh("\xe5\xa4\xb1\xe8\xb4\xa5");
+    if (status == "pending") return zh("待发送");
+    if (status == "sending") return zh("发送中");
+    if (status == "sent") return zh("已送达");
+    if (status == "failed") return zh("失败");
     return status;
 }
 
@@ -83,11 +88,11 @@ LisSettingsPage::LisSettingsPage(QWidget *host)
 
     m_table->setColumnCount(5);
     m_table->setHorizontalHeaderLabels(QStringList()
-                                       << zh("\xe6\xa0\xb7\xe6\x9c\xac\xe5\x8f\xb7")
-                                       << zh("\xe7\x8a\xb6\xe6\x80\x81")
-                                       << zh("\xe6\xac\xa1\xe6\x95\xb0")
-                                       << zh("\xe8\xaf\xb4\xe6\x98\x8e")
-                                       << zh("\xe6\x97\xb6\xe9\x97\xb4"));
+                                       << zh("样本号")
+                                       << zh("状态")
+                                       << zh("次数")
+                                       << zh("说明")
+                                       << zh("时间"));
     m_table->horizontalHeader()->setStretchLastSection(true);
     m_table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
     m_table->verticalHeader()->setVisible(false);
@@ -124,6 +129,54 @@ LisSettingsPage::LisSettingsPage(QWidget *host)
             this, [this](int) { updateUrl(); });
     connect(m_refresh, &QTimer::timeout, this, [this]() { reloadTable(); updateUrl(); });
     m_refresh->setInterval(3000);
+
+    // 控件说明：把“医院来取”和“仪器主动发”讲清楚
+    auto setTip = [host](const char *name, const QString &text) {
+        if (QWidget *w = host->findChild<QWidget *>(QLatin1String(name))) {
+            w->setToolTip(text);
+        }
+    };
+    setTip("checkBox_lisEnabled",
+           zh("总开关。勾选并点击「保存并应用」后，取数服务和主动推送才会生效；未启用时不占用端口。"));
+    setTip("checkBox_lisPull",
+           zh("医院来取（被动提供）：仪器在本机开启 HTTP 取数端口，医院 LIS 或中间件用 HTTP GET 读取结果、曲线。需要医院能访问到本机 IP 和该端口。"));
+    setTip("spinBox_lisPullPort",
+           zh("取数端口，默认 8080。Windows 防火墙需要放行该端口的入站访问。"));
+    setTip("label_lisPullUrl",
+           zh("医院来取时使用的 HTTP 地址，例如 http://本机IP:端口/v1/health。"));
+    setTip("checkBox_lisPush",
+           zh("仪器主动发给 LIS：仪器作为客户端去连接医院 LIS 的 IP 和端口，按 HL7 或 ASTM 发送结果。需要医院提供 IP、端口和协议。"));
+    setTip("checkBox_lisOnComplete",
+           zh("样本所有试剂检测完成后自动加入发送队列。"));
+    setTip("checkBox_lisOnReview",
+           zh("审核医生写入后自动加入发送队列。与「测试完成后发送」同时勾选时，会等审核后再发送。"));
+    setTip("comboBox_lisProtocol",
+           zh("HL7：ORU^R01 + MLLP，常用端口 2575；ASTM：LIS2-A2，常用端口 5000。以医院 LIS 要求为准。"));
+    setTip("lineEdit_lisHost",
+           zh("医院 LIS 服务器的 IPv4 地址，例如 192.168.1.10。"));
+    setTip("spinBox_lisPushPort",
+           zh("医院 LIS 接收端口。HL7 常用 2575，ASTM 常用 5000，以医院实际配置为准。"));
+    setTip("comboBox_lisCharset",
+           zh("消息编码，默认 UTF-8；医院要求国标中文时选 GBK。"));
+    setTip("lineEdit_lisSendApp",
+           zh("写进 HL7 MSH-3 或 ASTM H 段的发送程序名，按医院要求填写。"));
+    setTip("lineEdit_lisSendFacility",
+           zh("写进 HL7 MSH-4 或 ASTM H 段的发送机构名，按医院要求填写。"));
+    setTip("lineEdit_lisRecvApp",
+           zh("写进 HL7 MSH-5 的接收程序名，按医院要求填写。"));
+    setTip("lineEdit_lisRecvFacility",
+           zh("写进 HL7 MSH-6 的接收机构名，按医院要求填写。"));
+    setTip("spinBox_lisTimeout",
+           zh("连接、发送和等待 LIS 应答的超时时间，默认 8 秒。"));
+    setTip("spinBox_lisRetry",
+           zh("发送失败后的最多尝试次数，默认 5 次；超过后状态变为失败，可选中记录后点「重发选中」。"));
+    setTip("pushButton_lisTest",
+           zh("只测试能否连上医院 LIS 的 IP 和端口，不发送病人结果。"));
+    setTip("pushButton_lisResend",
+           zh("把下方选中的样本重新加入发送队列。"));
+    setTip("tableWidget_lisOutbox",
+           zh("主动发送队列：显示样本号、状态、已尝试次数、失败原因和更新时间。"));
+
     host->installEventFilter(this);
     loadForm();
 }
@@ -225,8 +278,8 @@ void LisSettingsPage::saveForm()
     if (data.pushEnabled && !data.host.isEmpty()) {
         QHostAddress address;
         if (!address.setAddress(data.host)) {
-            QMessageBox::warning(m_host, "LIS",
-                                 zh("LIS \xe5\x9c\xb0\xe5\x9d\x80\xe8\xa6\x81\xe5\xa1\xab IPv4\xef\xbc\x8c\xe4\xbe\x8b\xe5\xa6\x82 192.168.1.10"));
+            CustomMessageBox::warning(m_host, "LIS",
+                                 zh("LIS 地址要填 IPv4，例如 192.168.1.10"));
             return;
         }
     }
@@ -237,7 +290,7 @@ void LisSettingsPage::saveForm()
     LisConfig::save(data);
     LisBridge::instance()->applyConfig();
     updateUrl();
-    m_status->setText(zh("\xe5\xb7\xb2\xe4\xbf\x9d\xe5\xad\x98\xe3\x80\x82\xe6\x8d\xa2\xe5\x8c\xbb\xe9\x99\xa2\xe5\x8f\xaa\xe6\x94\xb9\xe5\x9c\xb0\xe5\x9d\x80\xe3\x80\x81\xe7\xab\xaf\xe5\x8f\xa3\xe5\x92\x8c\xe5\x8d\x8f\xe8\xae\xae\xe3\x80\x82"));
+    m_status->setText(zh("已保存。换医院只改地址、端口和协议。"));
 }
 
 void LisSettingsPage::updateUrl()
@@ -245,18 +298,18 @@ void LisSettingsPage::updateUrl()
     const QString ip = LisConfig::localIpv4();
     const QString pull = LisBridge::instance()->pullStatus();
     if (!m_enabled->isChecked() || !m_pull->isChecked()) {
-        m_url->setText(zh("\xe6\x9c\xaa\xe5\xbc\x80\xe5\x90\xaf"));
+        m_url->setText(zh("未开启"));
     } else if (ip.isEmpty()) {
-        m_url->setText(zh("\xe6\x9c\xaa\xe6\x89\xbe\xe5\x88\xb0\xe6\x9c\xac\xe6\x9c\xba\xe5\x9c\xb0\xe5\x9d\x80"));
+        m_url->setText(zh("未找到本机地址"));
     } else {
         m_url->setText(QString("http://%1:%2/v1/health").arg(ip).arg(m_pullPort->value()));
     }
     if (pull == "ok") {
-        m_status->setText(zh("\xe5\x8f\x96\xe6\x95\xb0\xe6\x9c\x8d\xe5\x8a\xa1\xe5\xb7\xb2\xe5\xbc\x80\xe5\x90\xaf"));
+        m_status->setText(zh("取数服务已开启"));
     } else if (pull == "off") {
-        m_status->setText(zh("\xe5\x8f\x96\xe6\x95\xb0\xe6\x9c\x8d\xe5\x8a\xa1\xe6\x9c\xaa\xe5\xbc\x80\xe5\x90\xaf"));
+        m_status->setText(zh("取数服务未开启"));
     } else if (!pull.isEmpty()) {
-        m_status->setText(zh("\xe5\x8f\x96\xe6\x95\xb0\xe6\x9c\x8d\xe5\x8a\xa1\xe5\x90\xaf\xe5\x8a\xa8\xe5\xa4\xb1\xe8\xb4\xa5\xef\xbc\x9a") + pull);
+        m_status->setText(zh("取数服务启动失败：") + pull);
     }
 }
 
@@ -265,17 +318,17 @@ void LisSettingsPage::testHost()
     const QString host = m_hostEdit->text().trimmed();
     QHostAddress address;
     if (!address.setAddress(host)) {
-        QMessageBox::warning(m_host, "LIS",
-                             zh("\xe5\x85\x88\xe5\xa1\xab\xe5\x86\x99 LIS \xe7\x9a\x84 IPv4 \xe5\x9c\xb0\xe5\x9d\x80"));
+        CustomMessageBox::warning(m_host, "LIS",
+                             zh("先填写 LIS 的 IPv4 地址"));
         return;
     }
     QTcpSocket socket;
     socket.connectToHost(host, static_cast<quint16>(m_pushPort->value()));
     const bool ok = socket.waitForConnected(3000);
     socket.abort();
-    QMessageBox::information(m_host, "LIS", ok
-                             ? zh("\xe5\xb7\xb2\xe8\xbf\x9e\xe4\xb8\x8a LIS \xe7\xab\xaf\xe5\x8f\xa3")
-                             : zh("\xe8\xbf\x9e\xe4\xb8\x8d\xe4\xb8\x8a\xef\xbc\x8c\xe8\xaf\xb7\xe6\xa3\x80\xe6\x9f\xa5\xe5\x9c\xb0\xe5\x9d\x80\xe3\x80\x81\xe7\xab\xaf\xe5\x8f\xa3\xe5\x92\x8c\xe7\xbd\x91\xe7\xbb\x9c"));
+    CustomMessageBox::information(m_host, "LIS", ok
+                             ? zh("已连上 LIS 端口")
+                             : zh("连不上，请检查地址、端口和网络"));
 }
 
 void LisSettingsPage::reloadTable()

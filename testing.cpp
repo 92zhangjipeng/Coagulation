@@ -762,7 +762,7 @@ void Testing::showCleaningbit()
     if (m_motionHints & kHintWash) {
         for (auto it = m_CleanPos.constBegin(); it != m_CleanPos.constEnd(); ++it) {
             const QString tag = (it.key() == 0)
-                    ? QString::fromUtf8("\xe6\xb8\x85\xe6\xb4\x97")
+                    ? QString::fromUtf8("清洗")
                     : QString();
             drawMoveHint(painter, it.value(), BIG_RADIUS_DEFAULT, tag, m_blinkState);
         }
@@ -1327,22 +1327,22 @@ void Testing::DrawPutBloodReminders(QPainter& painter)
 
         const quint8 stage = stageOf(stored, prp, ppp);
         QColor hint = cglobal::g_ReminderBloodHoleColor;
-        QString tag = QString::fromUtf8("\xE6\x94\xBE\xE7\xBD\xAE"); // 放置
+        QString tag = QString::fromUtf8("放置"); // 放置
         bool pulse = true;
         if (stage == BLOOD_HINT_ADDING) {
             hint = QColor(255, 145, 0, 230);
-            tag = QString::fromUtf8("\xE5\x8A\xA0\xE6\xA0\xB7\xE4\xB8\xAD"); // 加样中
+            tag = QString::fromUtf8("加样中"); // 加样中
         } else if (stage == BLOOD_HINT_TESTING) {
             hint = QColor(70, 130, 255, 230);
-            tag = QString::fromUtf8("\xE6\xB5\x8B\xE8\xAF\x95\xE4\xB8\xAD"); // 测试中
+            tag = QString::fromUtf8("测试中"); // 测试中
             pulse = false;
         } else if (stage == BLOOD_HINT_DONE) {
             hint = QColor(46, 170, 100, 230);
-            tag = QString::fromUtf8("\xE5\xAE\x8C\xE6\x88\x90"); // 完成
+            tag = QString::fromUtf8("完成"); // 完成
             pulse = false;
         } else if (stage == BLOOD_HINT_GIVEUP) {
             hint = QColor(198, 40, 40, 230);
-            tag = QString::fromUtf8("\xE5\xBC\x83\xE6\xA0\xB7"); // 弃样
+            tag = QString::fromUtf8("弃样"); // 弃样
             pulse = false;
         }
 
@@ -1861,7 +1861,7 @@ void Testing::showPaintReagents()
         painter.setFont(font);
         if (m_motionReagent != 0 && indexreag == m_motionReagent) {
             const QString tag = (it.key() % 2 == 0)
-                    ? QString::fromUtf8("\xe5\x90\xb8") + name
+                    ? QString::fromUtf8("吸") + name
                     : QString();
             drawMoveHint(painter, it.value(), BIG_RADIUS_DEFAULT, tag, m_blinkState);
         }
@@ -1890,7 +1890,7 @@ void Testing::showCleanreagent()
                      text);
     if (m_motionHints & kHintCleanLiquid) {
         drawMoveHint(painter, m_CleanningReagent, TOP_DRAW_BIG_RADIUS,
-                     QString::fromUtf8("\xe5\x90\xb8\xe6\xb4\x97\xe6\xb6\xb2"), m_blinkState);
+                     QString::fromUtf8("吸洗液"), m_blinkState);
     }
 }
 
@@ -1914,7 +1914,7 @@ void Testing::showDiscardTheCup()
     painter.drawText(textPos, text);
     if (m_motionHints & kHintDiscard) {
         drawMoveHint(painter, m_DiscardCupHole, TOP_DRAW_BIG_RADIUS,
-                     QString::fromUtf8("\xe5\xbc\x83\xe6\x9d\xaf"), m_blinkState);
+                     QString::fromUtf8("弃杯"), m_blinkState);
     }
 }
 

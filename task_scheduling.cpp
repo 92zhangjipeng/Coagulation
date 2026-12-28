@@ -1,5 +1,6 @@
 ﻿#include "task_scheduling.h"
 #include "custom_struct.h"
+#include "custom_style/custommessagebox.h"
 #if _MSC_VER >= 1600
 #pragma execution_character_set("utf-8")
 #endif
@@ -137,7 +138,7 @@ void Task_Scheduling::Blood_Poor_and_Rich_together_test(QList<int> select_hole_n
     bool enough = enough_tube_test(need_tube);
     if(enough == false)
     {
-        QMessageBox::about(NULL, "测试失败", "剩余试管不够本次测试,请更换试管盘!");
+        CustomMessageBox::information(NULL, "测试失败", "剩余试管不够本次测试,请更换试管盘!");
         return;
     }
     for(int i = 0 ; i < count_blood; i++ )
@@ -218,7 +219,7 @@ void Task_Scheduling::Blood_Rich_test_only(QList<int> select_hole_num,
     bool enough = enough_tube_test(need_tube);
     if(enough == false)
     {
-        QMessageBox::about(NULL, "测试失败", "剩余试管不够本次测试,请更换试管盘!");
+        CustomMessageBox::information(NULL, "测试失败", "剩余试管不够本次测试,请更换试管盘!");
         return;
     }
     for(int i = 0 ; i < count_blood ;i++)

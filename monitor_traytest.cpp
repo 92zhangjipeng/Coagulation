@@ -70,7 +70,8 @@ void Monitor_TrayTest::applyConfiguredSpeeds(platelet::DetectionModule &module)
         if (speed >= static_cast<int>(platelet::DetectionModule::SpeedStop)) {
             speed = static_cast<int>(platelet::DetectionModule::SpeedNormal);
         }
-        module.setSpeed(local, static_cast<quint16>(speed));
+        // 只记录配置转速，不改变电机当前启停状态
+        module.configureSpeed(local, static_cast<quint16>(speed));
     }
 }
 
@@ -115,20 +116,22 @@ void Monitor_TrayTest::controlChnMotorRotating(quint8 controlIndexChn, bool brot
                 ? dev.startChannel(localChannel)
                 : dev.stopChannel(localChannel);
     }
+    const QString desc = brotating
+            ? tr("启动模组%1通道%2转动").arg(indexModule).arg(controlIndexChn + 1)
+            : tr("停止模组%1通道%2转动").arg(indexModule).arg(controlIndexChn + 1);
     if (!frame.isEmpty()) {
-        emit writemodulData(frame,
-                            brotating
-                            ? tr("启动模组%1通道%2转动").arg(indexModule).arg(controlIndexChn + 1)
-                            : tr("停止模组%1通道%2转动").arg(indexModule).arg(controlIndexChn + 1));
+        emit writemodulData(frame, desc);
     }
-    QLOG_DEBUG() << (brotating ? "启动" : "停止") << "模组" << indexModule
-                 << "的第" << controlIndexChn % 4 + 1 << "通道转动";
+    QLOG_INFO() << (brotating ? "启动" : "停止") << "模组" << indexModule
+                << "的第" << controlIndexChn % 4 + 1 << "通道转动"
+                << "帧:" << frame.toHex(' ').trimmed().toUpper();
 }
 
 void Monitor_TrayTest::open_orclose_chn(bool bopened)
 {
-    // 与单通道启停保持同一种帧格式：每条命令只带一个通道的值，
-    // 其余通道填 0（固件约定 0=不修改），避免一次写 4 路时部分固件不动作。
+    // 每个模组一条命令，4 路通道都填有效转速值：
+    // 启动时填各通道配置转速，停止时 4 路全部填 1028（停止）。
+    // 不能给未操作通道填 0，协议有效电机转速范围是 700~1028。
     QByteArrayList frames;
     QStringList descs;
     {
@@ -137,14 +140,11 @@ void Monitor_TrayTest::open_orclose_chn(bool bopened)
             platelet::DetectionModule &dev = moduleAt(module);
             refreshTargetTemperature(module);
             applyConfiguredSpeeds(dev);
-            for (int local = 1; local <= platelet::DetectionModule::ChannelCount; ++local) {
-                frames.append(bopened ? dev.startChannel(local)
-                                      : dev.stopChannel(local));
-                const int globalChn = (static_cast<int>(module) - 1) * 4 + local;
-                descs.append(bopened
-                             ? tr("启动模组%1通道%2转动").arg(module).arg(globalChn)
-                             : tr("停止模组%1通道%2转动").arg(module).arg(globalChn));
-            }
+            frames.append(bopened ? dev.startAllChannels()
+                                  : dev.stopAllChannels());
+            descs.append(bopened
+                         ? tr("启动模组%1全部通道").arg(module)
+                         : tr("停止模组%1全部通道").arg(module));
         }
     }
     for (int i = 0; i < frames.size(); ++i) {
@@ -153,7 +153,6 @@ void Monitor_TrayTest::open_orclose_chn(bool bopened)
         }
     }
 }
-
 void Monitor_TrayTest::configModulTEMPvalue(quint8 indexmodul, double modultemp)
 {
     QMutexLocker locker(&mutex_mainbord);

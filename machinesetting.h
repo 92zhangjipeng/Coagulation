@@ -20,8 +20,10 @@
 #include <QButtonGroup>
 #include <QAbstractButton>
 #include <QShortcut>
+#include <QFile>
 #include <QTimer>
 #include <QPushButton>
+#include <QToolButton>
 #include <QPropertyAnimation>
 #include <QMap>
 #include <QElapsedTimer>
@@ -100,10 +102,12 @@ public:
     void openKeyboard();
     void runInThread();
     bool engineerMode() const;
+    bool isAdRecording() const;
 
 protected:
     void closeEvent(QCloseEvent *event);
     void showEvent(QShowEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
     void hideEvent(QHideEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
     bool eventFilter(QObject *obj, QEvent *ev) override;
@@ -185,10 +189,20 @@ private:
     void openParameterDialog();
 
     void initDimmingTab(QTableWidget *pdimmingTable, const quint8 indexequipment);
+    void initChannelDimmingCards(int totalChn);
+    void startAdRecordingFromUi();
+    void stopAdRecording();
+    void appendAdRecordSnapshot();
+    void applyLoginScreenChrome(bool loginMode);
+    void ensureFloatingExitButton();
+    void positionFloatingExitButton();
     void insertDataItem(QTableWidget *pdimmingTable, int row, int col,
                         const QString &text, bool readOnly);
     void installDimmingActionBar(QTableWidget *pdimmingTable, int firstRow, int moduleIndex);
     void itemChangeValue(const int row, const int cols, const int val);
+    void startDimmingChannelMotor(int row);
+    void stopDimmingChannelMotor(int row);
+    void updateDimmingChannelMotorUi(int row);
     void handleButtonAction(const int moduleIndex, int col);
     void configWriteDimming2Board();
 
@@ -329,6 +343,7 @@ private:
     bool m_initedDimmingTable = false;
     quint8 m_typedequipment = 0;
     QPropertyAnimation *m_propertyAnimation = nullptr;
+    QToolButton *m_floatExitButton = nullptr;
 
     QMap<QLabel *, btnLable *> m_pbloodLableList;
     QMap<QLabel *, btnLable *> m_preagpinLableList;
@@ -367,6 +382,8 @@ private:
     bool m_gripperAirAwaitingMotion = false;
     // 保存模组参数时暂停轮询，最多 3 秒后强制恢复
     bool m_modulePollPaused = false;
+    // 只有用户点了“读转速”后才接受转速回读，避免写命令应答/杂散报告覆盖输入框
+    quint8 m_pendingSpeedReadModule = 0;
     int m_savePauseGeneration = 0;
     int m_gripperAirMotionKind = 0;
     QLabel *m_gripperAirStepLabel = nullptr;
@@ -379,9 +396,25 @@ private:
     QPushButton *m_gripperAutoApplyBtn = nullptr;
 
 
-    int m_colRealtimeValue = -1;                    // 实时值列索引
-    QHash<int, QTableWidgetItem*> m_realtimeItems;  // 通道号(0-based) -> 实时值item
-    void buildRealtimeValueColumn();                // 建列+缓存item
+    QWidget *m_dimmingCardsContainer = nullptr;
+    QVector<QSpinBox *> m_speedSpins;          // 通道转速（下标=通道行 0-based）
+    QVector<QPushButton *> m_channelStartButtons; // 通道转动按钮
+    QVector<QPushButton *> m_channelStopButtons;  // 通道停止按钮
+    QVector<bool> m_channelMotorRunning;          // 通道当前是否处于转动状态（界面状态）
+    QVector<QSpinBox *> m_ledReadSpins;        // 通道 LED 电流
+    QVector<QSpinBox *> m_ledSetSpins;         // 模组调光（下标=模组 0-based）
+    QVector<QLabel *> m_channelAdLabels;       // 卡片上的实时 AD 数值
+    QVector<int> m_latestChannelAd;            // 最近一次实时 AD，供 CSV 记录
+    int m_totalChannels = 0;
+    QTimer *m_adRecordTimer = nullptr;
+    QFile *m_adRecordFile = nullptr;
+    QSpinBox *m_adIntervalSpin = nullptr;
+    QPushButton *m_adRecordButton = nullptr;
+    QLabel *m_adRecordStatus = nullptr;
+    bool m_adRecording = false;
+    int m_adRecordCount = 0;
+    QString m_adRecordPath;
+    void buildRealtimeValueColumn();                // 初始化实时 AD 缓存
 };
 
 #endif // MACHINESETTING_H

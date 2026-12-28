@@ -3,6 +3,8 @@
 #endif
 #include "channelvaluepanel.h"
 #include <QFont>
+#include <QFontMetrics>
+#include <QPainterPath>
 
 ChannelvaluePanel::ChannelvaluePanel(QWidget *parent) : QWidget(parent)
 {
@@ -32,44 +34,121 @@ ChannelvaluePanel::~ChannelvaluePanel()
 
 void ChannelvaluePanel::paintEvent(QPaintEvent *)
 {
-    int width = this->width();
-    int height = this->height();
-    int side = qMin(width, height);
-
-    //绘制准备工作,启用反锯齿,平移坐标轴中心,等比例缩放
     QPainter painter(this);
     painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
-    painter.translate(width / 2, height / 2);
-    painter.scale(side / 215.0, side / 215.0);
+    painter.setPen(Qt::NoPen);
 
-    painter.shear(double(hShearValue/100.0f), double(vShearValue/100.0f));
+    const QRectF card = QRectF(rect()).adjusted(1.0, 1.0, -1.0, -1.0);
+    if (card.width() < 8.0 || card.height() < 8.0) {
+        return;
+    }
 
-    //内层渐变
-    drawInnerGradient(&painter);
+    const int channel = channelnumindex > 0 ? int(channelnumindex) : 0;
+    const int moduleIdx = channel > 0 ? (channel - 1) / 4 : 0;
+    static const QColor accents[3] = {
+        QColor(QStringLiteral("#2F7FB5")),
+        QColor(QStringLiteral("#2A9D8F")),
+        QColor(QStringLiteral("#6B7FD1"))
+    };
+    static const QColor accentsSoft[3] = {
+        QColor(QStringLiteral("#EAF4FC")),
+        QColor(QStringLiteral("#E7F6F3")),
+        QColor(QStringLiteral("#EEF0FC"))
+    };
+    const int accentIdx = qBound(0, moduleIdx, 2);
+    const QColor accent = accents[accentIdx];
+    const QColor accentSoft = accentsSoft[accentIdx];
 
-    //外层渐变
-    drawOuterGradient(&painter);
+    // 白色圆角卡片 + 顶部细分色带
+    QPainterPath cardPath;
+    cardPath.addRoundedRect(card, 10.0, 10.0);
+    painter.fillPath(cardPath, QColor(QStringLiteral("#FFFFFF")));
+    painter.save();
+    painter.setClipPath(cardPath);
+    painter.fillRect(QRectF(card.left(), card.top(), card.width(), 4.0), accent);
+    painter.restore();
 
-    //外层光晕
-    drawOuterHalo(&painter);
+    painter.setPen(QPen(QColor(QStringLiteral("#D8E7F2")), 1.0));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(cardPath);
 
-    //刻度线
-    //drawScale(&painter);
+    const qreal w = card.width();
+    const qreal h = card.height();
 
-    //刻度值
-   // drawScaleNum(&painter);
+    // 左上角通道徽标 CH 01
+    const QString chText = channel > 0
+            ? QStringLiteral("CH %1").arg(channel, 2, 10, QLatin1Char('0'))
+            : QStringLiteral("CH --");
+    QFont badgeFont(QStringLiteral("Microsoft YaHei"));
+    badgeFont.setPixelSize(12);
+    badgeFont.setBold(true);
+    painter.setFont(badgeFont);
+    const QFontMetrics badgeFm(badgeFont);
+    const qreal badgeW = qMax<qreal>(46.0, badgeFm.width(chText) + 18.0);
+    const QRectF badgeRect(card.left() + 12.0, card.top() + 14.0, badgeW, 22.0);
+    QPainterPath badgePath;
+    badgePath.addRoundedRect(badgeRect, 11.0, 11.0);
+    painter.fillPath(badgePath, accentSoft);
+    painter.setPen(accent);
+    painter.drawText(badgeRect, Qt::AlignCenter, chText);
 
-    //绘制指针
-    //drawPointer(&painter);
+    // 右上角说明文字
+    QFont capFont(QStringLiteral("Microsoft YaHei"));
+    capFont.setPixelSize(12);
+    painter.setFont(capFont);
+    painter.setPen(QColor(QStringLiteral("#7C9CB3")));
+    const QRectF capRect(card.right() - 72.0, badgeRect.top(), 60.0, badgeRect.height());
+    painter.drawText(capRect, Qt::AlignRight | Qt::AlignVCenter,
+                     QString::fromUtf8("实时值"));
 
-    //绘制指针扇形
-    drawPointerSector(&painter);
+    // 中央大号读数
+    const QString valueText = QString::number(qRound(value));
+    QFont valueFont(QStringLiteral("Microsoft YaHei"));
+    int valuePx = qBound(24, int(h * 0.32), 40);
+    valueFont.setBold(true);
+    for (; valuePx > 16; --valuePx) {
+        valueFont.setPixelSize(valuePx);
+        if (QFontMetrics(valueFont).width(valueText) <= int(w - 24.0)) {
+            break;
+        }
+    }
+    painter.setFont(valueFont);
+    painter.setPen(QColor(QStringLiteral("#16324A")));
+    const QRectF valueRect(card.left() + 8.0, card.top() + h * 0.27,
+                           w - 16.0, h * 0.36);
+    painter.drawText(valueRect, Qt::AlignCenter, valueText);
 
-    //绘制值
-    drawValue(&painter);
+    // 通道名称
+    QFont labelFont(QStringLiteral("Microsoft YaHei"));
+    labelFont.setPixelSize(12);
+    painter.setFont(labelFont);
+    painter.setPen(QColor(QStringLiteral("#6E8CA3")));
+    const QString chLabel = channel > 0
+            ? QString::fromUtf8("通道 %1").arg(channel)
+            : QString::fromUtf8("通道");
+    const QRectF labelRect(card.left() + 8.0, card.top() + h * 0.63,
+                           w - 16.0, 20.0);
+    painter.drawText(labelRect, Qt::AlignHCenter | Qt::AlignTop, chLabel);
 
-    //绘制单位
-    drawUnit(&painter);
+    // 底部量程条（0–4095）
+    const qreal barMargin = 14.0;
+    const QRectF track(card.left() + barMargin, card.bottom() - 18.0,
+                       w - barMargin * 2.0, 4.0);
+    if (track.width() > 8.0) {
+        QPainterPath trackPath;
+        trackPath.addRoundedRect(track, 2.0, 2.0);
+        painter.fillPath(trackPath, QColor(QStringLiteral("#E8F1F8")));
+
+        const qreal ratio = qBound(0.0, value / 4095.0, 1.0);
+        if (ratio > 0.0) {
+            const QRectF fillRect(track.left(), track.top(),
+                                  qMax<qreal>(4.0, track.width() * ratio),
+                                  track.height());
+            QPainterPath fillPath;
+            fillPath.addRoundedRect(fillRect, 2.0, 2.0);
+            painter.fillPath(fillPath, accent);
+        }
+    }
 }
 
 void ChannelvaluePanel::drawOuterGradient(QPainter *painter)
@@ -283,7 +362,7 @@ void ChannelvaluePanel::drawUnit(QPainter *painter)
     painter->setFont(labelFont);
 
     QRectF textRect(-radius, 4, radius * 2, 42);
-    const QString reminder = QString::fromUtf8("\xE9\x80\x9A\xE9\x81\x93 %1").arg(channelnumindex);
+    const QString reminder = QString::fromUtf8("通道 %1").arg(channelnumindex);
 
     painter->setPen(QColor(255, 255, 255));
     QFont outlineFont(QStringLiteral("Microsoft YaHei"), 17, QFont::Bold);

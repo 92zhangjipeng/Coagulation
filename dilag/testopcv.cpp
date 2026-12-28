@@ -7,6 +7,7 @@
 #include <QsLog/include/QsLog.h>
 #include <opencv2/opencv.hpp>
 #include <QMessageBox>
+#include "custom_style/custommessagebox.h"
 #include <QFile>
 #include <QFileInfo>
 #include <globaldata.h>
@@ -701,14 +702,10 @@ void TestOpcv::showFailureWithReference(const QString& title, const QString& rea
                                      overlayRoiHint()));
         message += QString::fromUtf8("\n\n图中绿色框为已识别的参照物，请核对位置是否正确。");
     }
-    QMessageBox box(this);
-    box.setIcon(QMessageBox::Warning);
-    box.setWindowTitle(title);
-    box.setText(message);
-    box.setInformativeText(QString::fromUtf8("可展开「显示详细信息」查看识别过程。"));
+    CustomMessageBox box(title,
+                         message + QString::fromUtf8("\n\n可展开「显示详细信息」查看识别过程。"),
+                         QMessageBox::Warning, QMessageBox::Ok, this);
     box.setDetailedText(detail);
-    box.setStandardButtons(QMessageBox::Ok);
-    box.setDefaultButton(QMessageBox::Ok);
     box.setWindowFlags(box.windowFlags() | Qt::WindowStaysOnTopHint);
     box.setWindowModality(Qt::WindowModal);
     box.show();
@@ -781,7 +778,7 @@ void TestOpcv::displayResults(const double& khemolysisIndex)
             ? (detectedInterface.x >= 0)
             : (detectedInterface.y >= 0);
     if (processedImage.empty() || !hasInterface || pixelToMmRatio <= 0.0) {
-       QMessageBox::warning(this, "错误", "未找到有效结果");
+       CustomMessageBox::warning(this, "错误", "未找到有效结果");
        return;
    }
 
@@ -860,7 +857,7 @@ void TestOpcv::handleSycnOpendcvImage(const QString &imagePath){
 
     // 验证路径不为空
     if (canonicalPath.isEmpty()) {
-        QMessageBox::warning(this, "错误", "无效的文件路径");
+        CustomMessageBox::warning(this, "错误", "无效的文件路径");
         return;
     }
 
@@ -891,7 +888,7 @@ void TestOpcv::handleSycnOpendcvImage(const QString &imagePath){
     }
 
     if (!pathAllowed) {
-        QMessageBox::warning(this, "错误", "不允许访问此目录");
+        CustomMessageBox::warning(this, "错误", "不允许访问此目录");
         QLOG_WARN() << "非法路径访问尝试: " << imagePath;
         return;
     }
@@ -900,13 +897,13 @@ void TestOpcv::handleSycnOpendcvImage(const QString &imagePath){
     QString ext = fileInfo.suffix().toLower();
     QStringList allowedExts = {"jpg", "jpeg", "png", "bmp", "pgm", "pbm"};
     if (!allowedExts.contains(ext)) {
-        QMessageBox::warning(this, "错误", "不支持的文件格式");
+        CustomMessageBox::warning(this, "错误", "不支持的文件格式");
         return;
     }
 
     QFile file(canonicalPath);
     if(!file.open(QIODevice::ReadOnly)){
-        QMessageBox::warning(this, "错误", "无法加载图像文件");
+        CustomMessageBox::warning(this, "错误", "无法加载图像文件");
         return;
     }
 
@@ -914,7 +911,7 @@ void TestOpcv::handleSycnOpendcvImage(const QString &imagePath){
     const qint64 MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
     qint64 fileSize = file.size();
     if (fileSize > MAX_FILE_SIZE) {
-        QMessageBox::warning(this, "错误", "图像文件过大，最大支持10MB");
+        CustomMessageBox::warning(this, "错误", "图像文件过大，最大支持10MB");
         QLOG_WARN() << "文件过大: " << fileSize << " bytes";
         return;
     }
@@ -922,7 +919,7 @@ void TestOpcv::handleSycnOpendcvImage(const QString &imagePath){
     QByteArray imageData = file.readAll();
     Mat img = imdecode(Mat(1, imageData.size(), CV_8UC1, imageData.data()), IMREAD_COLOR);
     if (img.empty()) {
-        QMessageBox::warning(this, "错误", "无法解码图像文件");
+        CustomMessageBox::warning(this, "错误", "无法解码图像文件");
         QLOG_WARN() << "[血浆分层] 无法解码" << canonicalPath;
         return;
     }
@@ -971,7 +968,7 @@ void TestOpcv::handleSycnOpendcvImage(const QString &imagePath){
         QImage qimg(rgb.data, rgb.cols, rgb.rows, static_cast<int>(rgb.step),
                     QImage::Format_RGB888);
         if (!qimg.copy().save(tmpPath, "JPG", 98)) {
-            QMessageBox::warning(this, "错误", "无法写入识别临时图");
+            CustomMessageBox::warning(this, "错误", "无法写入识别临时图");
             QLOG_WARN() << "[血浆分层] 写临时图失败" << tmpPath;
             return;
         }
@@ -1005,11 +1002,11 @@ void TestOpcv::trayfindImg()
     m_layerFailDetail.clear();
     s_tubeRoi = Rect();
     if (imageOrinin.empty()) {
-        QMessageBox::warning(this, "错误", "没有可处理的图像");
+        CustomMessageBox::warning(this, "错误", "没有可处理的图像");
         return;
     }
     if (m_detectImagePath.isEmpty()) {
-        QMessageBox::warning(this, "错误", "没有可识别的图像路径");
+        CustomMessageBox::warning(this, "错误", "没有可识别的图像路径");
         return;
     }
 
@@ -1030,7 +1027,7 @@ void TestOpcv::trayfindImg()
     const QString detMsg = QString::fromUtf8(det.message);
     const QString layerVer = QString::fromLatin1(bloodlayer_version());
     const bool layerLibMissing = layerVer.contains(QStringLiteral("missing"), Qt::CaseInsensitive)
-            || detMsg.contains(QString::fromUtf8("\xe6\x9c\xaa\xe9\x93\xbe\xe6\x8e\xa5 bloodlayer"));
+            || detMsg.contains(QString::fromUtf8("未链接 bloodlayer"));
 
     QLOG_INFO() << "[血浆分层] bloodlayer" << detMsg
                 << " ver=" << layerVer
@@ -1053,15 +1050,13 @@ void TestOpcv::trayfindImg()
                                      QString::fromUtf8("视觉识别  ·  库未接入"),
                                      QString::fromUtf8("全血测高需要 bloodlayer 识别库"),
                                      false, QString(), QString(), QString(), QString()));
-        QMessageBox box(this);
-        box.setIcon(QMessageBox::Warning);
-        box.setWindowTitle(tr("全血测高"));
-        box.setText(tr("全血测高的血浆分层识别库还没接入。\n"
-                       "现在看到的参照物=(0,0)、分界=(-1,-1)不是坐标或摄像头问题。"));
-        box.setInformativeText(tr("请从太原 testOpencv 取到 bloodlayer.lib 和 bloodlayer.dll，"
-                                  "放入 thirdparty/bloodlayer/lib 与 bin，"
-                                  "再把工程从占位桩改成链接正式库后重编。"));
-        box.setStandardButtons(QMessageBox::Ok);
+        CustomMessageBox box(tr("全血测高"),
+                             tr("全血测高的血浆分层识别库还没接入。\n"
+                                "现在看到的参照物=(0,0)、分界=(-1,-1)不是坐标或摄像头问题。\n\n"
+                                "请从太原 testOpencv 取到 bloodlayer.lib 和 bloodlayer.dll，"
+                                "放入 thirdparty/bloodlayer/lib 与 bin，"
+                                "再把工程从占位桩改成链接正式库后重编。"),
+                             QMessageBox::Warning, QMessageBox::Ok, this);
         box.setWindowFlags(box.windowFlags() | Qt::WindowStaysOnTopHint);
         box.setWindowModality(Qt::WindowModal);
         box.exec();

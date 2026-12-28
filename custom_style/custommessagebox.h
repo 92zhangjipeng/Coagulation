@@ -5,6 +5,7 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QMessageBox>
+#include <QMap>
 
 class CustomMessageBox : public QDialog
 {
@@ -15,13 +16,19 @@ public:
 		QMessageBox::StandardButtons buttons = QMessageBox::Ok,
 		QWidget *parent = nullptr);
 
-	static void warning(QWidget *parent, const QString &title, const QString &text) {
-		CustomMessageBox msgBox(title, text, QMessageBox::Warning, QMessageBox::Ok, parent);
+	static QMessageBox::StandardButton warning(QWidget *parent, const QString &title, const QString &text,
+		QMessageBox::StandardButtons buttons = QMessageBox::Ok,
+		QMessageBox::StandardButton defaultButton = QMessageBox::NoButton) {
+		CustomMessageBox msgBox(title, text, QMessageBox::Warning, buttons, parent);
+		if (defaultButton != QMessageBox::NoButton) {
+			msgBox.setDefaultButton(defaultButton);
+		}
 		msgBox.setWindowModality(Qt::WindowModal);
 		msgBox.show();
 		msgBox.raise();
 		msgBox.activateWindow();
 		msgBox.exec();
+		return msgBox.m_result;
 	}
 
 	static void warningNonModal(QWidget *parent, const QString &title, const QString &text) {
@@ -34,29 +41,43 @@ public:
 		msgBox->activateWindow();
 	}
 
-	static void information(QWidget *parent, const QString &title, const QString &text) {
-		CustomMessageBox msgBox(title, text, QMessageBox::Information, QMessageBox::Ok, parent);
+	static QMessageBox::StandardButton information(QWidget *parent, const QString &title, const QString &text,
+		QMessageBox::StandardButtons buttons = QMessageBox::Ok,
+		QMessageBox::StandardButton defaultButton = QMessageBox::NoButton) {
+		CustomMessageBox msgBox(title, text, QMessageBox::Information, buttons, parent);
+		if (defaultButton != QMessageBox::NoButton) {
+			msgBox.setDefaultButton(defaultButton);
+		}
 		msgBox.setWindowModality(Qt::WindowModal);
 		msgBox.show();
 		msgBox.raise();
 		msgBox.activateWindow();
 		msgBox.exec();
+		return msgBox.m_result;
 	}
 
-	static void critical(QWidget *parent, const QString &title, const QString &text) {
-		CustomMessageBox msgBox(title, text, QMessageBox::Critical, QMessageBox::Ok, parent);
+	static QMessageBox::StandardButton critical(QWidget *parent, const QString &title, const QString &text,
+		QMessageBox::StandardButtons buttons = QMessageBox::Ok,
+		QMessageBox::StandardButton defaultButton = QMessageBox::NoButton) {
+		CustomMessageBox msgBox(title, text, QMessageBox::Critical, buttons, parent);
+		if (defaultButton != QMessageBox::NoButton) {
+			msgBox.setDefaultButton(defaultButton);
+		}
 		msgBox.setWindowModality(Qt::WindowModal);
 		msgBox.show();
 		msgBox.raise();
 		msgBox.activateWindow();
 		msgBox.exec();
+		return msgBox.m_result;
 	}
 
 	static QMessageBox::StandardButton question(QWidget *parent, const QString &title, const QString &text,
-		QMessageBox::StandardButtons buttons = QMessageBox::Yes | QMessageBox::No);
-
+		QMessageBox::StandardButtons buttons = QMessageBox::Yes | QMessageBox::No,
+		QMessageBox::StandardButton defaultButton = QMessageBox::NoButton);
 
 	void armAutoAccept(int seconds);
+	void setDefaultButton(QMessageBox::StandardButton button);
+	void setDetailedText(const QString &text);
 
 private:
 	QMessageBox::StandardButton m_result;
@@ -64,4 +85,8 @@ private:
 	class QTimer *m_autoTimer = nullptr;
 	int m_autoLeft = 0;
 	QString m_okBaseText;
+	QVBoxLayout *m_mainLayout = nullptr;
+	QPushButton *m_detailButton = nullptr;
+	QLabel *m_detailLabel = nullptr;
+	QMap<QMessageBox::StandardButton, QPushButton*> m_buttons;
 };

@@ -1,4 +1,8 @@
-﻿#include "circleprogress.h"
+﻿#ifdef _MSC_VER
+#pragma execution_character_set("utf-8")
+#endif
+
+#include "circleprogress.h"
 #include <QPainter>
 #include <QDebug>
 #include <QtMath>
@@ -75,7 +79,7 @@ void CircleProgress::paintEvent(QPaintEvent *event)
     painter.setPen(QColor(92, 115, 128));
     const QRectF captionRect(0, top + side + 1, width(), captionH);
     painter.drawText(captionRect, Qt::AlignHCenter | Qt::AlignTop,
-                     QString::fromUtf8("\xe6\x80\xbb\xe8\xbf\x9b\xe5\xba\xa6"));
+                     QString::fromUtf8("总进度"));
 }
 
 

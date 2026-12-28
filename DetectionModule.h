@@ -167,8 +167,8 @@ public:
     // ---------------- 写命令（type = 命令 0） ----------------
 
     /** 设置目标温度并立即下发。
-     *  协议无独立设温命令，这里用“电机转速写命令 + 4 路通道 0”实现：
-     *  0 表示不改该路参数，仅携带目标温度。 */
+     *  协议无独立设温命令，这里用“电机转速写命令 + 当前 4 路电机状态”实现，
+     *  只携带目标温度，不会把正在转的通道停掉。 */
     QByteArray setTemperature(double celsius);
 
     /** 4 路写同一个调光值（0~4095），越界钳位 */
@@ -181,8 +181,13 @@ public:
     /** 只写某一路 LED 电流（1~4），其余通道 0 = 不修改 */
     QByteArray setChannelLedCurrent(int channel, quint16 current);
 
-    /** 设置某一路转速（1~4，700~1028），并记住该值供 startChannel() 使用。
-     *  1028 表示停止，936 为正常转速。其余通道 0 = 不修改。 */
+    /** 只记录某一路的配置转速（1~4，700~1028），不改变当前电机运行状态，
+     *  供 startChannel() 启动时使用。 */
+    void configureSpeed(int channel, quint16 speed);
+
+    /** 设置某一路转速（1~4，700~1028）并立即让该路按此转速运行。
+     *  1028 表示停止，936 为正常转速；其余通道按进程内记录的当前电机状态填写，
+     *  不再发送非法值 0，也不会把其它正在转的通道停掉。 */
     QByteArray setSpeed(int channel, quint16 speed);
     /** 4 路设置同一转速，并记住该值 */
     QByteArray setAllSpeeds(quint16 speed);

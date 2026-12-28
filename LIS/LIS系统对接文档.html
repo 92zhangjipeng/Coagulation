@@ -3,121 +3,394 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>血小板聚集仪 LIS 连接说明书</title>
+<title>血小板聚集仪 LIS 系统对接文档（医院 LIS / 中间件工程师版）</title>
 <style>
-body { margin:0; background:#f4f7fb; color:#1e2a3a; font-family:"Microsoft YaHei","Segoe UI",sans-serif; line-height:1.65; }
-.wrap { max-width:980px; margin:24px auto 48px; background:#fff; border-radius:16px; padding:32px 36px 48px; box-shadow:0 12px 40px rgba(15,43,61,.08); }
-h1 { margin:0 0 8px; font-size:28px; color:#0f2b3d; border-left:5px solid #2c7da0; padding-left:12px; }
-.lead { color:#4a627a; margin:0 0 24px; }
-h2 { margin:28px 0 10px; font-size:20px; color:#1e4a6b; border-bottom:1px solid #dce5f0; padding-bottom:6px; }
-h3 { margin:18px 0 8px; font-size:16px; color:#2c6e9e; }
-table { width:100%; border-collapse:collapse; margin:10px 0 16px; font-size:14px; }
-th, td { border:1px solid #e2e8f0; padding:8px 10px; text-align:left; vertical-align:top; }
-th { background:#eef6fb; color:#1e4a6b; }
-code, pre { font-family:Consolas,"Courier New",monospace; }
-code { background:#f1f5f9; padding:1px 5px; border-radius:4px; }
-pre { background:#1e2a36; color:#e8eef5; padding:14px 16px; border-radius:10px; overflow:auto; font-size:13px; }
-.note { background:#f0f9ff; border-left:4px solid #2c7da0; padding:10px 14px; border-radius:8px; margin:12px 0; }
-ol li, ul li { margin:4px 0; }
+:root{--blue:#1f6f9f;--blue2:#2f80b7;--ink:#1e2a3a;--muted:#5b7388;--line:#dce7f0;--bg:#f3f8fc;--soft:#eef6fb;--ok:#1f7a5c;--bad:#b23a34;}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f7fb;color:var(--ink);font-family:"Microsoft YaHei","Segoe UI",sans-serif;line-height:1.7}
+.wrap{max-width:1080px;margin:24px auto 48px;background:#fff;border-radius:16px;padding:32px 40px 56px;box-shadow:0 12px 40px rgba(15,43,61,.08)}
+h1{margin:0 0 6px;font-size:28px;color:#0f2b3d;border-left:5px solid var(--blue);padding-left:12px}
+.sub{color:var(--muted);margin:0 0 18px;font-size:13px}
+h2{margin:30px 0 10px;font-size:20px;color:#1e4a6b;border-bottom:1px solid var(--line);padding-bottom:6px}
+h3{margin:20px 0 8px;font-size:16px;color:#2c6e9e}
+h4{margin:14px 0 6px;font-size:14px;color:#245b7f}
+table{width:100%;border-collapse:collapse;margin:10px 0 16px;font-size:13.5px}
+th,td{border:1px solid #e2e8f0;padding:8px 10px;text-align:left;vertical-align:top}
+th{background:var(--soft);color:#1e4a6b}
+code,pre{font-family:Consolas,"Courier New",monospace}
+code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:13px}
+pre{background:#1e2a36;color:#e8eef5;padding:14px 16px;border-radius:10px;overflow:auto;font-size:12.8px;line-height:1.55}
+.note{background:#f0f9ff;border-left:4px solid var(--blue);padding:10px 14px;border-radius:8px;margin:12px 0}
+.warn{background:#fff8ef;border-left:4px solid #d98b2b;padding:10px 14px;border-radius:8px;margin:12px 0}
+.ok{background:#f0fbf6;border-left:4px solid var(--ok);padding:10px 14px;border-radius:8px;margin:12px 0}
+.tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;margin-right:4px}
+.tag.yes{background:#e8f7ef;color:#166a4e}
+.tag.no{background:#fbeceb;color:#a33a33}
+.tag.warn{background:#fff3e0;color:#9a5b14}
+.toc{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px 18px;margin:0 0 18px;font-size:13.5px;columns:2}
+.toc a{color:#1f5f8b;text-decoration:none}
+ol li,ul li{margin:3px 0}
+.kv{font-size:13px}
+@media(max-width:760px){.wrap{padding:20px 16px}.toc{columns:1}}
+@media print{body{background:#fff}.wrap{box-shadow:none;margin:0;max-width:none;padding:0}}
 </style>
 </head>
 <body>
 <div class="wrap">
-<h1>血小板聚集仪 LIS 连接说明书</h1>
-<p class="lead">仪器只认一套固定结果。医院来取结果，或仪器按通用 HL7、ASTM 主动发给 LIS。换一家医院时，改地址、端口和协议即可，不用改检验程序。</p>
+<h1>血小板聚集仪 LIS 系统对接文档</h1>
+<p class="sub">适用对象：医院 LIS / 中间件工程师　｜　软件：全自动血小板聚集仪参数设置 → LIS　｜　文档版本：1.1（2026-12-28）</p>
 
-<h2>1. 在仪器上打开</h2>
-<ol>
-<li>进入仪器参数设置，左侧点 <b>LIS</b>。</li>
-<li>勾选 <b>启用 LIS</b>，再按医院的接法勾选下面两项里需要的那些。</li>
-<li>点 <b>保存并应用</b>。不保存就不会监听，也不会发送。</li>
-<li>默认是关闭的。未保存前，仪器不会占用端口。</li>
-</ol>
-<table>
-<tr><th>设置</th><th>作用</th></tr>
-<tr><td>允许医院来取结果</td><td>仪器在本机开一个 HTTP 端口，LIS 或中间件来查询。</td></tr>
-<tr><td>取数端口</td><td>默认 8080。防火墙要允许这个端口的入站访问。</td></tr>
-<tr><td>主动发给 LIS</td><td>结果出来后，仪器去连接医院的 IP 和端口。</td></tr>
-<tr><td>测试完成后发送</td><td>该样本的试剂都结束后发送。</td></tr>
-<tr><td>审核后发送</td><td>审核医生写入后发送。两项都勾选时，等审核后再发，避免先发出一份没有审核人的结果。</td></tr>
-<tr><td>协议</td><td>HL7 或 ASTM。用医院 LIS 厂家指定的那一种。</td></tr>
-<tr><td>LIS 地址 / 端口</td><td>医院服务器的 IPv4。HL7 常用 2575，ASTM 常用 5000，以医院实际端口为准。</td></tr>
-<tr><td>编码</td><td>默认 UTF-8。对方要求国标中文时选 GBK。</td></tr>
-<tr><td>发送方 / 接收方</td><td>写进消息头，方便 LIS 识别这台仪器。可按医院要求改名称，字段位置不变。</td></tr>
-<tr><td>测试网络</td><td>只检查能不能连上对方端口，不发送病人结果。</td></tr>
-<tr><td>重发选中</td><td>下方列表里选一条，再发一次。</td></tr>
-</table>
-<p>质控数据不会进入这条发送队列。</p>
+<div class="toc">
+<a href="#overview">1. 对接模式与能力总览</a><br>
+<a href="#config">2. 仪器端配置与 Config.ini</a><br>
+<a href="#pull">3. 医院来取：HTTP 查询接口</a><br>
+<a href="#push">4. 仪器主动推送：队列与触发规则</a><br>
+<a href="#hl7">5. HL7 ORU^R01（MLLP）</a><br>
+<a href="#astm">6. ASTM LIS2-A2</a><br>
+<a href="#limits">7. 当前版本支持范围与已知限制</a><br>
+<a href="#checklist">8. 联调步骤与验收清单</a><br>
+<a href="#trouble">9. 常见问题排查</a>
+</div>
 
-<h2>2. 医院来取结果</h2>
-<p>保存并应用后，页面上的取数地址类似：</p>
-<pre>http://仪器IP:8080/v1/health</pre>
-<p>LIS 使用 HTTP GET，返回 JSON，编码 UTF-8。</p>
+<h2 id="overview">1. 对接模式与能力总览</h2>
+<p>仪器提供两种互不依赖的连接方式，可只开一种，也可以同时开启：</p>
 <table>
-<tr><th>地址</th><th>说明</th></tr>
-<tr><td><code>GET /v1/health</code></td><td>仪器在线时返回 status=ok。</td></tr>
-<tr><td><code>GET /v1/config</code></td><td>本机地址、曲线图前缀、图片保留天数。</td></tr>
-<tr><td><code>GET /v1/samples?start_date=2026-10-01&amp;end_date=2026-10-27</code></td><td>按样本日期取列表。日期用 <code>YYYY-MM-DD</code>。</td></tr>
-<tr><td><code>GET /v1/sample/{样本号}</code></td><td>一条完整结果。样本号与仪器结果库一致，复查样本末尾可能带 F。</td></tr>
-<tr><td><code>GET /v1/sample/{样本号}/curves</code></td><td>AA、ADP、EPI、COL、RIS 的曲线点，数值已按百分比。</td></tr>
-<tr><td><code>GET /v1/sample/{样本号}/curves.png</code></td><td>曲线图。</td></tr>
+<tr><th style="width:150px">模式</th><th>方向</th><th>仪器端角色</th><th>医院需要提供</th><th>用途</th></tr>
+<tr>
+<td><b>医院来取</b><br><span class="tag yes">已支持</span></td>
+<td>医院 LIS / 中间件 → 仪器</td>
+<td>HTTP 服务端，监听本机 TCP 端口，响应 GET 请求</td>
+<td>能访问仪器 IP 和取数端口的网络；防火墙放行仪器端入站</td>
+<td>按日期查询样本列表、单条完整结果、数值曲线和曲线 PNG；适合中间件主动拉取</td>
+</tr>
+<tr>
+<td><b>仪器主动推送</b><br><span class="tag yes">已支持</span></td>
+<td>仪器 → 医院 LIS</td>
+<td>TCP 客户端，主动连接医院 LIS 的 IP:端口</td>
+<td>LIS 接收服务 IP、端口、协议（HL7 或 ASTM）、字符编码、ACK 规则</td>
+<td>常规测试完成或审核后，仪器把结果主动发给 LIS；带持久化队列和失败重试</td>
+</tr>
 </table>
-<p>单条结果里常用字段：</p>
-<table>
-<tr><th>JSON</th><th>含义</th></tr>
-<tr><td>sample_id</td><td>样本号</td></tr>
-<tr><td>barcode</td><td>条码</td></tr>
-<tr><td>patient_name / gender / age</td><td>姓名、性别、年龄</td></tr>
-<tr><td>department / bed_number / diagnosis</td><td>科别、床号、临床诊断</td></tr>
-<tr><td>referring_doctor / examining_doctor / review_doctor</td><td>送检医生、检验医生、审核医生</td></tr>
-<tr><td>results.AA 等</td><td>原始结果串，顺序为 60 秒、180 秒、终点、最大聚集率，带百分号</td></tr>
-<tr><td>max_aggregation_rate</td><td>从结果串最后一段取出的最大聚集率</td></tr>
-<tr><td>analysis_parameters</td><td>AUC、MaxSlope、TMA、Lag、Adhesion</td></tr>
-</table>
-<div class="note">来取这种方式由医院或中间件按上面的地址读取。仪器软件不用为每家医院改接口。</div>
 
-<h2>3. 主动发送：HL7</h2>
-<p>协议选 HL7 时，仪器作为客户端连接 LIS，发送一条 ORU^R01，外面包 MLLP：以 <code>0x0B</code> 开始，以 <code>0x1C 0x0D</code> 结束。版本 2.5。</p>
-<p>LIS 需回 ACK，其中包含 <code>MSA|AA</code> 或 <code>MSA|CA</code>。没有应答或应答为 AE、AR 时，仪器记失败并稍后重试。</p>
-<pre>MSH|^~\&|KS|SW|LIS|HOSPITAL|20261027223000||ORU^R01|样本号20261027223000|P|2.5|||||||UTF-8
-PID|1||条码^^^^BAR||姓名|||M
-OBR|1||样本号|PLT^Platelet Aggregation|||20261027223000
+<h3>1.1 能力核对表</h3>
+<table>
+<tr><th>功能</th><th>状态</th><th>说明</th></tr>
+<tr><td>医院 HTTP 拉取结果列表</td><td><span class="tag yes">支持</span></td><td><code>GET /v1/samples?start_date=&amp;end_date=</code></td></tr>
+<tr><td>医院 HTTP 拉取单条完整结果</td><td><span class="tag yes">支持</span></td><td><code>GET /v1/sample/{样本号}</code>，含患者信息、5 个项目结果、分析参数、曲线图片地址</td></tr>
+<tr><td>医院 HTTP 拉取数值曲线 / 曲线图片</td><td><span class="tag yes">支持</span></td><td><code>.../curves</code> 返回 JSON 数组；<code>.../curves.png</code> 返回 PNG</td></tr>
+<tr><td>仪器主动推送 HL7 ORU^R01（MLLP）</td><td><span class="tag yes">支持</span></td><td>默认端口 2575；要求 LIS 回 ACK（<code>MSA|AA</code> 或 <code>MSA|CA</code>）</td></tr>
+<tr><td>仪器主动推送 ASTM LIS2-A2</td><td><span class="tag yes">支持</span></td><td>默认端口 5000；ENQ/ACK、逐帧 ACK/NAK 重发一次、EOT</td></tr>
+<tr><td>UTF-8 / GBK 编码</td><td><span class="tag yes">支持</span></td><td>在“编码”下拉框选择，作用于 HL7/ASTM 消息正文；HL7 MSH-18 同步写入编码名</td></tr>
+<tr><td>发送队列、失败重试、手动重发</td><td><span class="tag yes">支持</span></td><td>队列持久化到本地 SQLite；设置页可查看状态和失败原因</td></tr>
+<tr><td>测试完成后发送 / 审核后发送</td><td><span class="tag yes">支持</span></td><td>两项同时勾选时，仅在写入“审核医生”后发送</td></tr>
+<tr><td>接收 LIS 下发医嘱 / Worklist / 样本信息</td><td><span class="tag no">不支持</span></td><td>当前版本没有 HL7 服务端接收、ORM/OML/QBP 医嘱、ASTM Host Query(Q) 处理；样本信息由仪器端扫码/录入</td></tr>
+<tr><td>质控数据上传 LIS</td><td><span class="tag no">不支持</span></td><td>质控结果不进入 LIS 发送队列</td></tr>
+<tr><td>HIT / 性能验证结果自动上传 LIS</td><td><span class="tag warn">未接入</span></td><td>当前自动入队点仅接入常规测试完成与审核医生写入；如医院要求上传 HIT/PE，需要单独评估接入</td></tr>
+<tr><td>结果修改/取消后的更新消息、多目标 LIS、TLS/鉴权</td><td><span class="tag no">不支持</span></td><td>无修改/取消专用消息；单一推送目标；HTTP 和 HL7/ASTM 均为明文 TCP，无账号校验</td></tr>
+</table>
+
+<div class="note">如果医院只需要“仪器把结果发过去”，通常选<b>仪器主动推送</b>；如果医院中间件统一用 HTTP 定时来拉，或者还需要曲线图和图片，选<b>医院来取</b>。两者同时开启时，主动推送的 NTE 备注里会附带取数 URL 的曲线图片地址。</div>
+
+<h2 id="config">2. 仪器端配置与 Config.ini</h2>
+<p>仪器路径：<b>仪器参数设置 → 左侧 LIS</b>。修改后必须点<b>保存并应用</b>才会启动 HTTP 监听或开始推送；不保存不生效。</p>
+<table>
+<tr><th>界面项</th><th>Config.ini <code>[LIS]</code> 键</th><th>默认值</th><th>取值范围 / 说明</th></tr>
+<tr><td>启用 LIS</td><td><code>Enabled</code></td><td>false</td><td>总开关</td></tr>
+<tr><td>允许医院来取结果</td><td><code>PullEnabled</code></td><td>true</td><td>启用后在本机监听 HTTP 取数端口</td></tr>
+<tr><td>取数端口</td><td><code>PullPort</code></td><td>8080</td><td>1–65535</td></tr>
+<tr><td>主动发给 LIS</td><td><code>PushEnabled</code></td><td>false</td><td>启用 TCP 结果推送</td></tr>
+<tr><td>测试完成后发送</td><td><code>SendOnTestComplete</code></td><td>true</td><td>常规测试所有试剂结果完成时入队</td></tr>
+<tr><td>审核后发送</td><td><code>SendOnReview</code></td><td>false</td><td>结果表“审核医生”写入非空值时入队；与上一项同时勾选时，只在审核后发送</td></tr>
+<tr><td>协议</td><td><code>Protocol</code></td><td>HL7</td><td><code>HL7</code> 或 <code>ASTM</code></td></tr>
+<tr><td>LIS 地址</td><td><code>Host</code></td><td>空</td><td>医院 LIS 服务器的 IPv4，例如 192.168.1.10；保存时若非空会校验 IPv4 格式</td></tr>
+<tr><td>LIS 端口</td><td><code>PushPort</code></td><td>2575（ASTM 5000）</td><td>1–65535</td></tr>
+<tr><td>编码</td><td><code>Charset</code></td><td>UTF-8</td><td><code>UTF-8</code> 或 <code>GBK</code></td></tr>
+<tr><td>发送方 / 发送机构</td><td><code>SendingApp</code> / <code>SendingFacility</code></td><td>KS / SW</td><td>写入 MSH-3/MSH-4 或 ASTM H 段</td></tr>
+<tr><td>接收方 / 接收机构</td><td><code>RecvApp</code> / <code>RecvFacility</code></td><td>LIS / HOSPITAL</td><td>写入 MSH-5/MSH-6</td></tr>
+<tr><td>超时</td><td><code>TimeoutSec</code></td><td>8 s</td><td>2–60 秒；连接、写数据、等 ACK 都用此超时</td></tr>
+<tr><td>重试次数</td><td><code>RetryMax</code></td><td>5</td><td>1–20 次；达到后状态置为失败</td></tr>
+</table>
+<p class="kv">配置文件位置：仪器程序目录下 <code>Config.ini</code> 的 <code>[LIS]</code> 分组，UTF-8 编码。仪器启动时由主程序读取并启动 HTTP/推送线程；在设置页点“保存并应用”会重新加载并重启取数服务。</p>
+<div class="warn">取数地址显示的是仪器自动枚举到的第一个非回环 IPv4。如果仪器有多块网卡（有线、无线、虚拟网卡），请确认该地址是医院 LIS 能访问到的网段；必要时以医院实际网络为准手工测试对应 IP。</div>
+
+<h2 id="pull">3. 医院来取：HTTP 查询接口</h2>
+<h3>3.1 通用约定</h3>
+<table>
+<tr><th>项目</th><th>说明</th></tr>
+<tr><td>服务地址</td><td><code>http://&lt;仪器IP&gt;:&lt;取数端口&gt;</code>，默认 8080；监听本机所有网卡（<code>0.0.0.0</code>）</td></tr>
+<tr><td>协议</td><td>HTTP/1.1，明文；每个连接处理一个请求后返回 <code>Connection: close</code>；请求超时约 5 秒</td></tr>
+<tr><td>数据格式</td><td>JSON，UTF-8 编码；响应头 <code>Content-Type: application/json</code>（PNG 为 <code>image/png</code>）</td></tr>
+<tr><td>鉴权 / HTTPS</td><td>无鉴权、无 TLS；请部署在受控的检验科内网/VLAN，通过防火墙限制访问来源</td></tr>
+<tr><td>支持方法</td><td>按路径路由，建议统一使用 GET；请求参数用 URL Query（<code>start_date</code>/<code>end_date</code>）</td></tr>
+</table>
+
+<h3>3.2 接口列表</h3>
+<table>
+<tr><th style="width:40%">接口</th><th>说明</th></tr>
+<tr><td><code>GET /v1/health</code></td><td>健康检查。返回 <code>{"status":"ok","timestamp":"ISO 时间"}</code></td></tr>
+<tr><td><code>GET /v1/config</code></td><td>取数配置：<code>curve_image_url_prefix</code>、<code>curve_image_share_prefix</code>、<code>retention_days</code>（当前固定 60）</td></tr>
+<tr><td><code>GET /v1/samples?start_date=YYYY-MM-DD&amp;end_date=YYYY-MM-DD</code></td><td>按样本日期查询结果列表（两个参数必填；均含边界）。返回 <code>code/data/total</code></td></tr>
+<tr><td><code>GET /v1/sample/{样本号}</code></td><td>查询单条结果完整信息（含患者、结果、分析参数、曲线图 URL/共享路径）</td></tr>
+<tr><td><code>GET /v1/sample/{样本号}/curves</code></td><td>查询 5 个项目的曲线数组（数值已 ×100 并以百分数表示）</td></tr>
+<tr><td><code>GET /v1/sample/{样本号}/curves.png</code></td><td>返回曲线图 PNG（约 800×400），并缓存到仪器 <code>CurveImages/&lt;样本号&gt;.png</code></td></tr>
+</table>
+
+<h3>3.3 样本号与日期规则</h3>
+<ul>
+<li>仪器样本号格式：<code>yyyyMMdd</code> + 4 位流水号，共 12 位数字（例如 <code>202610270001</code>）；复查样本在末尾加字母 <code>F</code>（13 位，例如 <code>202610270001F</code>）。</li>
+<li>查询接口 <code>/v1/sample/{样本号}</code> 会校验样本号格式：不符合 12 位数字或 12 位数字+F 时返回 HTTP 400。</li>
+<li>查询参数 <code>start_date/end_date</code> 使用 <code>YYYY-MM-DD</code>；仪器数据库内部样本日期格式为 <code>yyyy/MM/dd</code>，接口会自动转换。<code>sample_date</code> 字段按数据库原格式返回。</li>
+<li>列表按样本号倒序（<code>ORDER BY 样本号 DESC</code>）。</li>
+</ul>
+
+<h3>3.4 响应示例</h3>
+<h4>/v1/health</h4>
+<pre>{
+  "status": "ok",
+  "timestamp": "2026-10-27T22:30:00"
+}</pre>
+<h4>/v1/config</h4>
+<pre>{
+  "curve_image_url_prefix": "http://192.168.1.50:8080/v1/sample/",
+  "curve_image_share_prefix": "\\\\192.168.1.50\\CurveImages",
+  "retention_days": 60
+}</pre>
+<h4>/v1/samples?start_date=2026-10-01&amp;end_date=2026-10-27</h4>
+<pre>{
+  "code": 200,
+  "total": 1,
+  "data": [
+    {
+      "sample_id": "202610270001",
+      "patient_name": "张三",
+      "gender": "男",
+      "age": 56,
+      "test_time": "2026-10-27 22:10:00",
+      "aa": "35.20%,58.10%,60.00%,72.40%",
+      "adp": "30.10%,55.20%,58.00%,66.80%",
+      "epi": "",
+      "col": "",
+      "ris": ""
+    }
+  ]
+}</pre>
+<h4>/v1/sample/202610270001</h4>
+<pre>{
+  "code": 200,
+  "data": {
+    "sample_id": "202610270001",
+    "sample_date": "2026/10/27",
+    "sample_num": 1,
+    "add_time": "2026-10-27 22:00:00",
+    "barcode": "BAR20261027001",
+    "patient_name": "张三",
+    "gender": "男",
+    "age": 56,
+    "department": "血液科",
+    "bed_number": "12",
+    "diagnosis": "待查",
+    "referring_doctor": "李四",
+    "examining_doctor": "王五",
+    "review_doctor": "赵六",
+    "remark": "",
+    "submission_time": "",
+    "inspection_time": "2026-10-27 22:10:00",
+    "results": {
+      "AA": "35.20%,58.10%,60.00%,72.40%",
+      "ADP": "30.10%,55.20%,58.00%,66.80%",
+      "EPI": "",
+      "COL": "",
+      "RIS": ""
+    },
+    "max_aggregation_rate": { "AA": 72.4, "ADP": 66.8, "EPI": 0, "COL": 0, "RIS": 0 },
+    "analysis_parameters": {
+      "AA": { "AUC": 1234.5, "MaxSlope": 2.15, "TMA": 5.2, "Lag": 0.8, "Adhesion": 0.35 },
+      "ADP": { "AUC": 0, "MaxSlope": 0, "TMA": 0, "Lag": 0, "Adhesion": 0 },
+      "EPI": { "AUC": 0, "MaxSlope": 0, "TMA": 0, "Lag": 0, "Adhesion": 0 },
+      "COL": { "AUC": 0, "MaxSlope": 0, "TMA": 0, "Lag": 0, "Adhesion": 0 },
+      "RIS": { "AUC": 0, "MaxSlope": 0, "TMA": 0, "Lag": 0, "Adhesion": 0 }
+    },
+    "curve_image_url": "http://192.168.1.50:8080/v1/sample/202610270001/curves.png",
+    "curve_image_path": "\\\\192.168.1.50\\CurveImages\\202610270001.png"
+  }
+}</pre>
+<h4>/v1/sample/202610270001/curves</h4>
+<pre>{
+  "code": 200,
+  "data": {
+    "AA": [0.0, 5.2, 18.6, 35.2, 58.1, 72.4],
+    "ADP": [0.0, 4.8, 15.1, 30.1, 55.2, 66.8],
+    "EPI": [],
+    "COL": [],
+    "RIS": []
+  }
+}</pre>
+
+<h3>3.5 字段说明</h3>
+<table>
+<tr><th>字段</th><th>类型 / 说明</th></tr>
+<tr><td><code>results.AA/ADP/EPI/COL/RIS</code></td><td>原始结果串，英文逗号分隔 4 段，顺序为 <b>60 秒、180 秒、终点、最大聚集率</b>，每段带 <code>%</code>；未检测项目为空字符串</td></tr>
+<tr><td><code>max_aggregation_rate</code></td><td>从每个结果串最后一段解析出的最大聚集率数值（不带 %）</td></tr>
+<tr><td><code>analysis_parameters</code></td><td>每个项目固定含 <code>AUC、MaxSlope、TMA、Lag、Adhesion</code>，未计算时为 0</td></tr>
+<tr><td><code>curves</code></td><td>5 个项目的曲线点数组，已转换为百分比数值；空项目返回 <code>[]</code></td></tr>
+<tr><td><code>curve_image_url</code></td><td>有曲线数据时给出本机 URL；无曲线数据或样本无曲线时为 <code>null</code></td></tr>
+<tr><td><code>curve_image_path</code></td><td>优先返回配置的共享前缀；当前界面未提供共享前缀设置，默认按 <code>\\仪器IP\CurveImages\样本号.png</code> 拼出。需要医院自行在仪器电脑上把 <code>CurveImages</code> 目录设为共享，否则该路径无法访问</td></tr>
+<tr><td>曲线图片缓存与清理</td><td>图片保存在仪器工作目录 <code>CurveImages/&lt;样本号&gt;.png</code>，保留 60 天，后台每天清理一次过期图片</td></tr>
+</table>
+<div class="note">如果 HTTP 路径返回 <code>400 {"error":"Invalid sample ID format"}</code>，先核对样本号是否为 12 位数字（或末尾 F）。返回 <code>404 {"error":"Sample not found: ..."}</code> 表示结果库中查无此样本。</div>
+
+<h2 id="push">4. 仪器主动推送：队列与触发规则</h2>
+<h3>4.1 自动入队时机</h3>
+<table>
+<tr><th>触发</th><th>条件</th><th>说明</th></tr>
+<tr><td>常规测试完成</td><td><code>Enabled && PushEnabled && SendOnTestComplete && !SendOnReview</code></td><td>样本所有试剂结果完成并保存到结果库时入队；如果同时勾选“审核后发送”，则完成时不发，等审核医生</td></tr>
+<tr><td>审核后</td><td><code>Enabled && PushEnabled && SendOnReview</code></td><td>结果表中“审核医生”字段从空更新为非空时入队；发送内容为该样本当前完整结果</td></tr>
+<tr><td>手动重发</td><td>设置页选中发送队列记录 → “重发选中”</td><td>强制把该样本状态重置为待发送并清零尝试次数</td></tr>
+<tr><td>质控</td><td>—</td><td><b>不入队</b>（代码明确排除质控测试）</td></tr>
+<tr><td>HIT / 性能验证</td><td>—</td><td>当前版本没有单独调用 LIS 入队接口，默认不自动上传</td></tr>
+</table>
+<p>复查样本号末尾带 <code>F</code> 时会以实际结果库中的样本号上传（如 <code>202610270001F</code>）。</p>
+
+<h3>4.2 发送队列</h3>
+<ul>
+<li>队列表保存在 <code>SQLFile/SWData.db</code> 的 <code>LisOutbox</code> 表：<code>sample_id</code>（主键）、<code>status</code>、<code>tries</code>、<code>last_error</code>、<code>updated_at</code>。</li>
+<li>状态值：<code>pending</code>（待发送）、<code>sending</code>（发送中）、<code>sent</code>（已送达）、<code>failed</code>（失败）；设置页显示中文“待发送/发送中/已送达/失败”。</li>
+<li>后台每 5 秒取一条 <code>pending</code> 且 <code>tries &lt; RetryMax</code> 的记录发送；同一时间只发一条，按更新时间顺序。</li>
+<li>发送成功（收到 LIS 正确应答）标为 <code>sent</code>；失败但未达到重试次数回到 <code>pending</code>，达到后标为 <code>failed</code>；失败原因写入“说明”列（最多 300 字符）。</li>
+<li>程序启动时会把之前残留的 <code>sending</code> 重置为 <code>pending</code>，避免断电后卡死。</li>
+<li>同一主键样本已 <code>sent</code> 时，普通触发不会重复发送；手动“重发选中”可以再次发送。</li>
+<li>“测试网络”只做 TCP 连接测试（3 秒），不发送任何病人数据。</li>
+</ul>
+
+<h3>4.3 消息内容生成规则</h3>
+<ul>
+<li>结果库每条样本读取患者信息、5 个项目结果串以及分析参数（<code>AUC/MaxSlope/TMA/Lag/Adhesion</code>）。</li>
+<li>结果串能解析成 4 个数值时，按项目代码输出 4 个 OBX/R 记录，后缀为 <code>_60</code>、<code>_180</code>、<code>_END</code>、<code>_MAX</code>，数值保留 2 位小数，单位 <code>%</code>；若结果串不是 4 段数值，则原样作为一项输出（文本类型、无单位）。</li>
+<li>分析参数值绝对值大于 0.0001 时才输出，后缀 <code>_AUC</code>、<code>_MaxSlope</code>、<code>_TMA</code>、<code>_Lag</code>、<code>_Adhesion</code>，保留 4 位小数。</li>
+<li>始终附加年龄项 <code>AGE</code>（整数，单位 <code>yr</code>；结果库无年龄时为 0）。</li>
+<li>没有结果的试剂项目不输出对应 OBX/R。</li>
+<li>NTE/C 备注固定为：<code>dept=科别;referring=送检医生;examining=检验医生;review=审核医生;diagnosis=临床诊断</code>；若取数服务启用，还会追加 <code>;curve=http://本机IP:取数端口/v1/sample/样本号/curves.png</code>。</li>
+</ul>
+
+<h2 id="hl7">5. HL7 ORU^R01（MLLP）</h2>
+<h3>5.1 传输与会话</h3>
+<ul>
+<li>仪器作为 TCP 客户端连接 <code>Host:PushPort</code>（默认 2575）。</li>
+<li>消息外层 MLLP：起始 <code>0x0B</code>，正文为 UTF-8 或 GBK（取决于编码设置），结束 <code>0x1C 0x0D</code>。</li>
+<li>LIS 必须返回 MLLP 包裹的 ACK，且内容包含 ASCII 字符串 <code>MSA|AA</code> 或 <code>MSA|CA</code>，仪器才判定发送成功。回 <code>AE</code>、<code>AR</code>、无应答或超时都记为失败并按重试次数重试。</li>
+<li>消息编码为 GBK 时，正文按 GBK 发送，MSH-18 写 <code>GBK</code>；UTF-8 时 MSH-18 写 <code>UTF-8</code>。</li>
+</ul>
+
+<h3>5.2 消息结构</h3>
+<table>
+<tr><th>段</th><th>字段位置</th><th>内容</th></tr>
+<tr><td>MSH</td><td>MSH-1/2</td><td><code>|</code>、<code>^~\&amp;</code></td></tr>
+<tr><td>MSH</td><td>MSH-3 / MSH-4</td><td>发送方 / 发送机构（配置的 <code>SendingApp</code> / <code>SendingFacility</code>）</td></tr>
+<tr><td>MSH</td><td>MSH-5 / MSH-6</td><td>接收方 / 接收机构（配置的 <code>RecvApp</code> / <code>RecvFacility</code>）</td></tr>
+<tr><td>MSH</td><td>MSH-7 / MSH-9 / MSH-10 / MSH-11 / MSH-12</td><td>当前时间 <code>yyyyMMddHHmmss</code> / <code>ORU^R01</code> / 消息 ID（样本号+时间）/ <code>P</code> / <code>2.5</code></td></tr>
+<tr><td>MSH</td><td>MSH-18</td><td>字符集：<code>UTF-8</code> 或 <code>GBK</code></td></tr>
+<tr><td>PID</td><td>PID-3</td><td>条码（为空时用样本号），后附 <code>^^^^BAR</code></td></tr>
+<tr><td>PID</td><td>PID-5 / PID-8</td><td>姓名 / 性别（男→M，女→F，其他→U）</td></tr>
+<tr><td>OBR</td><td>OBR-3 / OBR-4 / OBR-7</td><td>样本号 / <code>PLT^Platelet Aggregation</code> / 检验时间（取 inspection_time，缺失取 add_time，提取 14 位数字）</td></tr>
+<tr><td>OBX</td><td>OBX-1 / 2 / 3 / 5 / 6 / 11</td><td>序号 / <code>NM</code> 或 <code>TX</code> / <code>代码^代码</code> / 结果值 / 单位 / <code>F</code></td></tr>
+<tr><td>NTE</td><td>NTE-3</td><td>科室、医生、诊断及曲线 URL 备注（分隔符用 <code>;</code>，值内特殊字符经 HL7 转义）</td></tr>
+</table>
+<p>HL7 特殊字符转义：<code>\</code>→<code>\E\</code>，<code>|</code>→<code>\F\</code>，<code>^</code>→<code>\S\</code>，<code>&amp;</code>→<code>\T\</code>，<code>~</code>→<code>\R\</code>；换行替换为空格。</p>
+
+<h3>5.3 示例消息</h3>
+<pre>MSH|^~\&amp;|KS|SW|LIS|HOSPITAL|20261027223000||ORU^R01|20261027000120261027223000|P|2.5|||||||UTF-8
+PID|1||BAR20261027001^^^^BAR||张三|||M
+OBR|1||202610270001|PLT^Platelet Aggregation|||20261027221000
 OBX|1|NM|AA_60^AA_60||35.20|%|||||F
 OBX|2|NM|AA_180^AA_180||58.10|%|||||F
 OBX|3|NM|AA_END^AA_END||60.00|%|||||F
 OBX|4|NM|AA_MAX^AA_MAX||72.40|%|||||F
-NTE|1||dept=血液科;referring=张三;examining=李四;review=王五;diagnosis=待查</pre>
-<p>ADP、EPI、COL、RIS 使用同样的后缀。有数值时还会带 <code>AA_AUC</code>、<code>AA_MaxSlope</code>、<code>AA_TMA</code>、<code>AA_Lag</code>、<code>AA_Adhesion</code>。年龄在 <code>AGE</code>，单位 yr。没有做出结果的试剂不会出现。</p>
-<p>发送方、接收方、编码与设置页一致。MSH-18 为 UTF-8 或 GBK。</p>
+OBX|5|NM|AA_AUC^AA_AUC||1234.5000||||||F
+OBX|6|NM|AA_MaxSlope^AA_MaxSlope||2.1500||||||F
+OBX|7|NM|AA_TMA^AA_TMA||5.2000||||||F
+OBX|8|NM|AA_Lag^AA_Lag||0.8000||||||F
+OBX|9|NM|AA_Adhesion^AA_Adhesion||0.3500||||||F
+OBX|10|NM|AGE^AGE||56|yr|||||F
+NTE|1||dept=血液科;referring=李四;examining=王五;review=赵六;diagnosis=待查;curve=http://192.168.1.50:8080/v1/sample/202610270001/curves.png</pre>
+<div class="note">上面的分析参数 OBX 行为示意；只有数值非 0 的参数才会实际输出，ADP/EPI/COL/RIS 的代码规则与 AA 一致。</div>
 
-<h2>4. 主动发送：ASTM</h2>
-<p>协议选 ASTM 时，按 LIS2-A2 会话：仪器发 <code>ENQ(0x05)</code>，等待 <code>ACK(0x06)</code>，再逐帧发送，每帧等待 ACK，最后发 <code>EOT(0x04)</code>。帧格式为 <code>STX + 帧号 + 记录 + CR + ETX + 两字节校验 + CR LF</code>。校验是帧号到 ETX 的字节和，模 256，十六进制大写。</p>
-<p>对方回 NAK 时，这一帧会再发一次。</p>
-<pre>H|\^&|||KS|||||||P|LIS2-A2|20261027223000
-P|1||条码||姓名|||M
-O|1|样本号||^^^PLT|R||20261027223000
+<h2 id="astm">6. ASTM LIS2-A2</h2>
+<h3>6.1 链路层</h3>
+<ol>
+<li>仪器发送 <code>ENQ (0x05)</code>，等待 LIS 回 <code>ACK (0x06)</code>；否则失败。</li>
+<li>仪器按记录顺序逐帧发送，每帧等待 ACK；收到 <code>NAK (0x15)</code> 时同一帧重发一次，仍失败则该样本本次发送失败。</li>
+<li>全部记录确认后发送 <code>EOT (0x04)</code>，结束本次会话。</li>
+<li>帧格式：<code>STX(0x02) + 帧号(单字符) + 记录文本 + CR(0x0D) + ETX(0x03) + 校验和(2 位十六进制大写) + CR LF</code>。</li>
+<li>校验和 = 帧号 + 记录文本 + CR + ETX 的字节累加，取低 8 位；帧号从字符 <code>'1'</code> 开始递增，循环 <code>'1'~'7'</code>、<code>'0'</code> 等（即序号 mod 8）。</li>
+</ol>
+
+<h3>6.2 记录格式</h3>
+<table>
+<tr><th>记录</th><th>示例</th><th>说明</th></tr>
+<tr><td>H</td><td><code>H|\^&amp;|||KS|||||||P|LIS2-A2|20261027223000</code></td><td>发送方为 <code>SendingApp</code>（不发发送机构），日期为当前时间 yyyyMMddHHmmss</td></tr>
+<tr><td>P</td><td><code>P|1||BAR20261027001||张三|||M</code></td><td>PID 3 为条码（为空时用样本号），性别 M/F/U</td></tr>
+<tr><td>O</td><td><code>O|1|202610270001||^^^PLT|R||20261027221000</code></td><td>样本号、项目 PLT、检验时间</td></tr>
+<tr><td>R</td><td><code>R|1|^^^AA_60|35.20|%||||F</code></td><td>每项结果一条；代码/数值/单位规则同 HL7 OBX</td></tr>
+<tr><td>C</td><td><code>C|1|L|dept=...;review=...|G</code></td><td>备注，内容同 HL7 NTE 的 <code>dept=...;curve=...</code>，去掉非法分隔字符</td></tr>
+<tr><td>L</td><td><code>L|1|N</code></td><td>结束记录</td></tr>
+</table>
+<p>ASTM 发送前会把字段中的 <code>|</code>、<code>^</code>、<code>&amp;</code>、<code>\</code>、回车换行替换为空格；整条消息按 UTF-8 或 GBK 编码后按帧计算校验和。</p>
+<pre>H|\^&amp;|||KS|||||||P|LIS2-A2|20261027223000
+P|1||BAR20261027001||张三|||M
+O|1|202610270001||^^^PLT|R||20261027221000
 R|1|^^^AA_60|35.20|%||||F
 R|2|^^^AA_180|58.10|%||||F
 R|3|^^^AA_END|60.00|%||||F
 R|4|^^^AA_MAX|72.40|%||||F
-C|1|L|dept=血液科;referring=张三;examining=李四;review=王五|G
+C|1|L|dept=血液科;referring=李四;examining=王五;review=赵六;diagnosis=待查|G
 L|1|N</pre>
-<p>项目代码与 HL7 的 OBX-3 相同。性别：男 M，女 F，其他 U。</p>
 
-<h2>5. 失败以后</h2>
-<p>发送记录在设置页下方。状态有待发送、发送中、已送达、失败。默认每 5 秒尝试一条，次数用尽后变为失败。选中该行点重发，会重新排队。</p>
-<p>LIS 地址为空、样本还没有结果、网络不通，都会记在说明列。</p>
+<h2 id="limits">7. 当前版本支持范围与已知限制</h2>
+<table>
+<tr><th>类别</th><th>当前行为</th></tr>
+<tr><td>结果查询</td><td>支持 HTTP GET 查询健康状态、配置、按日期样本列表、单条详情、曲线数组、曲线 PNG</td></tr>
+<tr><td>结果主动上传</td><td>支持 HL7 ORU^R01（MLLP）和 ASTM LIS2-A2；支持 UTF-8/GBK、超时、重试、手动重发和状态查看</td></tr>
+<tr><td>消息触发</td><td>常规测试全部试剂完成（未勾选审核后发送时）；或审核医生非空且勾选审核后发送；复查号 F 原样上传；质控不发送；HIT/性能验证未接入自动上传</td></tr>
+<tr><td>医嘱/样本下发</td><td>不支持。仪器不接收 HL7 ORM/OML/QBP 医嘱、ASTM Host Query 或条码查询；样本需在仪器端扫码/录入。若需 LIS 双向，需要补充协议并二次开发</td></tr>
+<tr><td>结果更正/取消</td><td>不支持单独的结果更新或取消消息；重发只重发当前结果的正向报告</td></tr>
+<tr><td>安全</td><td>HTTP 和 HL7/ASTM 均为明文、无鉴权；请在受控内网使用，用防火墙限制来源/目标端口</td></tr>
+<tr><td>多目标</td><td>只支持一个主动推送目标（一套 Host/Port/Protocol）；不支持多个 LIS 地址同时发送</td></tr>
+<tr><td>曲线图片共享</td><td><code>curve_image_path</code> 只是字符串拼接，软件不会自动创建 SMB 共享；需要操作系统层面共享 <code>CurveImages</code> 目录或直接使用 HTTP 图片 URL</td></tr>
+<tr><td>队列管理</td><td>设置页保留最近 30 条显示；没有清空/删除队列按钮；状态已发送的样本普通触发不重复发送，只有手动重发才再次发送</td></tr>
+</table>
 
-<h2>6. 交给检验科核对的内容</h2>
+<h2 id="checklist">8. 联调步骤与验收清单</h2>
+<h3>8.1 医院来取（HTTP）</h3>
 <ol>
-<li>是医院来取，还是仪器主动发。主动发要 HL7 还是 ASTM。</li>
-<li>LIS 的 IP、端口，仪器的 IP。来取时，医院要能访问仪器的取数端口。</li>
-<li>中文用 UTF-8 还是 GBK。</li>
-<li>项目代码使用 AA_60、AA_180、AA_END、AA_MAX（以及 ADP、EPI、COL、RIS）。最大聚集率看 <code>_MAX</code>。</li>
-<li>样本号、条码、姓名、审核医生是否对得上。</li>
-<li>先做一份已知结果的样本，在 LIS 里核对 60 秒、180 秒和最大聚集率。</li>
+<li>确认医院 LIS/中间件能 ping 通仪器 IP；在仪器设置页填好取数端口（默认 8080），勾选“启用 LIS”和“允许医院来取结果”，点“保存并应用”。</li>
+<li>在仪器端或局域网另一台电脑测试：<code>curl http://仪器IP:8080/v1/health</code>，应返回 <code>status=ok</code>。</li>
+<li>用实际已出结果的样本号测试 <code>/v1/sample/{样本号}</code> 和 <code>/v1/samples?start_date=...&amp;end_date=...</code>，核对患者、条码、AA/ADP 等结果。</li>
+<li>需要曲线时测试 <code>/v1/sample/{样本号}/curves</code> 和 <code>/curves.png</code>；共享路径方式需额外在仪器电脑设置 Windows 共享。</li>
+<li>仪器电脑 Windows 防火墙放行取数端口 TCP 入站。</li>
 </ol>
-<div class="note">结果字段是固定的。不同医院只改变连接方式和消息外壳。LIS 下发医嘱到仪器，需要医院提供消息样例后再增加，不影响现在的结果上传。</div>
+<h3>8.2 仪器主动推送（HL7/ASTM）</h3>
+<ol>
+<li>向医院获取：LIS 服务器 IP、端口、协议（HL7/ASTM）、编码（UTF-8/GBK）、发送方/接收方标识、ACK 格式、结果项目代码对应关系。</li>
+<li>在设置页填写并点“保存并应用”；点“测试网络”确认能连上医院端口。</li>
+<li>做一份已知结果的样本，按触发方式（完成即可发/审核后发）确认发送队列出现样本，状态变为“已送达”。</li>
+<li>若失败，查看“说明”列（如 <code>no hl7 ack</code>、<code>astm enqueue failed</code>、连接超时），对照第 9 节处理；可点“重发选中”。</li>
+<li>与医院 LIS 核对患者、条码、样本号、60/180/终点/最大聚集率及单位。</li>
+</ol>
+<div class="ok"><b>最小验收数据：</b>至少 1 份 AA、ADP、EPI、COL、RIS 中至少一个项目有结果的样本；1 份复查样本（末尾 F）；需要曲线时再验证 1 个 PNG。</div>
+
+<h2 id="trouble">9. 常见问题排查</h2>
+<table>
+<tr><th>现象</th><th>可能原因</th><th>排查方法</th></tr>
+<tr><td>取数地址打不开 / 连接拒绝</td><td>未启用 LIS 或未勾选“允许医院来取结果”；改端口后没保存；端口被占用；防火墙拦截</td><td>设置页确认勾选并点“保存并应用”，看状态是否为“取数服务已开启”；检查端口占用；放行入站 TCP 端口</td></tr>
+<tr><td>健康检查返回但查不到样本</td><td>样本号/日期不对；结果尚未完成；日期为 yyyy-MM-dd 而数据库日期匹配异常</td><td>用 <code>/v1/samples</code> 查当天范围；确认样本号是否 12 位，复查带 F</td></tr>
+<tr><td>主动推送一直是“待发送”</td><td>未勾选任一发送时机；同时勾选两项导致只在审核后发送；Host 为空；状态卡在 sending 重启后可恢复</td><td>查看设置页勾选状态与总开关；核对 Config.ini；保存并应用后等 5 秒</td></tr>
+<tr><td>HL7 失败 <code>no hl7 ack</code> 或失败说明含 AE/AR</td><td>LIS 没回 ACK、ACK 不是 MSA|AA/CA、编码不一致、MSH 接收方与医院要求不符</td><td>与 LIS 工程师确认 ACK 内容、端口协议、编码 UTF-8/GBK、发送/接收方代码</td></tr>
+<tr><td>ASTM 失败 <code>no astm ack</code> / <code>astm nak</code></td><td>对方不是 ASTM 被动接收模式；校验或帧格式不被接受；端口不对</td><td>确认对方使用 LIS2-A2 接收端；检查端口（常见 5000）；核对 NAK 原因并尝试用对方测试工具抓包</td></tr>
+<tr><td>连接超时 / 拒绝连接</td><td>IP 不通、端口未监听、仪器与 LIS 不在同一网段或被防火墙拦截</td><td>在仪器电脑 <code>ping LIS_IP</code> 和 <code>telnet LIS_IP 端口</code>，检查医院侧防火墙</td></tr>
+<tr><td>结果已送达但 LIS 里没有某项目</td><td>该项目无结果（为空）；项目代码映射不一致；LIS 按项目代码过滤</td><td>先看 <code>/v1/sample</code> 的 results；与医院确认 OBX-3/R 代码 <code>AA_60...AA_MAX</code> 等映射</td></tr>
+</table>
+
+<div class="note">需要医院配合确认的最小清单：① 选“医院来取”还是“仪器主动发”；② 双方 IP 与端口及防火墙；③ HL7 还是 ASTM、编码、发送方/接收方字段；④ 项目代码和结果取值（最大聚集率取 <code>_MAX</code>）；⑤ 触发时机（完成后发还是审核后发）；⑥ 是否需要曲线图和共享目录。</div>
 </div>
 </body>
 </html>

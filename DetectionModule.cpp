@@ -4,6 +4,8 @@
 
 #include "DetectionModule.h"
 
+#include <mutex>
+
 namespace platelet {
 
 namespace {
@@ -48,6 +50,50 @@ quint16 celsiusToRaw(double celsius)
 double rawToCelsius(quint16 raw)
 {
     return static_cast<double>(raw) * DetectionModule::temperatureResolution();
+}
+
+struct SharedMotorState {
+    std::mutex mutex;
+    std::array<std::array<quint16, DetectionModule::ChannelCount>, 3> channels;
+
+    SharedMotorState()
+    {
+        for (auto &moduleChannels : channels) {
+            moduleChannels.fill(DetectionModule::SpeedStop);
+        }
+    }
+};
+
+SharedMotorState &sharedMotorState()
+{
+    static SharedMotorState store;
+    return store;
+}
+
+int moduleStateIndex(quint8 slaveAddress)
+{
+    return (slaveAddress >= 1 && slaveAddress <= 3)
+            ? static_cast<int>(slaveAddress) - 1 : 0;
+}
+
+std::array<quint16, DetectionModule::ChannelCount>
+motorStateSnapshot(quint8 slaveAddress)
+{
+    SharedMotorState &store = sharedMotorState();
+    std::lock_guard<std::mutex> lock(store.mutex);
+    return store.channels[static_cast<size_t>(moduleStateIndex(slaveAddress))];
+}
+
+template <typename Mutator>
+std::array<quint16, DetectionModule::ChannelCount>
+updateMotorState(quint8 slaveAddress, Mutator mutate)
+{
+    SharedMotorState &store = sharedMotorState();
+    std::lock_guard<std::mutex> lock(store.mutex);
+    std::array<quint16, DetectionModule::ChannelCount> &state =
+            store.channels[static_cast<size_t>(moduleStateIndex(slaveAddress))];
+    mutate(state);
+    return state;
 }
 
 } // namespace
@@ -135,8 +181,10 @@ quint8 DetectionModule::cmdSize() const
 QByteArray DetectionModule::setTemperature(double celsius)
 {
     setTargetTemperature(celsius);
-    const std::array<quint16, ChannelCount> channels{{0, 0, 0, 0}};
-    return build(Func::MotorSpeed, FrameType::Command, channels, m_targetTempRaw);
+    // 温度随 MotorSpeed 写命令下发，通道值必须是合法的转速状态，不能填 0；
+    // 使用进程内记录的当前电机状态，避免设温/保存参数时把正在转的通道停掉
+    return build(Func::MotorSpeed, FrameType::Command,
+                 motorStateSnapshot(m_slaveAddress), m_targetTempRaw);
 }
 
 QByteArray DetectionModule::setDimming(quint16 dimming)
@@ -179,6 +227,15 @@ QByteArray DetectionModule::setChannelLedCurrent(int channel, quint16 current)
     return build(Func::LedCurrent, FrameType::Command, channels, m_targetTempRaw);
 }
 
+void DetectionModule::configureSpeed(int channel, quint16 speed)
+{
+    if (!checkChannel(channel)) {
+        return;
+    }
+    const quint16 value = clampSpeed(speed);
+    m_speeds[static_cast<size_t>(channel - 1)] = value;
+}
+
 QByteArray DetectionModule::setSpeed(int channel, quint16 speed)
 {
     m_lastError.clear();
@@ -186,11 +243,14 @@ QByteArray DetectionModule::setSpeed(int channel, quint16 speed)
         return {};
     }
     const quint16 value = clampSpeed(speed);
-    m_speeds[static_cast<size_t>(channel - 1)] = value;
-
-    std::array<quint16, ChannelCount> channels{{0, 0, 0, 0}};
-    channels[static_cast<size_t>(channel - 1)] = value;
-    return build(Func::MotorSpeed, FrameType::Command, channels, m_targetTempRaw);
+    const size_t index = static_cast<size_t>(channel - 1);
+    m_speeds[index] = value;
+    // 其它通道保持进程内记录的实际电机状态，只改当前通道
+    const auto state = updateMotorState(m_slaveAddress,
+            [index, value](std::array<quint16, ChannelCount> &channels) {
+        channels[index] = value;
+    });
+    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
 }
 
 QByteArray DetectionModule::setAllSpeeds(quint16 speed)
@@ -200,23 +260,28 @@ QByteArray DetectionModule::setAllSpeeds(quint16 speed)
     for (size_t i = 0; i < m_speeds.size(); ++i) {
         m_speeds[i] = value;
     }
-    const std::array<quint16, ChannelCount> channels{{value, value, value, value}};
-    return build(Func::MotorSpeed, FrameType::Command, channels, m_targetTempRaw);
+    const auto state = updateMotorState(m_slaveAddress,
+            [value](std::array<quint16, ChannelCount> &channels) {
+        channels.fill(value);
+    });
+    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
 }
 
 QByteArray DetectionModule::setSpeeds(quint16 chn1, quint16 chn2,
                                       quint16 chn3, quint16 chn4)
 {
     m_lastError.clear();
-    const quint16 values[ChannelCount] = {
+    const std::array<quint16, ChannelCount> values{{
         clampSpeed(chn1), clampSpeed(chn2), clampSpeed(chn3), clampSpeed(chn4)
-    };
-    std::array<quint16, ChannelCount> channels{{0, 0, 0, 0}};
+    }};
     for (int i = 0; i < ChannelCount; ++i) {
-        m_speeds[static_cast<size_t>(i)] = values[i];
-        channels[static_cast<size_t>(i)] = values[i];
+        m_speeds[static_cast<size_t>(i)] = values[static_cast<size_t>(i)];
     }
-    return build(Func::MotorSpeed, FrameType::Command, channels, m_targetTempRaw);
+    const auto state = updateMotorState(m_slaveAddress,
+            [&values](std::array<quint16, ChannelCount> &channels) {
+        channels = values;
+    });
+    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
 }
 
 QByteArray DetectionModule::startChannel(int channel)
@@ -225,16 +290,24 @@ QByteArray DetectionModule::startChannel(int channel)
     if (!checkChannel(channel)) {
         return {};
     }
-    std::array<quint16, ChannelCount> channels{{0, 0, 0, 0}};
-    channels[static_cast<size_t>(channel - 1)] =
-            m_speeds[static_cast<size_t>(channel - 1)];
-    return build(Func::MotorSpeed, FrameType::Command, channels, m_targetTempRaw);
+    const size_t index = static_cast<size_t>(channel - 1);
+    const quint16 value = m_speeds[index];
+    const auto state = updateMotorState(m_slaveAddress,
+            [index, value](std::array<quint16, ChannelCount> &channels) {
+        channels[index] = value;
+    });
+    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
 }
 
 QByteArray DetectionModule::startAllChannels()
 {
     m_lastError.clear();
-    return build(Func::MotorSpeed, FrameType::Command, m_speeds, m_targetTempRaw);
+    const auto configured = m_speeds;
+    const auto state = updateMotorState(m_slaveAddress,
+            [&configured](std::array<quint16, ChannelCount> &channels) {
+        channels = configured;
+    });
+    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
 }
 
 QByteArray DetectionModule::stopChannel(int channel)
@@ -243,19 +316,23 @@ QByteArray DetectionModule::stopChannel(int channel)
     if (!checkChannel(channel)) {
         return {};
     }
-    std::array<quint16, ChannelCount> channels{{0, 0, 0, 0}};
-    channels[static_cast<size_t>(channel - 1)] = SpeedStop;
-    return build(Func::MotorSpeed, FrameType::Command, channels, m_targetTempRaw);
+    const size_t index = static_cast<size_t>(channel - 1);
+    const auto state = updateMotorState(m_slaveAddress,
+            [index](std::array<quint16, ChannelCount> &channels) {
+        channels[index] = SpeedStop;
+    });
+    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
 }
 
 QByteArray DetectionModule::stopAllChannels()
 {
     m_lastError.clear();
-    const std::array<quint16, ChannelCount> channels{{SpeedStop, SpeedStop,
-                                                      SpeedStop, SpeedStop}};
-    return build(Func::MotorSpeed, FrameType::Command, channels, m_targetTempRaw);
+    const auto state = updateMotorState(m_slaveAddress,
+            [](std::array<quint16, ChannelCount> &channels) {
+        channels.fill(SpeedStop);
+    });
+    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
 }
-
 QByteArray DetectionModule::saveParameters()
 {
     m_lastError.clear();
@@ -266,13 +343,13 @@ QByteArray DetectionModule::saveParameters()
 QByteArray DetectionModule::readTemperatureAndChannels()
 {
     m_lastError.clear();
-    const std::array<quint16, ChannelCount> channels{{0, 0, 0, 0}};
     // 协议规定上位机发送的温度字段是温控目标；读命令也要带上当前
-    // 目标温度，否则模组会把目标改成 0。
+    // 目标温度，否则模组会把目标改成 0。type=1 为读报告，通道字段填 0，
+    // 只读取温度和 ADC，不会改变电机转速。
+    const std::array<quint16, ChannelCount> channels{{0, 0, 0, 0}};
     return build(Func::ReadTempAndChannels, FrameType::Report,
                  channels, m_targetTempRaw);
 }
-
 QByteArray DetectionModule::readLedCurrent()
 {
     m_lastError.clear();

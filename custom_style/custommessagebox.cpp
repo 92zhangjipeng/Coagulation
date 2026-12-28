@@ -71,6 +71,7 @@ CustomMessageBox::CustomMessageBox(const QString &title, const QString &text,
     QVBoxLayout *mainLayout = new QVBoxLayout(this);
     mainLayout->setContentsMargins(24, 20, 24, 20);
     mainLayout->setSpacing(15);
+    m_mainLayout = mainLayout;
 
     // 内容区域（图标+文本）
     QHBoxLayout *contentLayout = new QHBoxLayout();
@@ -134,30 +135,29 @@ CustomMessageBox::CustomMessageBox(const QString &title, const QString &text,
     buttonLayout->addStretch();
 
     // 根据 buttons 参数动态创建按钮
-    QMap<QMessageBox::StandardButton, QPushButton*> buttonMap;
     if (buttons & QMessageBox::Ok) {
         QPushButton *btn = new QPushButton(tr("确定"), this);
         btn->setObjectName("okButton");
         m_okButton = btn;
-        buttonMap[QMessageBox::Ok] = btn;
+        m_buttons[QMessageBox::Ok] = btn;
         buttonLayout->addWidget(btn);
         connect(btn, &QPushButton::clicked, [this, btn]() { m_result = QMessageBox::Ok; accept(); });
     }
     if (buttons & QMessageBox::Cancel) {
         QPushButton *btn = new QPushButton(tr("取消"), this);
-        buttonMap[QMessageBox::Cancel] = btn;
+        m_buttons[QMessageBox::Cancel] = btn;
         buttonLayout->addWidget(btn);
         connect(btn, &QPushButton::clicked, [this, btn]() { m_result = QMessageBox::Cancel; reject(); });
     }
     if (buttons & QMessageBox::Yes) {
         QPushButton *btn = new QPushButton(tr("是"), this);
-        buttonMap[QMessageBox::Yes] = btn;
+        m_buttons[QMessageBox::Yes] = btn;
         buttonLayout->addWidget(btn);
         connect(btn, &QPushButton::clicked, [this, btn]() { m_result = QMessageBox::Yes; accept(); });
     }
     if (buttons & QMessageBox::No) {
         QPushButton *btn = new QPushButton(tr("否"), this);
-        buttonMap[QMessageBox::No] = btn;
+        m_buttons[QMessageBox::No] = btn;
         buttonLayout->addWidget(btn);
         connect(btn, &QPushButton::clicked, [this, btn]() { m_result = QMessageBox::No; accept(); });
     }
@@ -172,10 +172,10 @@ CustomMessageBox::CustomMessageBox(const QString &title, const QString &text,
     this->setMaximumHeight(300);
 
     // 如果没有指定任何按钮，默认添加一个“确定”
-    if (buttonMap.isEmpty()) {
+    if (m_buttons.isEmpty()) {
         QPushButton *btn = new QPushButton(tr("确定"), this);
         m_okButton = btn;
-        buttonMap[QMessageBox::Ok] = btn;
+        m_buttons[QMessageBox::Ok] = btn;
         buttonLayout->insertWidget(0, btn);
         connect(btn, &QPushButton::clicked, [this, btn]() { m_result = QMessageBox::Ok; accept(); });
     }
@@ -214,13 +214,63 @@ void CustomMessageBox::armAutoAccept(int seconds)
 }
 
 QMessageBox::StandardButton CustomMessageBox::question(QWidget *parent, const QString &title, const QString &text,
-                                                       QMessageBox::StandardButtons buttons)
+                                                       QMessageBox::StandardButtons buttons,
+                                                       QMessageBox::StandardButton defaultButton)
 {
     CustomMessageBox msgBox(title, text, QMessageBox::Question, buttons, parent);
+    if (defaultButton != QMessageBox::NoButton) {
+        msgBox.setDefaultButton(defaultButton);
+    }
     msgBox.setWindowModality(Qt::WindowModal);
     msgBox.show();
     msgBox.raise();
     msgBox.activateWindow();
     msgBox.exec();
     return msgBox.m_result;
+}
+
+void CustomMessageBox::setDefaultButton(QMessageBox::StandardButton button)
+{
+    if (QPushButton *btn = m_buttons.value(button, nullptr)) {
+        btn->setDefault(true);
+        btn->setFocus();
+        btn->setAutoDefault(true);
+    }
+}
+
+void CustomMessageBox::setDetailedText(const QString &text)
+{
+    if (text.isEmpty() || !m_mainLayout) {
+        return;
+    }
+    if (!m_detailLabel) {
+        m_detailLabel = new QLabel(text, this);
+        m_detailLabel->setObjectName(QStringLiteral("detailLabel"));
+        m_detailLabel->setWordWrap(true);
+        m_detailLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        m_detailLabel->setMaximumWidth(520);
+        m_detailLabel->setStyleSheet(QStringLiteral(
+            "QLabel#detailLabel { color: #4A5A6E; background: #F7F9FC;"
+            " border: 1px solid #E1E8F0; border-radius: 4px; padding: 8px;"
+            " font: 10pt \"Microsoft YaHei\"; }"));
+        m_detailLabel->hide();
+        m_mainLayout->insertWidget(m_mainLayout->count() - 1, m_detailLabel);
+    } else {
+        m_detailLabel->setText(text);
+    }
+
+    if (!m_detailButton) {
+        m_detailButton = new QPushButton(tr("显示详细信息"), this);
+        m_detailButton->setCheckable(true);
+        connect(m_detailButton, &QPushButton::toggled, this, [this](bool checked) {
+            if (m_detailLabel) {
+                m_detailLabel->setVisible(checked);
+            }
+            m_detailButton->setText(checked ? tr("收起详细信息") : tr("显示详细信息"));
+            setMaximumHeight(checked ? QWIDGETSIZE_MAX : 300);
+            adjustSize();
+        });
+        m_mainLayout->insertWidget(m_mainLayout->count() - 1, m_detailButton);
+    }
+    setMaximumHeight(300);
 }

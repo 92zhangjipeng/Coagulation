@@ -24,6 +24,9 @@ public:
 
     void  setArgInterface(PassparameterInterface* pInterface);
 
+    /** 开机灌注清洗完成后才允许处理模组温度/启动调光 */
+    void setBootCleanFinished(bool finished);
+
 private slots:
     void _threadrunning();
 
@@ -96,6 +99,7 @@ private:
     quint8 m_equipmentType;
 
     bool m_completeTemp;
+    bool m_bootCleanFinished = false;
 
     PassparameterInterface *m_parameterInterface = nullptr;
     QSet<quint8> m_pendingDimmingSave; // 调光后等待保存应答的模组

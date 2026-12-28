@@ -1,3 +1,7 @@
+﻿#ifdef _MSC_VER
+#pragma execution_character_set("utf-8")
+#endif
+
 #include "lismessage.h"
 
 #include <QDateTime>
@@ -30,8 +34,8 @@ static QString astmClean(QString text)
 
 static QString sexCode(const QString &gender)
 {
-    if (gender.contains("M") || gender == QString::fromUtf8("\xe7\x94\xb7")) return "M";
-    if (gender.contains("F") || gender == QString::fromUtf8("\xe5\xa5\xb3")) return "F";
+    if (gender.contains("M") || gender == QString::fromUtf8("男")) return "M";
+    if (gender.contains("F") || gender == QString::fromUtf8("女")) return "F";
     return "U";
 }
 

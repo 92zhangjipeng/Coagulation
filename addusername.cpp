@@ -1,5 +1,6 @@
 ﻿#include "addusername.h"
 #include "loginui.h"
+#include "custom_style/custommessagebox.h"
 #include "ui_addusername.h"
 #include <operclass/fullyautomatedplatelets.h>
 #include <QApplication>
@@ -348,11 +349,11 @@ void AddUserName::onAddClicked()
     QString setpassword_ = m_passwordLineEdit->text().trimmed();
 
     if (user_.isEmpty()) {
-        QMessageBox::critical(this, tr("错误提醒"), tr("用户为空操作失败!"));
+        CustomMessageBox::critical(this, tr("错误提醒"), tr("用户为空操作失败!"));
         return;
     }
     if (setpassword_.isEmpty()) {
-        QMessageBox::critical(this, tr("错误提醒"), tr("密码未设置操作失败!"));
+        CustomMessageBox::critical(this, tr("错误提醒"), tr("密码未设置操作失败!"));
         return;
     }
 
@@ -375,12 +376,12 @@ void AddUserName::onOkClicked()
 
     // 输入合法性检查
     if (oldInput.isEmpty() || newInput.isEmpty()) {
-        QMessageBox::warning(this, tr("错误"), tr("密码不能为空"));
+        CustomMessageBox::warning(this, tr("错误"), tr("密码不能为空"));
         return;
     }
 
     if (oldInput == newInput && oldInput == confirmInput) {
-        QMessageBox::information(this, tr("用户密码"), tr("修改重复密码无效!"));
+        CustomMessageBox::information(this, tr("用户密码"), tr("修改重复密码无效!"));
         return;
     }
 
@@ -389,14 +390,14 @@ void AddUserName::onOkClicked()
 
     // 验证新密码一致性
     if (oldInput != dbOldPassword) {
-        QMessageBox::information(this, tr("失败"), tr("初始密码不一致"));
+        CustomMessageBox::information(this, tr("失败"), tr("初始密码不一致"));
         return;
     } else if (newInput != confirmInput) {
-        QMessageBox::information(this, tr("修改失败"), tr("新密码与确认密码不一致!"));
+        CustomMessageBox::information(this, tr("修改失败"), tr("新密码与确认密码不一致!"));
         return;
     } else if (newInput == confirmInput) {
         FullyAutomatedPlatelets::pinstancesqlData()->NotifyPassword(username, newInput);
-        QMessageBox::information(this, tr("用户密码"), tr("新密码修改成功!"));
+        CustomMessageBox::information(this, tr("用户密码"), tr("新密码修改成功!"));
         close();
     }
 }

@@ -3064,7 +3064,7 @@ bool CustomCreatSql::updateTestResultTable(QString id,QString updateKey,QString 
         QLOG_ERROR() << "更新失败：" << sql_query.lastError().text() << " SQL:" << sql;
         return false;
     }
-    const QString reviewKey = QString::fromUtf8("\xe5\xae\xa1\xe6\xa0\xb8\xe5\x8c\xbb\xe7\x94\x9f");
+    const QString reviewKey = QString::fromUtf8("审核医生");
     if (updateKey == reviewKey && !val.trimmed().isEmpty()) {
         LisBridge::instance()->notifyReviewed(id);
     }
