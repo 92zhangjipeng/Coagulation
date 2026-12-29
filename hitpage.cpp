@@ -3358,6 +3358,47 @@ void HitPage::loadQueryResult(const QString &sampleId, const QDate &fromDate, co
     }
 }
 
+void HitPage::stopSelectedRows()
+{
+    if (!m_runner || !m_runner->running())
+        return;
+    QList<int> rows;
+    if (m_table && m_table->selectionModel()) {
+        const QModelIndexList selected = m_table->selectionModel()->selectedRows();
+        for (const QModelIndex &index : selected)
+            rows.append(index.row());
+    }
+    QList<int> stoppable;
+    QStringList sampleIds;
+    for (int row : rows) {
+        if (!m_runner->rowStoppable(row))
+            continue;
+        stoppable.append(row);
+        const QTableWidgetItem *item = m_table->item(row, ColSampleId);
+        sampleIds.append(item ? item->text().trimmed() : QString());
+    }
+    if (stoppable.isEmpty()) {
+        CustomMessageBox::warning(this, QString::fromUtf8("提示"),
+            QString::fromUtf8("选中的行不在当前测试中或已完成"));
+        return;
+    }
+    const QString names = sampleIds.join(QString::fromUtf8("、"));
+    if (CustomMessageBox::question(this, QString::fromUtf8("停止样本"),
+            QString::fromUtf8("确定停止样本 %1 吗？\n"
+                              "当前动作完成后会弃杯、释放血样孔，该样本标记为已取消；"
+                              "其它样本继续运行。").arg(names),
+            QMessageBox::Yes | QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+    QString reason;
+    if (!m_runner->stopRows(stoppable, &reason)) {
+        if (!reason.isEmpty())
+            CustomMessageBox::warning(this, QString::fromUtf8("提示"), reason);
+        return;
+    }
+    updateResumeButton();
+}
+
 void HitPage::cancelTesting()
 {
     if (!m_runner || !m_runner->running())
@@ -3485,8 +3526,17 @@ void HitPage::showTableContextMenu(const QPoint &globalPos)
     pauseAction->setEnabled(running && anyInRun);
     QAction *resumeAction = menu.addAction(QString::fromUtf8("续测"));
     resumeAction->setEnabled(running && m_runner->offlineHeld() && !m_runner->linkDown());
+    bool anyStoppable = false;
+    for (int row : selectedRows) {
+        if (running && m_runner->rowStoppable(row)) {
+            anyStoppable = true;
+            break;
+        }
+    }
     QAction *cancelAction = menu.addAction(QString::fromUtf8("取消/停止"));
-    cancelAction->setEnabled(running);
+    cancelAction->setEnabled(running && anyStoppable);
+    QAction *cancelAllAction = menu.addAction(QString::fromUtf8("全部停止"));
+    cancelAllAction->setEnabled(running);
     menu.addSeparator();
     QAction *deleteAction = menu.addAction(QString::fromUtf8("删除"));
     deleteAction->setEnabled(!running);
@@ -3511,6 +3561,8 @@ void HitPage::showTableContextMenu(const QPoint &globalPos)
     } else if (chosen == resumeAction) {
         resumeAfterOffline();
     } else if (chosen == cancelAction) {
+        stopSelectedRows();
+    } else if (chosen == cancelAllAction) {
         cancelTesting();
     } else if (chosen == deleteAction) {
         removeSelectedRows();

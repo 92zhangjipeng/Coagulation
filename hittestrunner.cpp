@@ -119,9 +119,14 @@ bool HitTestRunner::jobPaused(int jobIndex) const
     return m_pausedJobs.contains(jobIndex);
 }
 
+bool HitTestRunner::jobStopped(int jobIndex) const
+{
+    return m_stoppedJobs.contains(jobIndex);
+}
+
 bool HitTestRunner::lanePaused(const HitLane &lane) const
 {
-    return jobPaused(lane.jobIndex);
+    return jobPaused(lane.jobIndex) || jobStopped(lane.jobIndex);
 }
 
 bool HitTestRunner::rowInRun(int row) const
@@ -131,10 +136,275 @@ bool HitTestRunner::rowInRun(int row) const
     return jobIndexForRow(row) >= 0;
 }
 
+bool HitTestRunner::rowStoppable(int row) const
+{
+    if (!rowInRun(row))
+        return false;
+    const int job = jobIndexForRow(row);
+    if (job < 0 || m_stoppedJobs.contains(job))
+        return false;
+    for (int k = 0; k < m_lanes.size(); ++k) {
+        const HitLane &lane = m_lanes.at(k);
+        if (lane.jobIndex == job && !lane.finished)
+            return true;
+    }
+    return false;
+}
+
 bool HitTestRunner::rowPaused(int row) const
 {
     const int job = jobIndexForRow(row);
     return job >= 0 && jobPaused(job);
+}
+
+bool HitTestRunner::stopRows(const QList<int> &rows, QString *reason)
+{
+    if (!m_running || m_stopped) {
+        if (reason)
+            *reason = u8("没有正在进行的HIT任务");
+        return false;
+    }
+    QList<int> jobs;
+    for (int i = 0; i < rows.size(); ++i) {
+        const int row = rows.at(i);
+        if (!rowStoppable(row))
+            continue;
+        const int job = jobIndexForRow(row);
+        if (job >= 0 && !jobs.contains(job))
+            jobs.append(job);
+    }
+    if (jobs.isEmpty()) {
+        if (reason)
+            *reason = u8("选中的行不在当前测试中或已完成");
+        return false;
+    }
+    const bool offline = m_offlineHeld || m_linkDown || !cglobal::gserialConnecStatus.load();
+    for (int i = 0; i < jobs.size(); ++i) {
+        const int job = jobs.at(i);
+        m_stoppedJobs.insert(job);
+        // 停止优先于暂停：去掉暂停标记，避免后续继续/恢复把它当暂停样本处理。
+        if (m_pausedJobs.contains(job)) {
+            m_pausedJobs.remove(job);
+            m_pausedAtMs.remove(job);
+            if (job >= 0 && job < m_jobs.size())
+                emit rowPauseChanged(m_jobs.at(job).row, false);
+        }
+        stopStirForJob(job);
+        finalizeStoppedJob(job);
+        // 释放该样本不再使用的杯和血样孔；当前运动 lane 与该样本通道内的杯另行处理。
+        bool releasedBlood = false;
+        for (int k = 0; k < m_lanes.size(); ++k) {
+            HitLane &lane = m_lanes[k];
+            if (lane.jobIndex != job)
+                continue;
+            if (!lane.sampleLoaded)
+                releasedBlood = true;
+            if (k == m_motionLane)
+                continue;
+            if (offline && lane.cupInChannel) {
+                // 掉线时无法夹杯：通道内杯直接标记已用，避免续测再处理。
+                if (lane.cupHole >= 0)
+                    markHoleUsed(lane.cupHole);
+                lane.cupInChannel = false;
+                lane.cupHole = -1;
+                lane.cupClaimed = false;
+            }
+            retireLaneCups(lane);
+        }
+        if (releasedBlood && job >= 0 && job < m_jobs.size()
+                && m_jobs.at(job).pppHole > 0)
+            emit bloodHoleReleased(m_jobs.at(job).pppHole);
+        const QString sampleId = (job >= 0 && job < m_jobs.size())
+                ? m_jobs.at(job).sampleId : QString();
+        QLOG_INFO() << "HIT stop job" << job << sampleId << "offline" << offline;
+    }
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && jobStopped(m_lanes.at(m_motionLane).jobIndex)) {
+        if (m_promptingGrab || m_homeGripBeforePrompt) {
+            // 抓杯提示/复位应答结束后由 onSerial/promptGrab 收尾。
+            return true;
+        }
+        if (m_holdAdvance) {
+            // 暂停停在批末尾：先把当前批按完成处理；若批次还在跑，等它自然跑完再收尾。
+            m_holdAdvance = false;
+            m_holdPos = -1;
+            if (m_phase == PhaseAck || m_phase == PhaseWait) {
+                m_phase = PhaseIdle;
+                return true;
+            }
+            onBatchDone();
+            return true;
+        }
+        if (m_holdPos >= 0) {
+            // 暂停停在批中间：继续把已开始的这批动作安全执行完，
+            // 到 onBatchDone 再丢弃该样本后续步骤。
+            const int pos = m_holdPos;
+            m_holdPos = -1;
+            m_phase = PhaseIdle;
+            sendAt(pos);
+            return true;
+        }
+        if (m_timer->isActive() || m_phase == PhaseIdle) {
+            // 纯等待（孵育/稳定/记录）或动作间空闲：立即停止该样本。
+            m_timer->stop();
+            m_timerMode = TimerNone;
+            m_batch.clear();
+            m_pos = -1;
+            m_phase = PhaseIdle;
+            interceptStoppedMotionLane(true);
+            return true;
+        }
+        // PhaseAck / PhaseWait：当前批动作正在执行，等这批安全做完由 onBatchDone 收尾。
+        return true;
+    }
+    pumpStopThrows();
+    afterSingleStop();
+    return true;
+}
+
+void HitTestRunner::finalizeStoppedJob(int jobIndex)
+{
+    if (jobIndex < 0 || jobIndex >= m_jobs.size())
+        return;
+    for (int i = 0; i < m_lanes.size(); ++i) {
+        HitLane &lane = m_lanes[i];
+        if (lane.jobIndex != jobIndex || lane.finished)
+            continue;
+        lane.finished = true;
+        lane.needsMotion = false;
+        lane.waitKind = TimerNone;
+        lane.deadlineMs = 0;
+        lane.nextRecordMs = 0;
+        lane.recordOriginMs = 0;
+        lane.stepOriginMs = 0;
+        lane.stepTotalMs = 0;
+        lane.lastProgressSec = -1;
+    }
+    // 已完成项目发布的列保留；该行未完成项目不再写结果，状态统一显示“已取消”。
+    const QString cancelled = u8("已取消");
+    publishJob(jobIndex, cancelled, QString(), nowText());
+    if (m_dbReady) {
+        QSqlQuery query(hitDb());
+        for (int i = 0; i < m_lanes.size(); ++i) {
+            const HitLane &lane = m_lanes.at(i);
+            if (lane.jobIndex != jobIndex || lane.runId < 0)
+                continue;
+            query.prepare(QStringLiteral(
+                "UPDATE HitRun SET end_time=?, status=? WHERE id=? AND status=?"));
+            query.addBindValue(nowText());
+            query.addBindValue(cancelled);
+            query.addBindValue(lane.runId);
+            query.addBindValue(u8("测试中"));
+            if (!query.exec())
+                QLOG_WARN() << "HIT stop row" << query.lastError().text();
+            break;
+        }
+    }
+}
+
+void HitTestRunner::interceptStoppedMotionLane(bool batchDone)
+{
+    if (m_motionLane < 0 || m_motionLane >= m_lanes.size())
+        return;
+    const int laneIndex = m_motionLane;
+    if (!jobStopped(m_lanes.at(laneIndex).jobIndex))
+        return;
+    HitLane &lane = m_lanes[laneIndex];
+    if (!batchDone) {
+        // 指令还在主板执行/等待应答：保持当前阶段，等应答后由 onSerial/onBatchDone 收尾，
+        // 期间不再推进该样本的后续步骤。
+        return;
+    }
+    // 当前批动作已全部完成，丢弃该样本后续动作。
+    captureMotionLane();
+    lane.waitKind = TimerNone;
+    // 只处理该样本 lane 自己的杯；不触碰其它样本 lane 的杯。
+    // 通道内杯由 pumpStopThrows 走 StageAbortThrow 夹出；不在通道的杯按用/未用退休。
+    retireLaneCups(lane);
+    for (int i = 0; i < HitCupSlots; ++i) {
+        m_cups[i] = lane.cups[i];
+        m_cupFilled[i] = lane.cupFilled[i];
+    }
+    m_cupHole = lane.cupHole;
+    m_cupClaimed = lane.cupClaimed;
+    m_cupInChannel = lane.cupInChannel;
+    m_timer->stop();
+    m_timerMode = TimerNone;
+    m_holdAdvance = false;
+    m_holdPos = -1;
+    m_pos = -1;
+    m_batch.clear();
+    m_phase = PhaseIdle;
+    m_stage = StageIdle;
+    m_motionLane = -1;
+    pumpStopThrows();
+    afterSingleStop();
+}
+
+void HitTestRunner::pumpStopThrows()
+{
+    if (m_stopThrowing)
+        return;
+    // 当前机械臂正在执行其它样本的动作时不能插入弃杯，等动作结束后的 pump 再处理。
+    if (m_motionLane >= 0 || m_phase == PhaseAck || m_phase == PhaseWait)
+        return;
+    if (!m_running || m_stopped || m_offlineHeld || m_linkDown)
+        return;
+    // 收集所有已停止样本仍在通道内的杯，逐杯用 StageAbortThrow 夹出丢弃。
+    // 这里只处理已停止样本（m_stoppedJobs），正常样本的杯不受影响。
+    m_stopThrowLanes.clear();
+    for (int i = 0; i < m_lanes.size(); ++i) {
+        HitLane &lane = m_lanes[i];
+        if (!jobStopped(lane.jobIndex))
+            continue;
+        if (lane.cupInChannel)
+            m_stopThrowLanes.append(i);
+    }
+    if (m_stopThrowLanes.isEmpty())
+        return;
+    for (int i = 0; i < m_stopThrowLanes.size(); ++i) {
+        const int index = m_stopThrowLanes.at(i);
+        HitLane &lane = m_lanes[index];
+        if (!lane.cupInChannel)
+            continue;
+        restoreMotionLane(index);
+        m_cupInChannel = true;
+        m_stopThrowing = true;
+        m_stage = StageAbortThrow;
+        m_phase = PhaseIdle;
+        setStir(false);
+        QString err;
+        if (!buildThrow(&err)) {
+            QLOG_WARN() << "HIT stop throw build failed channel" << channel1() << err;
+            m_cupInChannel = false;
+            lane.cupInChannel = false;
+            m_stopThrowing = false;
+            m_motionLane = -1;
+            continue;
+        }
+        sendAt(0);
+        return;
+    }
+    m_stopThrowing = false;
+    m_cupInChannel = false;
+    m_motionLane = -1;
+    m_phase = PhaseIdle;
+    m_stage = StageIdle;
+}
+
+void HitTestRunner::afterSingleStop()
+{
+    if (!m_running || m_stopped)
+        return;
+    if (m_stopThrowing)
+        return;
+    if (!lanesWaiting()) {
+        m_sampleIndex = -1;
+        if (m_stage != StageHome && m_stage != StageAbortHome && m_stage != StageAbortThrow)
+            enter(StageHome);
+        return;
+    }
+    pump();
 }
 
 bool HitTestRunner::setRowsPaused(const QList<int> &rows, bool paused, QString *reason)
@@ -1140,8 +1410,14 @@ bool HitTestRunner::start(const QVector<HitSampleJob> &jobs, QString *reason)
     m_pausedJobs.clear();
     m_pausedAtMs.clear();
     m_abortThrowLanes.clear();
+    m_stopThrowLanes.clear();
+    m_stopThrowing = false;
+    m_stoppedJobs.clear();
     m_holdAdvance = false;
     m_holdPos = -1;
+    m_resumeTimerMode = TimerNone;
+    m_resumeTimerStage = StageIdle;
+    m_resumeTimerLane = -1;
     disarmAckWatchdog();
     m_failText.clear();
     m_running = true;
@@ -1849,6 +2125,28 @@ void HitTestRunner::pump()
         return;
     if (m_stage == StageHome || m_stage == StageAbortHome || m_stage == StageAbortThrow)
         return;
+    // 被停止样本仍在通道内的杯先夹出丢弃，再继续调度其它样本。
+    if (!m_stopThrowLanes.isEmpty() || m_stopThrowing) {
+        pumpStopThrows();
+        if (m_stopThrowing)
+            return;
+    }
+    // 调度时补充收集已停止样本尚未处理的通道内杯。
+    {
+        bool pendingStopCup = false;
+        for (int i = 0; i < m_lanes.size(); ++i) {
+            const HitLane &lane = m_lanes.at(i);
+            if (jobStopped(lane.jobIndex) && lane.cupInChannel) {
+                pendingStopCup = true;
+                break;
+            }
+        }
+        if (pendingStopCup) {
+            pumpStopThrows();
+            if (m_stopThrowing)
+                return;
+        }
+    }
     const int next = pickLane();
     m_yieldedLane = -1;
     if (next < 0) {
@@ -2573,11 +2871,39 @@ void HitTestRunner::onBatchDone()
         m_holdPos = -1;
         return;
     }
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && jobStopped(m_lanes.at(m_motionLane).jobIndex)
+            && !m_stopThrowing && m_stage != StageAbortThrow
+            && m_stage != StageAbortHome && m_stage != StageHome) {
+        // 当前批动作属于刚被停止的样本：动作已走完，丢弃后续步骤并清理。
+        m_batch.clear();
+        m_pos = -1;
+        m_phase = PhaseIdle;
+        interceptStoppedMotionLane(true);
+        return;
+    }
     if (m_stage == StageResumeHome) {
         finishResumeAfterOffline();
         return;
     }
     if (m_stage == StageAbortThrow) {
+        if (m_stopThrowing) {
+            // 单样本停止弃杯完成：只清理该已停止样本的杯，然后继续其它样本。
+            markCupUsed();
+            if (m_motionLane >= 0 && m_motionLane < m_lanes.size())
+                m_lanes[m_motionLane].cupInChannel = false;
+            m_cupInChannel = false;
+            setStir(false);
+            m_stopThrowing = false;
+            m_motionLane = -1;
+            m_phase = PhaseIdle;
+            m_stage = StageIdle;
+            m_batch.clear();
+            m_pos = -1;
+            pumpStopThrows();
+            afterSingleStop();
+            return;
+        }
         markCupUsed();
         if (m_motionLane >= 0 && m_motionLane < m_lanes.size())
             m_lanes[m_motionLane].cupInChannel = false;
@@ -2588,6 +2914,19 @@ void HitTestRunner::onBatchDone()
     }
     if (m_stage == StageAbortHome || m_stage == StageHome) {
         cleanup(m_failed ? m_failText : QString());
+        return;
+    }
+
+    // 当前批次已全部完成；如果这条批命令处理过程中该 lane 所属样本被停止，
+    // 由 interceptStoppedMotionLane 统一丢弃后续步骤并清理（不发布该项目结果）。
+    const bool stopLane = m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && jobStopped(m_lanes.at(m_motionLane).jobIndex)
+            && !m_stopThrowing && m_stage != StageAbortThrow
+            && m_stage != StageAbortHome && m_stage != StageHome;
+    if (stopLane) {
+        m_batch.clear();
+        m_pos = -1;
+        interceptStoppedMotionLane(true);
         return;
     }
 
@@ -2801,8 +3140,31 @@ void HitTestRunner::onSerial(const QStringList &recv)
 
     QString err;
     if (!GlobalData::commandStatus(runStatus, err)) {
+        if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+                && jobStopped(m_lanes.at(m_motionLane).jobIndex)
+                && !m_stopThrowing) {
+            // 已停止样本的动作报错也按动作结束处理，不拖累其它样本。
+            QLOG_WARN() << "HIT stopped job command failed, ignore" << err;
+            m_batch.clear();
+            m_pos = -1;
+            m_phase = PhaseIdle;
+            interceptStoppedMotionLane(true);
+            return;
+        }
         fail(u8("动作异常 ") + err);
         return;
+    }
+    if (m_promptingGrab || m_homeGripBeforePrompt) {
+        if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+                && jobStopped(m_lanes.at(m_motionLane).jobIndex)) {
+            m_promptingGrab = false;
+            m_homeGripBeforePrompt = false;
+            m_batch.clear();
+            m_pos = -1;
+            m_phase = PhaseIdle;
+            interceptStoppedMotionLane(true);
+            return;
+        }
     }
     if (m_cancelRequested) {
         fail(u8("用户取消"));
@@ -2961,6 +3323,18 @@ void HitTestRunner::onTimer()
         m_resumeTimerStage = m_stage;
         m_resumeTimerLane = m_motionLane;
         m_timerMode = TimerNone;
+        return;
+    }
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && jobStopped(m_lanes.at(m_motionLane).jobIndex)
+            && !m_stopThrowing) {
+        // 被停止样本的等待计时到点：不再读取/进入下一步，直接清理。
+        m_timer->stop();
+        m_timerMode = TimerNone;
+        m_batch.clear();
+        m_pos = -1;
+        m_phase = PhaseIdle;
+        interceptStoppedMotionLane(true);
         return;
     }
     if (m_timerMode == TimerPppWait || m_timerMode == TimerPppRetry)
@@ -3229,6 +3603,15 @@ void HitTestRunner::promptGrab()
     const bool retry = dlg.exec() == QDialog::Accepted;
     if (!m_running)
         return;
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && jobStopped(m_lanes.at(m_motionLane).jobIndex)) {
+        m_promptingGrab = false;
+        m_batch.clear();
+        m_pos = -1;
+        m_phase = PhaseIdle;
+        interceptStoppedMotionLane(true);
+        return;
+    }
     if (m_cancelRequested) {
         m_promptingGrab = false;
         fail(u8("用户取消"));
@@ -3247,6 +3630,8 @@ void HitTestRunner::fail(const QString &why)
 {
     m_timer->stop();
     disarmAckWatchdog();
+    m_stopThrowing = false;
+    m_stopThrowLanes.clear();
     QLOG_WARN() << "HIT fail" << why << "stage" << m_stage;
     if (m_stage == StageAbortHome || m_stage == StageHome) {
         if (m_failText.isEmpty())
@@ -3399,6 +3784,13 @@ void HitTestRunner::onAckTimeout()
     m_phase = PhaseIdle;
     m_pos = -1;
     m_batch.clear();
+    if (m_motionLane >= 0 && m_motionLane < m_lanes.size()
+            && jobStopped(m_lanes.at(m_motionLane).jobIndex)
+            && !m_stopThrowing) {
+        // 已停止样本的指令超时：丢弃剩余动作并收尾，不结束整场测试。
+        interceptStoppedMotionLane(true);
+        return;
+    }
     if (m_cancelRequested)
         fail(u8("用户取消"));
     else
@@ -3426,6 +3818,8 @@ void HitTestRunner::cleanup(const QString &message)
     m_phase = PhaseIdle;
     clearPausedJobs();
     m_abortThrowLanes.clear();
+    m_stopThrowLanes.clear();
+    m_stopThrowing = false;
     disarmAckWatchdog();
     m_timer->stop();
     if (m_service)

@@ -53,6 +53,7 @@ private:
     void showCurveForSample(const QString &sampleId);
     void loadQueryResult(const QString &sampleId, const QDate &fromDate, const QDate &toDate);
     void cancelTesting();
+    void stopSelectedRows();
     void showTableContextMenu(const QPoint &globalPos);
     void startPendingTest();
     void appendPendingRow(const QString &sampleId, int channel, int hole, bool negativeControl);

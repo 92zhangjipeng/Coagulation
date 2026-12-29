@@ -54,7 +54,10 @@ public:
     // 按任务表格行暂停/继续该样本，只影响选中的样本，其它样本继续运行。
     bool rowInRun(int row) const;
     bool rowPaused(int row) const;
+    bool rowStoppable(int row) const;
     bool setRowsPaused(const QList<int> &rows, bool paused, QString *reason = nullptr);
+    // 只停止选中行对应的单个（或多个）样本，其它样本继续运行。
+    bool stopRows(const QList<int> &rows, QString *reason = nullptr);
     bool start(const QVector<HitSampleJob> &jobs, QString *reason);
     bool addJobs(const QVector<HitSampleJob> &jobs, QString *reason);
     void setRemeasureNegative(bool remeasure);
@@ -237,6 +240,11 @@ private:
     void holdForOffline();
     void updateLinkState(bool connected);
     bool jobPaused(int jobIndex) const;
+    bool jobStopped(int jobIndex) const;
+    void finalizeStoppedJob(int jobIndex);
+    void interceptStoppedMotionLane(bool batchDone);
+    void pumpStopThrows();
+    void afterSingleStop();
     bool lanePaused(const HitLane &lane) const;
     int jobIndexForRow(int row) const;
     void pauseJob(int jobIndex);
@@ -372,8 +380,11 @@ private:
     int m_resumeTimerLane = -1;
     quint64 m_batchEpoch = 0;
     QSet<int> m_pausedJobs;
+    QSet<int> m_stoppedJobs;
     QHash<int, qint64> m_pausedAtMs;
     QList<int> m_abortThrowLanes;
+    QList<int> m_stopThrowLanes;
+    bool m_stopThrowing = false;
     QString m_startText;
     QString m_failText;
 };
