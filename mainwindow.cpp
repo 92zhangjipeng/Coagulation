@@ -2207,12 +2207,14 @@ void MainWindow::refreshConsumableStockHint()
 {
     if (!ui || !ui->StatusBar)
         return;
-    QLabel *lab = ensureConsumableRechargeLabel(ui);
-    if (!lab)
-        return;
-    if (!cglobal::gserialConnecStatus.load()) {
+    // 状态栏不再显示“请及时充值”标签：文字过长会压缩底栏试剂余量百分比显示。
+    // 改为写入“仪器消息”（提示类）并抖动状态栏仪器消息图标提醒用户。
+    if (QLabel *lab = ui->StatusBar->findChild<QLabel *>(QStringLiteral("label_consumableRecharge"))) {
         lab->clear();
         lab->hide();
+    }
+    if (!cglobal::gserialConnecStatus.load()) {
+        m_lastConsumableLowHint.clear();
         return;
     }
 
@@ -2236,20 +2238,18 @@ void MainWindow::refreshConsumableStockHint()
     }
 
     if (lowNames.isEmpty()) {
-        lab->clear();
-        lab->hide();
+        m_lastConsumableLowHint.clear();
         return;
     }
-    const QString shown = QString::fromUtf8("请及时充值 %1")
+    const QString shown = QString::fromUtf8("请及时充值耗材：%1")
             .arg(lowNames.join(QString::fromUtf8("、")));
-    lab->setToolTip(shown);
-    lab->setStyleSheet(QStringLiteral(
-        "QLabel#label_consumableRecharge{background:#FFF4D6;color:#9A6B00;"
-        "border:1px solid #E8D39A;border-radius:8px;padding:4px 10px;"
-        "font-family:'Microsoft YaHei';font-size:13px;font-weight:bold;}"));
-    QFontMetrics fm(lab->font());
-    lab->setText(fm.elidedText(shown, Qt::ElideRight, 340));
-    lab->show();
+    // 耗材余量刷新频繁，同一组欠量耗材只提醒一次；恢复或欠量名单变化后再次提醒。
+    if (shown == m_lastConsumableLowHint)
+        return;
+    m_lastConsumableLowHint = shown;
+    emit ReminderTextOut(PROMPTLOG, shown);
+    // ReminderTextOut 的提示会重置图标并停止抖动，放在其后触发抖动保证用户能看到。
+    startAlarmShake();
 }
 
 QString MainWindow::consumableChipCaption(int reagentIndex) const

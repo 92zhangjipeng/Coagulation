@@ -647,6 +647,7 @@ private:
     QTimer *m_alarmPulseTimer = nullptr;
     int m_unreadErrorCount = 0;
     bool m_alarmIsError = false;
+    QString m_lastConsumableLowHint;
 
 
     std::unique_ptr<QRCodeReader> m_readerCode;
