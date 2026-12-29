@@ -1,8 +1,4 @@
-﻿#ifdef _MSC_VER
-#pragma execution_character_set("utf-8")
-#endif
-
-#include "globaldata.h"
+﻿#include "globaldata.h"
 #include "thetestmoduleprotocol.h"
 #include <algorithm>
 #include <unordered_map>

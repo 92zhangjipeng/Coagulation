@@ -1,8 +1,4 @@
-﻿#ifdef _MSC_VER
-#pragma execution_character_set("utf-8")
-#endif
-
-#ifndef DETECTIONMODULE_H
+﻿#ifndef DETECTIONMODULE_H
 #define DETECTIONMODULE_H
 
 #include <QByteArray>

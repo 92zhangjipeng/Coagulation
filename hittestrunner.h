@@ -1,5 +1,4 @@
-#pragma execution_character_set("utf-8")
-#ifndef HITTESTRUNNER_H
+﻿#ifndef HITTESTRUNNER_H
 #define HITTESTRUNNER_H
 
 #include <QByteArray>

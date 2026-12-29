@@ -60,7 +60,7 @@ static QString upLogPrefix()
         t.start();
         return t;
     }();
-    return QStringLiteral("[主板升级 +%1ms] ").arg(sinceStart.elapsed());
+    return QString::fromUtf8("[主板升级 +%1ms] ").arg(sinceStart.elapsed());
 }
 #define UPLOG_INFO QLOG_INFO() << upLogPrefix()
 #define UPLOG_WARN QLOG_WARN() << upLogPrefix()
@@ -85,7 +85,7 @@ static QString upSafeText(const QByteArray &data, int maxLen = 160)
             out.append(QStringLiteral("\\x%1").arg(u, 2, 16, QChar('0')));
     }
     if (data.size() > maxLen)
-        out.append(QStringLiteral("...(共%1字节)").arg(data.size()));
+        out.append(QString::fromUtf8("...(共%1字节)").arg(data.size()));
     return out;
 }
 
@@ -103,7 +103,7 @@ static QString upPortListStr(const QList<QSerialPortInfo> &ports)
     QStringList items;
     for (const QSerialPortInfo &info : ports)
         items << upPortInfoStr(info);
-    return items.isEmpty() ? QStringLiteral("<无可用串口>") : items.join(QStringLiteral("; "));
+    return items.isEmpty() ? QString::fromUtf8("<无可用串口>") : items.join(QStringLiteral("; "));
 }
 
 void MainBoardUpgradeWorker::requestCancel()

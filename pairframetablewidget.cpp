@@ -1,4 +1,4 @@
-#include "pairframetablewidget.h"
+﻿#include "pairframetablewidget.h"
 
 #include <QContextMenuEvent>
 #include <QCoreApplication>

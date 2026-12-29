@@ -819,7 +819,8 @@ QString PrintTemplate::getHospitalNameFromDB()
 {
     const QString hospitalName = "hospital_name";
     QString titleHospital = m_sqlDatabase->FindPassword(hospitalName);
-    return titleHospital + QString::fromUtf8("检验科");
+    // 医院名直接按设置里输入的内容显示，不再自动追加“检验科”
+    return titleHospital.trimmed();
 }
 
 QString PrintTemplate::getReferenceRangeFromDB(const QString &reagentKey)
