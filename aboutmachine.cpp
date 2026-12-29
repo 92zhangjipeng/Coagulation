@@ -122,6 +122,8 @@ static QLabel *makeInfoValue(QWidget *parent)
 void AboutMachine::initUI()
 {
     setFixedSize(760, 520);
+    // 根控件自定义 QSS 背景必须开启 WA_StyledBackground 才会绘制。
+    setAttribute(Qt::WA_StyledBackground, true);
 
     m_mainLayout = new QVBoxLayout(this);
     m_mainLayout->setContentsMargins(0, 0, 0, 0);

@@ -3193,7 +3193,11 @@ void MainWindow::setupUtilityButtons()
     // 关于按钮
     connect(ui->toolButton_about, &QPushButton::clicked, this, [this] {
         if (m_aboutMachine.isNull()) {
-            m_aboutMachine = new AboutMachine(this);
+            // 不挂到 MainWindow 下：MainWindow 的 QWidget 全局样式会级联到子窗口，
+            // 导致关于界面被灰色背景/边框覆盖；关闭时 AboutMachine::closeEvent 自行 deleteLater。
+            m_aboutMachine = new AboutMachine();
+            // 顶层窗口不会随主窗口析构自动释放，主窗口退出时统一清理。
+            connect(this, &QObject::destroyed, m_aboutMachine.data(), &QObject::deleteLater);
         }
         //m_aboutMachine->sycnMd5Value(QCoreApplication::applicationFilePath());
         m_aboutMachine->sycnVersion(VERSIONALLNUM);

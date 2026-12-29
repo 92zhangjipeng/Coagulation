@@ -1304,6 +1304,9 @@ QSqlDatabase hitCurveDb()
             "ALTER TABLE HitNegative ADD COLUMN shared INTEGER DEFAULT 0"));
         migrate.exec(QStringLiteral(
             "ALTER TABLE HitNegative ADD COLUMN run_id INTEGER"));
+        // 勾选“做阴性对照”的样本标记，避免把默认共享阴性显示到该样本列/曲线上。
+        migrate.exec(QStringLiteral(
+            "ALTER TABLE HitRun ADD COLUMN negative_control INTEGER DEFAULT 0"));
     }
     return db;
 }
@@ -1782,14 +1785,18 @@ private:
         for (int i = 0; i < 4; ++i)
             m_curves[i] = HitDrawnCurve();
         qint64 runId = -1;
+        bool negativeControlSample = false;
         QSqlDatabase db = hitCurveDb();
         if (db.isOpen()) {
             QSqlQuery query(db);
             query.prepare(QStringLiteral(
-                "SELECT id FROM HitRun WHERE sample_id=? ORDER BY id DESC LIMIT 1"));
+                "SELECT id, COALESCE(negative_control,0) FROM HitRun "
+                "WHERE sample_id=? ORDER BY id DESC LIMIT 1"));
             query.addBindValue(m_sampleId);
-            if (query.exec() && query.next())
+            if (query.exec() && query.next()) {
                 runId = query.value(0).toLongLong();
+                negativeControlSample = query.value(1).toInt() != 0;
+            }
         }
 
         int drawn = 0;
@@ -1818,7 +1825,7 @@ private:
                 }
         // 未勾选做阴性对照的样本，其 run 下没有阴性曲线，按该样本 HitRun.negative_ref_id
         // 找到它实际采用的阴性对照记录，再取对应 run 的曲线，保证曲线与表格显示值一致。
-                if (xs.isEmpty()
+                if (xs.isEmpty() && !negativeControlSample
                         && QString::fromLatin1(spec.step) == QLatin1String("negative")) {
                     auto loadNegativePoints = [&](qlonglong negativeRunId) {
                         if (negativeRunId < 0)
@@ -4459,7 +4466,8 @@ void HitPage::loadRuns(const QString &sampleId, const QDateTime &from, const QDa
     const QString id = sampleId.trimmed();
     QString sql = QStringLiteral(
         "SELECT sample_id, sample_tag, start_time, end_time, "
-        "spontaneous_percent, low_percent, high_percent, negative_percent, status, id "
+        "spontaneous_percent, low_percent, high_percent, negative_percent, status, id, "
+        "COALESCE(negative_control,0) "
         "FROM HitRun WHERE 1=1");
     if (!id.isEmpty())
         sql += QStringLiteral(" AND sample_id LIKE ? ESCAPE '\\'");
@@ -4534,6 +4542,7 @@ void HitPage::loadRuns(const QString &sampleId, const QDateTime &from, const QDa
         m_table->setItem(row, ColEndTime, centeredItem(clockText(query.value(3).toString()), false));
         QMap<QString, QString> pppLabels;
         const qlonglong runId = query.value(9).toLongLong();
+        const bool negativeControlSample = query.value(10).toInt() != 0;
         QSqlQuery channelQuery(db);
         channelQuery.prepare(QStringLiteral(
             "SELECT project, channel, ppp FROM HitChannel WHERE run_id=?"));
@@ -4567,7 +4576,7 @@ void HitPage::loadRuns(const QString &sampleId, const QDateTime &from, const QDa
             }
             QTableWidgetItem *item = centeredItem(cellText, false);
             item->setData(kProjectPppRole, pppLabel);
-            if (i == 3 && percentText(7).isEmpty())
+            if (i == 3 && percentText(7).isEmpty() && !negativeControlSample)
                 item->setData(kNegativeSharedRole, true);
             m_table->setItem(row, projectCols[i], item);
         }

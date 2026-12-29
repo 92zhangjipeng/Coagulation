@@ -4801,6 +4801,7 @@ void HitTestRunner::ensureDb()
         "negative_prp0 REAL,"
         "negative_prpn REAL,"
         "negative_percent REAL,"
+        "negative_control INTEGER DEFAULT 0,"
         "status TEXT)"));
     const bool pointOk = query.exec(QStringLiteral(
         "CREATE TABLE IF NOT EXISTS HitPoint ("
@@ -4835,6 +4836,7 @@ void HitTestRunner::ensureDb()
         "ppp REAL,"
         "UNIQUE(run_id,channel,project))"));
     query.exec(QStringLiteral("ALTER TABLE HitRun ADD COLUMN negative_ref_id INTEGER"));
+    query.exec(QStringLiteral("ALTER TABLE HitRun ADD COLUMN negative_control INTEGER DEFAULT 0"));
     query.exec(QStringLiteral("ALTER TABLE HitNegative ADD COLUMN shared INTEGER DEFAULT 0"));
     query.exec(QStringLiteral("ALTER TABLE HitNegative ADD COLUMN run_id INTEGER"));
     if (!runOk || !pointOk || !negativeOk || !channelOk) {
@@ -4859,13 +4861,14 @@ void HitTestRunner::insertRun()
     }
     QSqlQuery query(hitDb());
     query.prepare(QStringLiteral(
-        "INSERT INTO HitRun(sample_id, channel, sample_tag, start_time, status) "
-        "VALUES(?,?,?,?,?)"));
+        "INSERT INTO HitRun(sample_id, channel, sample_tag, start_time, status, negative_control) "
+        "VALUES(?,?,?,?,?,?)"));
     query.addBindValue(job.sampleId);
     query.addBindValue(channel);
     query.addBindValue(job.pppHole);
     query.addBindValue(m_startText);
     query.addBindValue(u8("测试中"));
+    query.addBindValue(job.negativeControl ? 1 : 0);
     if (!query.exec()) {
         QLOG_WARN() << "HIT insert" << query.lastError().text();
         return;
