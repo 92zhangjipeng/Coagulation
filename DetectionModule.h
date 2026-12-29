@@ -182,16 +182,15 @@ public:
     /** 只写某一路 LED 电流（1~4），其余通道 0 = 不修改 */
     QByteArray setChannelLedCurrent(int channel, quint16 current);
 
-    /** 现场硬件把每路模组的通道1和通道2接反了，软件统一按逻辑通道收发：
-     *  发往硬件的电机控制帧里逻辑通道1/2互换（3/4保持）。 */
+    /** 通道 1~4 按帧内顺序直接对应，不做通道互换。 */
     static int hardwareMotorChannel(int logicalChannel);
 
     /** 只记录某一路的配置转速（1~4，700~1028），不改变当前电机运行状态，
      *  供 startChannel()/startAllChannels() 启动时使用。 */
     void configureSpeed(int channel, quint16 speed);
 
-    /** 设置某一路转速（1~4，700~1028）并立即下发转速设置命令（cmd_func=00010）。
-     *  1028 表示停止，936 为正常转速；其余通道按进程内记录的当前电机状态填写。 */
+    /** 设置某一路转速配置（1~4，700~1028），下发 cmd_func=00010 写命令：
+     *  只写这一路的转速配置，其余通道填 0（不修改），不控制电机启停。 */
     QByteArray setSpeed(int channel, quint16 speed);
     /** 4 路设置同一转速，并记住该值 */
     QByteArray setAllSpeeds(quint16 speed);
@@ -199,7 +198,7 @@ public:
     QByteArray setSpeeds(quint16 chn1, quint16 chn2, quint16 chn3, quint16 chn4);
 
     /** 让某一路按之前 configureSpeed 记下的转速旋转（cmd_func=00000 写命令，
-     *  目标通道填配置转速，其余通道填 1028 停止；逻辑通道1/2按硬件反接互换） */
+     *  目标通道填配置转速，其余通道填 1028 停止） */
     QByteArray startChannel(int channel);
     /** 4 路都按各自记下的转速旋转（cmd_func=00000 写命令） */
     QByteArray startAllChannels();
@@ -210,7 +209,7 @@ public:
 
     /** 按配置转速开关电机帧（cmd_func=00000, type=0）：
      *  runChannels[逻辑通道下标0~3] 为 true 表示该路按配置转速转动，
-     *  false 表示填 1028 停止；发送时已做通道1/2硬件反接映射。 */
+     *  false 表示填 1028 停止。 */
     QByteArray buildMotorSwitch(const std::array<bool, ChannelCount> &runChannels);
 
     /** 保存模组参数（含当前目标温度） */
