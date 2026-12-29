@@ -422,6 +422,10 @@ void theTestModuleProtocol::recvReadDimmingSpeed(quint8 ModuleIndex,const int ar
 
     std::copy_n(arr, size, moduleChnData.begin());
 
+    // 现场硬件通道1/2接反，下发控制帧时 DetectionModule 已把逻辑1/2互换；
+    // 这里回读的转速是硬件通道顺序，按同样规则换回逻辑顺序再交给界面。
+    std::swap(moduleChnData[0], moduleChnData[1]);
+
     emit readModuleSpeed(ModuleIndex,
                          moduleChnData[0], moduleChnData[1],
                          moduleChnData[2], moduleChnData[3]);

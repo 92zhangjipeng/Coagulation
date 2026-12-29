@@ -56,7 +56,7 @@
 
 #define TEMP_CONVERSION_RATIO     0.0625  //温度转换率（协议：实际温度=原始值*0.0625）
 
-// 检测模组协议 V1.1.0：cmd_func=00001 时后8字节为调光值，有效范围 0~4095
+// 检测模组协议 V1.1.0：cmd_func=00001 写调光值，有效范围 0~4095
 #define MODULE_LED_DIMMING_MIN     0
 #define MODULE_LED_DIMMING_MAX     4095 //通道光值MAX
 #define MIN_LEDDRIVECURRENT        0      //设置LED最小电流

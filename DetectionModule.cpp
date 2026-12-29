@@ -96,6 +96,17 @@ updateMotorState(quint8 slaveAddress, Mutator mutate)
     return state;
 }
 
+// 逻辑通道数组 -> 硬件通道数组：现场硬件把通道1和通道2接反了，
+// 电机相关的下行帧（00000 开关电机 / 00010 转速）需要把逻辑1/2互换
+std::array<quint16, DetectionModule::ChannelCount>
+toHardwareMotorChannels(const std::array<quint16, DetectionModule::ChannelCount> &logical)
+{
+    std::array<quint16, DetectionModule::ChannelCount> hardware = logical;
+    hardware[0] = logical[1];
+    hardware[1] = logical[0];
+    return hardware;
+}
+
 } // namespace
 
 double DetectionModule::temperatureResolution()
@@ -182,9 +193,11 @@ QByteArray DetectionModule::setTemperature(double celsius)
 {
     setTargetTemperature(celsius);
     // 温度随 MotorSpeed 写命令下发，通道值必须是合法的转速状态，不能填 0；
-    // 使用进程内记录的当前电机状态，避免设温/保存参数时把正在转的通道停掉
+    // 使用进程内记录的当前电机状态，避免设温/保存参数时把正在转的通道停掉。
+    // 硬件通道1/2接反，下发前按逻辑->硬件映射互换1/2。
     return build(Func::MotorSpeed, FrameType::Command,
-                 motorStateSnapshot(m_slaveAddress), m_targetTempRaw);
+                 toHardwareMotorChannels(motorStateSnapshot(m_slaveAddress)),
+                 m_targetTempRaw);
 }
 
 QByteArray DetectionModule::setDimming(quint16 dimming)
@@ -227,6 +240,17 @@ QByteArray DetectionModule::setChannelLedCurrent(int channel, quint16 current)
     return build(Func::LedCurrent, FrameType::Command, channels, m_targetTempRaw);
 }
 
+int DetectionModule::hardwareMotorChannel(int logicalChannel)
+{
+    if (logicalChannel == 1) {
+        return 2;
+    }
+    if (logicalChannel == 2) {
+        return 1;
+    }
+    return logicalChannel;
+}
+
 void DetectionModule::configureSpeed(int channel, quint16 speed)
 {
     if (!checkChannel(channel)) {
@@ -250,7 +274,8 @@ QByteArray DetectionModule::setSpeed(int channel, quint16 speed)
             [index, value](std::array<quint16, ChannelCount> &channels) {
         channels[index] = value;
     });
-    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
+    return build(Func::MotorSpeed, FrameType::Command,
+                 toHardwareMotorChannels(state), m_targetTempRaw);
 }
 
 QByteArray DetectionModule::setAllSpeeds(quint16 speed)
@@ -264,7 +289,8 @@ QByteArray DetectionModule::setAllSpeeds(quint16 speed)
             [value](std::array<quint16, ChannelCount> &channels) {
         channels.fill(value);
     });
-    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
+    return build(Func::MotorSpeed, FrameType::Command,
+                 toHardwareMotorChannels(state), m_targetTempRaw);
 }
 
 QByteArray DetectionModule::setSpeeds(quint16 chn1, quint16 chn2,
@@ -281,7 +307,29 @@ QByteArray DetectionModule::setSpeeds(quint16 chn1, quint16 chn2,
             [&values](std::array<quint16, ChannelCount> &channels) {
         channels = values;
     });
-    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
+    return build(Func::MotorSpeed, FrameType::Command,
+                 toHardwareMotorChannels(state), m_targetTempRaw);
+}
+
+QByteArray DetectionModule::buildMotorSwitch(
+        const std::array<bool, ChannelCount> &runChannels)
+{
+    m_lastError.clear();
+    // 00000 写命令：读取温度、通道数据、开关电机。
+    // 需要旋转的通道填该通道配置转速，不需要旋转的填 1028 停止。
+    std::array<quint16, ChannelCount> logical{{SpeedStop, SpeedStop,
+                                               SpeedStop, SpeedStop}};
+    for (size_t i = 0; i < runChannels.size(); ++i) {
+        if (runChannels[i]) {
+            logical[i] = m_speeds[i];
+        }
+    }
+    const auto state = updateMotorState(m_slaveAddress,
+            [&logical](std::array<quint16, ChannelCount> &channels) {
+        channels = logical;
+    });
+    return build(Func::ReadTempAndChannels, FrameType::Command,
+                 toHardwareMotorChannels(state), m_targetTempRaw);
 }
 
 QByteArray DetectionModule::startChannel(int channel)
@@ -296,7 +344,9 @@ QByteArray DetectionModule::startChannel(int channel)
             [index, value](std::array<quint16, ChannelCount> &channels) {
         channels[index] = value;
     });
-    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
+    // 00000 写命令：目标通道填配置转速，其它通道保持原状态（未转为 1028）
+    return build(Func::ReadTempAndChannels, FrameType::Command,
+                 toHardwareMotorChannels(state), m_targetTempRaw);
 }
 
 QByteArray DetectionModule::startAllChannels()
@@ -307,7 +357,8 @@ QByteArray DetectionModule::startAllChannels()
             [&configured](std::array<quint16, ChannelCount> &channels) {
         channels = configured;
     });
-    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
+    return build(Func::ReadTempAndChannels, FrameType::Command,
+                 toHardwareMotorChannels(state), m_targetTempRaw);
 }
 
 QByteArray DetectionModule::stopChannel(int channel)
@@ -321,7 +372,8 @@ QByteArray DetectionModule::stopChannel(int channel)
             [index](std::array<quint16, ChannelCount> &channels) {
         channels[index] = SpeedStop;
     });
-    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
+    return build(Func::ReadTempAndChannels, FrameType::Command,
+                 toHardwareMotorChannels(state), m_targetTempRaw);
 }
 
 QByteArray DetectionModule::stopAllChannels()
@@ -331,7 +383,8 @@ QByteArray DetectionModule::stopAllChannels()
             [](std::array<quint16, ChannelCount> &channels) {
         channels.fill(SpeedStop);
     });
-    return build(Func::MotorSpeed, FrameType::Command, state, m_targetTempRaw);
+    return build(Func::ReadTempAndChannels, FrameType::Command,
+                 toHardwareMotorChannels(state), m_targetTempRaw);
 }
 QByteArray DetectionModule::saveParameters()
 {

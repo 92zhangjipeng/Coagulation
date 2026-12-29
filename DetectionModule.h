@@ -20,7 +20,7 @@ namespace platelet {
  *                          本类用 0x01 / 0x02 / 0x03
  *   [1]      func_code     固定 0x17
  *   [2]      cmd_num       命令编号 0x01~0xFF（本类自动轮转）
- *   [3]      cmd_size      缓存命令容量（实机现有下位机命令一直填 0x00）
+ *   [3]      cmd_size      缓存命令容量，协议范围 0x01~0xFF（0xFF 表示容量不足）
  *   [4]      ctrl          cmd_func(bit7~3) | cmd_status(bit2~1) | type(bit0)
  *   [5..6]   temperature_rep   温度原始值，实际温度 = 原始值 × 0.0625（小端）
  *   [7..14]  adcvalue_rep      4 路通道值，每路 2 字节（小端）
@@ -28,14 +28,16 @@ namespace platelet {
  * ctrl 字节：
  *   type      0 = 命令（上位机发送=写），1 = 报告（上位机发送=读）
  *   cmd_status 00 等待 / 01 运行中 / 10 执行完成 / 11 命令错误（从机掉线）
- *   cmd_func  00000 读取温度和通道数据
+ *   cmd_func  00000 读取温度、通道数据、开关电机（type=0 写时控制电机启停）
  *             00001 读取 LED 电流 / 设置 LED 光值（按 type 区分）
  *             00010 设置电机转速（可读可写）
  *             00011 保存参数（可写）
  *             00100 设置 LED 电流值（可写）
  *
  * 通道值含义随 cmd_func 变化：
- *   - 00000 读回：0~4095
+ *   - 00000 type=1 读回：0~4095
+ *   - 00000 type=0 写：开关电机，通道填配置转速（700~1028，非 1028）表示转动，
+ *     填 1028 表示停止
  *   - 00001 type=0 写调光：调光值 0~4095
  *   - 00001 type=1 读回：LED 电流值 0~600
  *   - 00010 电机转速：700~1028，数值越大越慢，936 正常，1028 停止
@@ -159,8 +161,7 @@ public:
     /** 重置命令编号（0 或 >0xFF 视为 1） */
     void resetCommandNumber(quint8 next = 1);
 
-    /** 缓存命令容量字段，默认 0（与实机现有下位机命令一致）。
-     *  协议表写 0x01~0xFF，如新固件要求可自行设置。 */
+    /** 缓存命令容量字段，协议范围 0x01~0xFF，默认 0x01。 */
     void setCmdSize(quint8 cmdSize);
     quint8 cmdSize() const;
 
@@ -181,27 +182,36 @@ public:
     /** 只写某一路 LED 电流（1~4），其余通道 0 = 不修改 */
     QByteArray setChannelLedCurrent(int channel, quint16 current);
 
+    /** 现场硬件把每路模组的通道1和通道2接反了，软件统一按逻辑通道收发：
+     *  发往硬件的电机控制帧里逻辑通道1/2互换（3/4保持）。 */
+    static int hardwareMotorChannel(int logicalChannel);
+
     /** 只记录某一路的配置转速（1~4，700~1028），不改变当前电机运行状态，
-     *  供 startChannel() 启动时使用。 */
+     *  供 startChannel()/startAllChannels() 启动时使用。 */
     void configureSpeed(int channel, quint16 speed);
 
-    /** 设置某一路转速（1~4，700~1028）并立即让该路按此转速运行。
-     *  1028 表示停止，936 为正常转速；其余通道按进程内记录的当前电机状态填写，
-     *  不再发送非法值 0，也不会把其它正在转的通道停掉。 */
+    /** 设置某一路转速（1~4，700~1028）并立即下发转速设置命令（cmd_func=00010）。
+     *  1028 表示停止，936 为正常转速；其余通道按进程内记录的当前电机状态填写。 */
     QByteArray setSpeed(int channel, quint16 speed);
     /** 4 路设置同一转速，并记住该值 */
     QByteArray setAllSpeeds(quint16 speed);
     /** 一次设置 4 路各自转速，并记住 */
     QByteArray setSpeeds(quint16 chn1, quint16 chn2, quint16 chn3, quint16 chn4);
 
-    /** 让某一路按之前 setSpeed/startChannel 记下的转速旋转 */
+    /** 让某一路按之前 configureSpeed 记下的转速旋转（cmd_func=00000 写命令，
+     *  目标通道填配置转速，其余通道填 1028 停止；逻辑通道1/2按硬件反接互换） */
     QByteArray startChannel(int channel);
-    /** 4 路都按各自记下的转速旋转 */
+    /** 4 路都按各自记下的转速旋转（cmd_func=00000 写命令） */
     QByteArray startAllChannels();
-    /** 停止某一路（转速 1028），不覆盖已记下的转速 */
+    /** 停止某一路（cmd_func=00000 写命令填 1028），不覆盖已记下的转速 */
     QByteArray stopChannel(int channel);
-    /** 停止全部 4 路（转速 1028），不覆盖已记下的转速 */
+    /** 停止全部 4 路（cmd_func=00000 写命令全填 1028），不覆盖已记下的转速 */
     QByteArray stopAllChannels();
+
+    /** 按配置转速开关电机帧（cmd_func=00000, type=0）：
+     *  runChannels[逻辑通道下标0~3] 为 true 表示该路按配置转速转动，
+     *  false 表示填 1028 停止；发送时已做通道1/2硬件反接映射。 */
+    QByteArray buildMotorSwitch(const std::array<bool, ChannelCount> &runChannels);
 
     /** 保存模组参数（含当前目标温度） */
     QByteArray saveParameters();
@@ -245,7 +255,7 @@ private:
     quint8 m_slaveAddress = quint8(Slave::Module1);
     quint8 m_nextCmdNum = 1;
     quint8 m_lastCmdNum = 0;
-    quint8 m_cmdSize = 0;
+    quint8 m_cmdSize = 1;
     quint16 m_targetTempRaw = 0;
     std::array<quint16, ChannelCount> m_speeds{{SpeedNormal, SpeedNormal,
                                                 SpeedNormal, SpeedNormal}};
