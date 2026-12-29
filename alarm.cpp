@@ -442,15 +442,16 @@ QString Alarm::kindKey(quint8 kind)
 
 QString Alarm::kindLabel(quint8 kind)
 {
+    // 避免 MSVC2015 + execution_character_set("utf-8") 下中文 QStringLiteral 被错误转码，统一用 fromUtf8。
     switch (kind) {
-    case NORMALLOG:       return QStringLiteral("正常");
-    case PROMPTLOG:       return QStringLiteral("提示");
-    case ERRORLOG:        return QStringLiteral("严重异常");
-    case USERACTIONS:     return QStringLiteral("操作");
-    case MOTHERBOARD_ERR: return QStringLiteral("主板异常");
-    case TESTINGLOG:      return QStringLiteral("测试");
-    case TESTINGWARN:     return QStringLiteral("测试异常");
-    default:              return QStringLiteral("信息");
+    case NORMALLOG:       return QString::fromUtf8("正常");
+    case PROMPTLOG:       return QString::fromUtf8("提示");
+    case ERRORLOG:        return QString::fromUtf8("严重异常");
+    case USERACTIONS:     return QString::fromUtf8("操作");
+    case MOTHERBOARD_ERR: return QString::fromUtf8("主板异常");
+    case TESTINGLOG:      return QString::fromUtf8("测试");
+    case TESTINGWARN:     return QString::fromUtf8("测试异常");
+    default:              return QString::fromUtf8("信息");
     }
 }
 
@@ -502,10 +503,34 @@ bool Alarm::kindVisible(quint8 kind) const
 
 void Alarm::appendEntry(quint8 kind, const QString &text)
 {
+    // 串口/外部来源可能传入未按 UTF-8 解码的原始 GBK 字节：
+    // 若字符串中出现 Latin-1 C1 控制区（0x80~0x9F），正常中文不会出现，尝试按 GBK 还原一次。
+    const auto looksGarbled = [](const QString &s) {
+        for (int i = 0; i < s.size(); ++i) {
+            const ushort u = s.at(i).unicode();
+            if (u >= 0x80 && u <= 0x9F)
+                return true;
+        }
+        return false;
+    };
+    QString fixedText = text;
+    if (looksGarbled(fixedText)) {
+        // Qt latin1 解码后的原始字节：逐字符取低 8 位还原字节数组再按 GBK 解码。
+        QByteArray raw;
+        raw.reserve(fixedText.size());
+        for (int i = 0; i < fixedText.size(); ++i)
+            raw.append(static_cast<char>(fixedText.at(i).unicode() & 0xFF));
+        QTextCodec *gbk = QTextCodec::codecForName("GBK");
+        if (gbk) {
+            const QString decoded = gbk->toUnicode(raw);
+            if (!decoded.isEmpty() && !looksGarbled(decoded))
+                fixedText = decoded;
+        }
+    }
     Entry e;
     e.time = QDateTime::currentDateTime();
     e.kind = kind;
-    e.text = text;
+    e.text = fixedText;
     m_entries.append(e);
 
     if (kind == ERRORLOG || kind == TESTINGWARN || kind == MOTHERBOARD_ERR)
