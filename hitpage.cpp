@@ -42,6 +42,7 @@
 #include <QVector>
 #include <QMap>
 #include <QMenu>
+#include <QWidgetAction>
 #include <QSet>
 #include "qcustomplot.h"
 
@@ -260,6 +261,52 @@ void paintHitRowFrame(QPainter *painter, const QStyleOptionViewItem &option, con
     painter->restore();
 }
 
+QColor hitStatusDotColor(const QString &status)
+{
+    const QString text = status.trimmed();
+    if (text == QString::fromUtf8("完成"))
+        return QColor(46, 158, 91);        // 完成：绿色
+    if (text == QString::fromUtf8("失败"))
+        return QColor(214, 69, 65);        // 失败：红色
+    if (text == QString::fromUtf8("已取消"))
+        return QColor(138, 155, 168);      // 已取消：灰色
+    if (text == QString::fromUtf8("待测"))
+        return QColor(122, 152, 178);      // 待测：灰蓝色
+    if (text == QString::fromUtf8("排队"))
+        return QColor(47, 134, 200);       // 排队：蓝色
+    if (text.isEmpty())
+        return QColor(176, 190, 202);
+    // 测试中/加样/各项目进行中：蓝色；暂停由单独绘制逻辑处理
+    return QColor(47, 134, 200);
+}
+
+void paintStatusWithDot(QPainter *painter, const QStyleOptionViewItem &option,
+                        const QString &text, const QColor &dotColor)
+{
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    QFont f = option.font;
+    painter->setFont(f);
+    const QFontMetrics fm(f);
+    const QString shown = fm.elidedText(text, Qt::ElideRight,
+                                        qMax(20, option.rect.width() - 34));
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(dotColor);
+    const int dotD = 10;
+    const int gap = 7;
+    const int textW = fm.width(shown);
+    const int totalW = dotD + gap + textW;
+    const int startX = option.rect.center().x() - totalW / 2;
+    const int cy = option.rect.center().y();
+    painter->drawEllipse(QPointF(startX + dotD / 2.0, cy), dotD / 2.0, dotD / 2.0);
+    const bool selected = option.state & QStyle::State_Selected;
+    painter->setPen(selected ? QColor(26, 77, 107) : QColor(44, 58, 72));
+    const QRect textRect(startX + dotD + gap, option.rect.top(),
+                         textW + 4, option.rect.height());
+    painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, shown);
+    painter->restore();
+}
+
 class HitTextDelegate : public QStyledItemDelegate
 {
 public:
@@ -333,8 +380,18 @@ public:
             f.setBold(true);
             painter->setFont(f);
             painter->setPen(QColor(74, 122, 181));
-            painter->drawText(opt.rect, Qt::AlignCenter,
-                              QString::fromUtf8("已暂停"));
+            paintStatusWithDot(painter, opt, QString::fromUtf8("已暂停"),
+                               QColor(224, 122, 47));
+            paintHitRowFrame(painter, opt, index);
+            return;
+        }
+        if (index.column() == ColStatus && !editing) {
+            painter->fillRect(opt.rect, (opt.features & QStyleOptionViewItem::Alternate)
+                              ? QColor(244, 248, 251) : QColor(255, 255, 255));
+            if (opt.state & QStyle::State_Selected)
+                painter->fillRect(opt.rect, QColor(231, 240, 248));
+            const QString statusText = index.data(Qt::DisplayRole).toString().trimmed();
+            paintStatusWithDot(painter, opt, statusText, hitStatusDotColor(statusText));
             paintHitRowFrame(painter, opt, index);
             return;
         }
@@ -361,6 +418,122 @@ public:
         size.setHeight(qMax(48, size.height()));
         return size;
     }
+};
+
+// 自定义菜单项：用于“取消/停止”“全部停止”这类危险操作，支持独立文字/悬停配色。
+class HitMenuActionWidget : public QWidget
+{
+public:
+    HitMenuActionWidget(const QString &text,
+                        const QColor &normalBg,
+                        const QColor &normalText,
+                        const QColor &hoverBg,
+                        const QColor &hoverText,
+                        bool bold,
+                        bool enabled,
+                        const std::function<void()> &onClick,
+                        QWidget *parent = nullptr)
+        : QWidget(parent)
+        , m_text(text)
+        , m_normalBg(normalBg)
+        , m_normalText(normalText)
+        , m_hoverBg(hoverBg)
+        , m_hoverText(hoverText)
+        , m_bold(bold)
+        , m_enabled(enabled)
+        , m_onClick(onClick)
+    {
+        setAttribute(Qt::WA_Hover, true);
+        setMouseTracking(true);
+        setFixedHeight(48);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setCursor(enabled ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        setEnabled(enabled);
+    }
+
+    QSize sizeHint() const override
+    {
+        QFont f = font();
+        f.setBold(m_bold);
+        const QFontMetrics fm(f);
+        return QSize(qMax(220, fm.width(m_text) + 72), 48);
+    }
+
+protected:
+    void enterEvent(QEvent *event) override
+    {
+        Q_UNUSED(event);
+        if (m_enabled && !m_hover) {
+            m_hover = true;
+            update();
+        }
+    }
+
+    void leaveEvent(QEvent *event) override
+    {
+        Q_UNUSED(event);
+        if (m_hover) {
+            m_hover = false;
+            update();
+        }
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton && m_enabled) {
+            event->accept();
+            return;
+        }
+        QWidget::mousePressEvent(event);
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton && m_enabled
+                && rect().contains(event->pos())) {
+            event->accept();
+            if (m_onClick)
+                m_onClick();
+            return;
+        }
+        QWidget::mouseReleaseEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *event) override
+    {
+        Q_UNUSED(event);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const QRect area = rect().adjusted(6, 4, -6, -4);
+        QColor bg = (m_enabled && m_hover) ? m_hoverBg : m_normalBg;
+        if (!m_enabled)
+            bg = QColor(244, 248, 251);
+        if (bg.alpha() > 0) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(bg);
+            painter.drawRoundedRect(area, 8, 8);
+        }
+        QFont f = font();
+        f.setBold(m_bold);
+        painter.setFont(f);
+        if (!m_enabled)
+            painter.setPen(QColor(154, 171, 186));
+        else
+            painter.setPen(m_hover ? m_hoverText : m_normalText);
+        painter.drawText(area.adjusted(18, 0, -14, 0),
+                         Qt::AlignLeft | Qt::AlignVCenter, m_text);
+    }
+
+private:
+    QString m_text;
+    QColor m_normalBg;
+    QColor m_normalText;
+    QColor m_hoverBg;
+    QColor m_hoverText;
+    bool m_bold = false;
+    bool m_enabled = true;
+    bool m_hover = false;
+    std::function<void()> m_onClick;
 };
 
 void polishHitComboPopup(QComboBox *box)
@@ -1371,13 +1544,22 @@ QString hitProjectPppLabel(const QString &detail)
     const QStringList parts = detail.split(QLatin1Char(':'), QString::SkipEmptyParts);
     const QString channel = parts.value(0).trimmed();
     QString ppp;
-    if (parts.size() >= 2 && parts.at(1).startsWith(QStringLiteral("PPP")))
-        ppp = parts.at(1).mid(3).trimmed();
-    if (channel.isEmpty())
-        return ppp.isEmpty() ? QString() : QStringLiteral("PPP ") + ppp;
-    if (ppp.isEmpty())
-        return channel;
-    return channel + QStringLiteral(" PPP ") + ppp;
+    QString prp0;
+    for (int i = 1; i < parts.size(); ++i) {
+        const QString part = parts.at(i).trimmed();
+        if (part.startsWith(QStringLiteral("PPP")))
+            ppp = part.mid(3).trimmed();
+        else if (part.startsWith(QStringLiteral("PRP0")))
+            prp0 = part.mid(4).trimmed();
+    }
+    QStringList pieces;
+    if (!channel.isEmpty())
+        pieces << channel;
+    if (!ppp.isEmpty())
+        pieces << QStringLiteral("PPP ") + ppp;
+    if (!prp0.isEmpty())
+        pieces << QStringLiteral("PRP0 ") + prp0;
+    return pieces.join(QLatin1Char(' '));
 }
 
 bool hitHasRunToday()
@@ -2226,6 +2408,8 @@ HitPage::HitPage(QWidget *parent)
     m_curvePage = buildCurvePage();
     m_negativePage = buildNegativePage();
     m_queryPage = buildQueryPage();
+    if (m_queryTable)
+        m_queryTable->setItemDelegate(new HitTextDelegate(false, m_queryTable));
 
     m_pages = new QStackedWidget(this);
     m_pages->addWidget(tablePage);
@@ -3258,8 +3442,8 @@ QWidget *HitPage::buildQueryPage()
     m_queryTable->setStyleSheet(tableStyle());
     m_queryTable->horizontalHeader()->setStretchLastSection(true);
     m_queryTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    m_queryTable->horizontalHeader()->setMinimumSectionSize(88);
-    const int widths[] = {88, 150, 120, 108, 108, 180, 165, 165, 180, 120};
+    m_queryTable->horizontalHeader()->setMinimumSectionSize(68);
+    const int widths[] = {88, 150, 120, 108, 108, 210, 195, 195, 210, 84};
     for (int col = 0; col < ColCount; ++col)
         m_queryTable->setColumnWidth(col, widths[col]);
     root->addWidget(m_queryTable, 1);
@@ -3449,8 +3633,8 @@ void HitPage::buildTable()
     m_table->setStyleSheet(tableStyle());
     m_table->horizontalHeader()->setStretchLastSection(true);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
-    m_table->horizontalHeader()->setMinimumSectionSize(88);
-    const int widths[] = {88, 150, 120, 108, 108, 180, 165, 165, 180, 120};
+    m_table->horizontalHeader()->setMinimumSectionSize(68);
+    const int widths[] = {88, 150, 120, 108, 108, 210, 195, 195, 210, 84};
     for (int col = 0; col < ColCount; ++col)
         m_table->setColumnWidth(col, widths[col]);
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -3533,6 +3717,7 @@ void HitPage::showTableContextMenu(const QPoint &globalPos)
     pauseAction->setEnabled(running && anyInRun);
     QAction *resumeAction = menu.addAction(QString::fromUtf8("续测"));
     resumeAction->setEnabled(running && m_runner->offlineHeld() && !m_runner->linkDown());
+    menu.addSeparator();
     bool anyStoppable = false;
     for (int row : selectedRows) {
         if (running && m_runner->rowStoppable(row)) {
@@ -3540,10 +3725,32 @@ void HitPage::showTableContextMenu(const QPoint &globalPos)
             break;
         }
     }
-    QAction *cancelAction = menu.addAction(QString::fromUtf8("取消/停止"));
+    // 停止类操作与普通操作分区，并使用红色警示样式；全部停止单独再隔开，避免误触。
+    QWidgetAction *cancelAction = new QWidgetAction(&menu);
     cancelAction->setEnabled(running && anyStoppable);
-    QAction *cancelAllAction = menu.addAction(QString::fromUtf8("全部停止"));
+    QWidgetAction *cancelAllAction = new QWidgetAction(&menu);
     cancelAllAction->setEnabled(running);
+    cancelAction->setDefaultWidget(new HitMenuActionWidget(
+        QString::fromUtf8("取消/停止"),
+        QColor(253, 242, 241), QColor(182, 70, 62),
+        QColor(214, 69, 65), QColor(255, 255, 255),
+        true, running && anyStoppable,
+        [this, &menu]() {
+            menu.close();
+            QTimer::singleShot(0, this, [this]() { stopSelectedRows(); });
+        }));
+    cancelAllAction->setDefaultWidget(new HitMenuActionWidget(
+        QString::fromUtf8("全部停止"),
+        QColor(214, 69, 65), QColor(255, 255, 255),
+        QColor(176, 44, 40), QColor(255, 255, 255),
+        true, running,
+        [this, &menu]() {
+            menu.close();
+            QTimer::singleShot(0, this, [this]() { cancelTesting(); });
+        }));
+    menu.addAction(cancelAction);
+    menu.addSeparator();
+    menu.addAction(cancelAllAction);
     menu.addSeparator();
     QAction *deleteAction = menu.addAction(QString::fromUtf8("删除"));
     deleteAction->setEnabled(!running);
@@ -3567,10 +3774,6 @@ void HitPage::showTableContextMenu(const QPoint &globalPos)
         togglePause();
     } else if (chosen == resumeAction) {
         resumeAfterOffline();
-    } else if (chosen == cancelAction) {
-        stopSelectedRows();
-    } else if (chosen == cancelAllAction) {
-        cancelTesting();
     } else if (chosen == deleteAction) {
         removeSelectedRows();
     }
@@ -3579,6 +3782,8 @@ void HitPage::showTableContextMenu(const QPoint &globalPos)
 void HitPage::buildDelegates()
 {
     m_table->setItemDelegate(new HitTextDelegate(false, m_table));
+    if (m_queryTable)
+        m_queryTable->setItemDelegate(new HitTextDelegate(false, m_queryTable));
 }
 
 int HitPage::channelCount() const
@@ -4545,18 +4750,24 @@ void HitPage::loadRuns(const QString &sampleId, const QDateTime &from, const QDa
         const bool negativeControlSample = query.value(10).toInt() != 0;
         QSqlQuery channelQuery(db);
         channelQuery.prepare(QStringLiteral(
-            "SELECT project, channel, ppp FROM HitChannel WHERE run_id=?"));
+            "SELECT project, channel, ppp, prp0 FROM HitChannel WHERE run_id=?"));
         channelQuery.addBindValue(runId);
         if (channelQuery.exec()) {
             while (channelQuery.next()) {
                 const QString project = channelQuery.value(0).toString();
-                if (project.isEmpty() || channelQuery.value(1).isNull()
-                        || channelQuery.value(2).isNull())
+                if (project.isEmpty() || channelQuery.value(1).isNull())
                     continue;
-                pppLabels.insert(project,
-                    QStringLiteral("CH%1 PPP %2")
-                        .arg(channelQuery.value(1).toInt())
-                        .arg(channelQuery.value(2).toDouble(), 0, 'f', 0));
+                QStringList pieces;
+                pieces << QStringLiteral("CH%1").arg(channelQuery.value(1).toInt());
+                if (!channelQuery.value(2).isNull())
+                    pieces << QStringLiteral("PPP %1")
+                                  .arg(channelQuery.value(2).toDouble(), 0, 'f', 0);
+                if (!channelQuery.value(3).isNull())
+                    pieces << QStringLiteral("PRP0 %1")
+                                  .arg(channelQuery.value(3).toDouble(), 0, 'f', 0);
+                if (pieces.size() <= 1)
+                    continue;
+                pppLabels.insert(project, pieces.join(QLatin1Char(' ')));
             }
         }
         const QString keys[] = {QStringLiteral("spontaneous"), QStringLiteral("low"),

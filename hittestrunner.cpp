@@ -2487,7 +2487,19 @@ void HitTestRunner::saveStepOf(const HitLane &lane, const QString &step, double 
 {
     const qint64 oldRun = m_runId;
     m_runId = lane.runId;
+    // saveStep 通过 channel1() 写 HitChannel.prp0，需临时把通道指向该 lane。
+    int laneIndex = -1;
+    for (int i = 0; i < m_lanes.size(); ++i) {
+        if (&m_lanes.at(i) == &lane) {
+            laneIndex = i;
+            break;
+        }
+    }
+    const int oldMotion = m_motionLane;
+    if (laneIndex >= 0)
+        m_motionLane = laneIndex;
     saveStep(step, prp0, prpn, percent);
+    m_motionLane = oldMotion;
     m_runId = oldRun;
 }
 
@@ -3863,6 +3875,32 @@ void HitTestRunner::publishJob(int jobIndex, const QString &status, const QStrin
 {
     if (jobIndex < 0 || jobIndex >= m_jobs.size())
         return;
+    bool negativeReused = false;
+    ensureDb();
+    // 每个项目在 HitRun 中保存对应的 PRP0，用于任务表格 PPP 旁同步显示 PRP0。
+    double projectPrp0[4] = {0, 0, 0, 0};
+    if (m_dbReady) {
+        qlonglong runId = -1;
+        for (int i = 0; i < m_lanes.size(); ++i) {
+            if (m_lanes.at(i).jobIndex == jobIndex
+                    && m_lanes.at(i).runId > 0) {
+                runId = m_lanes.at(i).runId;
+                break;
+            }
+        }
+        QSqlQuery query(hitDb());
+        query.prepare(QStringLiteral(
+            "SELECT negative_ref_id, spontaneous_prp0, low_prp0, high_prp0, negative_prp0 "
+            "FROM HitRun WHERE id=?"));
+        query.addBindValue(runId);
+        if (query.exec() && query.next()) {
+            negativeReused = !query.value(0).isNull();
+            for (int k = 0; k < 4; ++k) {
+                if (!query.value(1 + k).isNull())
+                    projectPrp0[k] = query.value(1 + k).toDouble();
+            }
+        }
+    }
     QString projectChannels;
     for (int i = 0; i < m_lanes.size(); ++i) {
         const HitLane &lane = m_lanes.at(i);
@@ -3881,24 +3919,13 @@ void HitTestRunner::publishJob(int jobIndex, const QString &status, const QStrin
             projectChannels += QStringLiteral(":PPP")
                     + QString::number(lane.ppp, 'f', 0);
         }
-    }
-    bool negativeReused = false;
-    ensureDb();
-    if (m_dbReady) {
-        qlonglong runId = -1;
-        for (int i = 0; i < m_lanes.size(); ++i) {
-            if (m_lanes.at(i).jobIndex == jobIndex
-                    && m_lanes.at(i).runId > 0) {
-                runId = m_lanes.at(i).runId;
-                break;
-            }
+        double prp0Value = lane.prp0 > 0 ? lane.prp0 : 0;
+        if (prp0Value <= 0 && lane.mixIndex >= 0 && lane.mixIndex < 4)
+            prp0Value = projectPrp0[lane.mixIndex];
+        if (prp0Value > 0) {
+            projectChannels += QStringLiteral(":PRP0")
+                    + QString::number(prp0Value, 'f', 0);
         }
-        QSqlQuery query(hitDb());
-        query.prepare(QStringLiteral(
-            "SELECT negative_ref_id FROM HitRun WHERE id=?"));
-        query.addBindValue(runId);
-        if (query.exec() && query.next())
-            negativeReused = !query.value(0).isNull();
     }
     emit rowChanged(m_jobs.at(jobIndex).row, status, startTime, endTime,
                     ppp, spontaneous, low, high, negative, projectChannels,
@@ -4834,11 +4861,13 @@ void HitTestRunner::ensureDb()
         "channel INTEGER,"
         "project TEXT,"
         "ppp REAL,"
+        "prp0 REAL,"
         "UNIQUE(run_id,channel,project))"));
     query.exec(QStringLiteral("ALTER TABLE HitRun ADD COLUMN negative_ref_id INTEGER"));
     query.exec(QStringLiteral("ALTER TABLE HitRun ADD COLUMN negative_control INTEGER DEFAULT 0"));
     query.exec(QStringLiteral("ALTER TABLE HitNegative ADD COLUMN shared INTEGER DEFAULT 0"));
     query.exec(QStringLiteral("ALTER TABLE HitNegative ADD COLUMN run_id INTEGER"));
+    query.exec(QStringLiteral("ALTER TABLE HitChannel ADD COLUMN prp0 REAL"));
     if (!runOk || !pointOk || !negativeOk || !channelOk) {
         QLOG_WARN() << "HIT db create" << query.lastError().text();
         return;
@@ -4890,16 +4919,28 @@ void HitTestRunner::savePpp()
     if (!query.exec())
         QLOG_WARN() << "HIT save ppp" << query.lastError().text();
     const HitMixSpec *mix = currentMix();
+    const QString project = mix ? QString::fromLatin1(mix->key) : QString();
     QSqlQuery channelQuery(hitDb());
-    // 自带 SQLite 3.20（Qt 5.10）不支持 ON CONFLICT(...) DO UPDATE，改用 INSERT OR REPLACE。
+    // 自带 SQLite 3.20（Qt 5.10）不支持 ON CONFLICT(...) DO UPDATE，改用 UPDATE + INSERT 保持 prp0 不被覆盖。
     channelQuery.prepare(QStringLiteral(
-        "INSERT OR REPLACE INTO HitChannel(run_id,channel,project,ppp) VALUES(?,?,?,?)"));
+        "UPDATE HitChannel SET ppp=? WHERE run_id=? AND channel=? AND project=?"));
+    channelQuery.addBindValue(m_ppp);
     channelQuery.addBindValue(m_runId);
     channelQuery.addBindValue(channel1());
-    channelQuery.addBindValue(mix ? QString::fromLatin1(mix->key) : QString());
-    channelQuery.addBindValue(m_ppp);
+    channelQuery.addBindValue(project);
     if (!channelQuery.exec())
         QLOG_WARN() << "HIT save channel ppp" << channelQuery.lastError().text();
+    if (channelQuery.numRowsAffected() <= 0) {
+        QSqlQuery insertQuery(hitDb());
+        insertQuery.prepare(QStringLiteral(
+            "INSERT OR IGNORE INTO HitChannel(run_id,channel,project,ppp) VALUES(?,?,?,?)"));
+        insertQuery.addBindValue(m_runId);
+        insertQuery.addBindValue(channel1());
+        insertQuery.addBindValue(project);
+        insertQuery.addBindValue(m_ppp);
+        if (!insertQuery.exec())
+            QLOG_WARN() << "HIT insert channel ppp" << insertQuery.lastError().text();
+    }
 }
 
 void HitTestRunner::saveStep(const QString &step, double prp0, double prpn, double percent)
@@ -4937,6 +4978,27 @@ void HitTestRunner::saveStep(const QString &step, double prp0, double prpn, doub
     query.addBindValue(m_runId);
     if (!query.exec())
         QLOG_WARN() << "HIT save step" << query.lastError().text();
+    // 同步写入 HitChannel.prp0，供历史加载时在 PPP 旁显示 PRP0。
+    QSqlQuery channelQuery(hitDb());
+    channelQuery.prepare(QStringLiteral(
+        "UPDATE HitChannel SET prp0=? WHERE run_id=? AND channel=? AND project=?"));
+    channelQuery.addBindValue(prp0);
+    channelQuery.addBindValue(m_runId);
+    channelQuery.addBindValue(channel1());
+    channelQuery.addBindValue(step);
+    if (!channelQuery.exec())
+        QLOG_WARN() << "HIT save channel prp0" << channelQuery.lastError().text();
+    if (channelQuery.numRowsAffected() <= 0) {
+        QSqlQuery insertQuery(hitDb());
+        insertQuery.prepare(QStringLiteral(
+            "INSERT OR IGNORE INTO HitChannel(run_id,channel,project,prp0) VALUES(?,?,?,?)"));
+        insertQuery.addBindValue(m_runId);
+        insertQuery.addBindValue(channel1());
+        insertQuery.addBindValue(step);
+        insertQuery.addBindValue(prp0);
+        if (!insertQuery.exec())
+            QLOG_WARN() << "HIT insert channel prp0" << insertQuery.lastError().text();
+    }
 }
 
 void HitTestRunner::savePoint(const QString &step, int seq, int elapsedMs, double raw, double percent)
