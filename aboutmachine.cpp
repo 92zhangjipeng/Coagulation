@@ -155,6 +155,7 @@ QWidget *AboutMachine::createHomePage()
 {
     QWidget *page = new QWidget(this);
     page->setObjectName("homePage");
+    page->setAttribute(Qt::WA_StyledBackground, true);
     QVBoxLayout *pageLayout = new QVBoxLayout(page);
     pageLayout->setContentsMargins(40, 30, 40, 28);
     pageLayout->setSpacing(18);
@@ -162,6 +163,7 @@ QWidget *AboutMachine::createHomePage()
     // ------ 顶部品牌区 ------
     QWidget *brandCard = new QWidget(page);
     brandCard->setObjectName("brandCard");
+    brandCard->setAttribute(Qt::WA_StyledBackground, true);
     QVBoxLayout *brandLayout = new QVBoxLayout(brandCard);
     brandLayout->setContentsMargins(28, 26, 28, 24);
     brandLayout->setSpacing(8);
@@ -180,6 +182,7 @@ QWidget *AboutMachine::createHomePage()
     // ------ 信息卡片 ------
     QWidget *infoCard = new QWidget(page);
     infoCard->setObjectName("infoCard");
+    infoCard->setAttribute(Qt::WA_StyledBackground, true);
     QVBoxLayout *infoCardLayout = new QVBoxLayout(infoCard);
     infoCardLayout->setContentsMargins(28, 22, 28, 22);
     infoCardLayout->setSpacing(14);
@@ -243,6 +246,7 @@ QWidget *AboutMachine::createUpgradePage()
 {
     QWidget *page = new QWidget(this);
     page->setObjectName("upgradePage");
+    page->setAttribute(Qt::WA_StyledBackground, true);
     QVBoxLayout *pageLayout = new QVBoxLayout(page);
     pageLayout->setContentsMargins(40, 22, 40, 24);
     pageLayout->setSpacing(14);
@@ -269,6 +273,7 @@ QWidget *AboutMachine::createUpgradePage()
     // ------ 固件文件卡片 ------
     QWidget *fileCard = new QWidget(page);
     fileCard->setObjectName("fileCard");
+    fileCard->setAttribute(Qt::WA_StyledBackground, true);
     QVBoxLayout *fileCardLayout = new QVBoxLayout(fileCard);
     fileCardLayout->setContentsMargins(24, 20, 24, 20);
     fileCardLayout->setSpacing(12);
@@ -299,7 +304,8 @@ QWidget *AboutMachine::createUpgradePage()
 
     // ------ 进度卡片 ------
     QWidget *progCard = new QWidget(page);
-    progCard->setObjectName("fileCard");
+    progCard->setObjectName("progCard");
+    progCard->setAttribute(Qt::WA_StyledBackground, true);
     QVBoxLayout *progCardLayout = new QVBoxLayout(progCard);
     progCardLayout->setContentsMargins(24, 20, 24, 20);
     progCardLayout->setSpacing(12);
@@ -364,233 +370,208 @@ void AboutMachine::showUpgradePage()
 
 void AboutMachine::initStyle()
 {
-    // 医疗淡蓝色主题色系
-    const QString cLight   = "#E8F4FD";
-    const QString cWhite   = "#F4F9FD";
-    const QString cDark    = "#2C5F8A";
-    const QString cText    = "#3A6B91";
-    const QString cDivider = "#D4EAF5";
-    const QString cActive  = "#5BB8E8";
-    const QString cSoft    = "#B8DFF7";
-    const QString cMedium  = "#7EC8F0";
-    const QString cMuted   = "#7A98B2";
-    const QString cDisabled= "#B7C3CE";
-
+    // 统一的医疗浅蓝主题：首页与升级页使用同一套配色，仅浅色层次区分卡片
+    const QString font = "'Microsoft YaHei', 'Segoe UI', 'PingFang SC'";
     QString styleSheet = QString(R"(
         AboutMachine {
-            background-color: %1;
+            background-color: @BG@;
             border-radius: 8px;
         }
 
         QStackedWidget#pageStack {
-            background-color: %1;
+            background-color: @BG@;
             border: none;
         }
 
-        QWidget#homePage,
-        QWidget#upgradePage {
-            background-color: %1;
+        QWidget#homePage, QWidget#upgradePage {
+            background-color: @BG@;
             border: none;
         }
 
-        QWidget#brandCard,
-        QWidget#infoCard,
-        QWidget#fileCard {
-            background-color: #FFFFFF;
-            border: 1px solid %5;
-            border-radius: 12px;
+        QWidget#brandCard, QWidget#infoCard,
+        QWidget#fileCard, QWidget#progCard {
+            background-color: @CARD@;
+            border: 1px solid @BORDER@;
+            border-radius: 10px;
         }
 
         QLabel#companyLabel {
-            color: %3;
+            color: @TITLE@;
             font-size: 20px;
             font-weight: bold;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
+            font-family: @FONT@;
             background-color: transparent;
             letter-spacing: 1px;
             border: none;
         }
 
         QLabel#brandSub {
-            color: %9;
+            color: @MUTED@;
             font-size: 12px;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
+            font-family: @FONT@;
             background-color: transparent;
             border: none;
         }
 
         QLabel#sectionTitle {
-            color: %3;
-            font-size: 17px;
+            color: @TITLE@;
+            font-size: 16px;
             font-weight: bold;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
+            font-family: @FONT@;
             background-color: transparent;
             border: none;
         }
 
         QLabel#cardTitle {
-            color: %4;
-            font-size: 14px;
+            color: @TEXT@;
+            font-size: 13px;
             font-weight: bold;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
+            font-family: @FONT@;
             background-color: transparent;
             border: none;
         }
 
         QLabel#infoKey {
-            color: %9;
+            color: @MUTED@;
             font-size: 13px;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
+            font-family: @FONT@;
             background-color: transparent;
             border: none;
         }
 
         QLabel#infoValue {
-            color: %4;
+            color: @TEXT@;
             font-size: 14px;
             font-weight: 500;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
+            font-family: @FONT@;
             background-color: transparent;
             border: none;
         }
 
         QLabel#hintLabel {
-            color: %9;
+            color: @MUTED@;
             font-size: 12px;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
+            font-family: @FONT@;
             background-color: transparent;
             border: none;
         }
 
-        QLabel#fileInfoLabel,
-        QLabel#statusLabel {
-            color: %4;
+        QLabel#fileInfoLabel, QLabel#statusLabel {
+            color: @TEXT@;
             font-size: 12px;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
+            font-family: @FONT@;
             background-color: transparent;
             border: none;
         }
 
         QFrame#lineFrame {
-            color: %5;
-            background-color: %5;
+            color: @BORDER@;
+            background-color: @BORDER@;
             max-height: 1px;
             min-height: 1px;
             border: none;
         }
 
         QLineEdit#pathEdit {
-            background-color: #F5F9FC;
-            color: %3;
-            border: 1px solid %5;
-            border-radius: 8px;
+            background-color: @CARD_ALT@;
+            color: @TEXT@;
+            border: 1px solid @BORDER@;
+            border-radius: 6px;
             padding: 6px 10px;
             font-size: 12px;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
+            font-family: @FONT@;
+            selection-background-color: @PRIMARY@;
+            selection-color: #FFFFFF;
         }
 
         QProgressBar#upgradeProgress {
-            background-color: #EEF5FA;
-            border: 1px solid %5;
+            background-color: #E4EEF6;
+            border: 1px solid @BORDER@;
             border-radius: 9px;
             min-height: 18px;
             max-height: 18px;
             text-align: center;
-            color: %3;
+            color: @TITLE@;
             font-size: 11px;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
+            font-weight: bold;
+            font-family: @FONT@;
         }
 
         QProgressBar#upgradeProgress::chunk {
-            background-color: %6;
+            background-color: @PRIMARY@;
             border-radius: 8px;
         }
 
-        QPushButton#browseBtn,
-        QPushButton#backBtn,
-        QPushButton#abortBtn {
-            background-color: #FFFFFF;
-            color: %3;
-            border: 1px solid %7;
-            border-radius: 17px;
+        QPushButton#browseBtn, QPushButton#backBtn,
+        QPushButton#abortBtn, QPushButton#confirmBtn {
+            background-color: @CARD@;
+            color: @TITLE@;
+            border: 1px solid @BORDER@;
+            border-radius: 6px;
             font-size: 13px;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
+            font-family: @FONT@;
         }
 
-        QPushButton#browseBtn:hover,
-        QPushButton#backBtn:hover,
+        QPushButton#browseBtn:hover, QPushButton#backBtn:hover,
+        QPushButton#confirmBtn:hover {
+            background-color: #F0F7FC;
+            border-color: @PRIMARY@;
+        }
+
         QPushButton#abortBtn:hover {
-            background-color: %1;
+            background-color: #FDF2F1;
+            border-color: @DANGER@;
+            color: @DANGER@;
         }
 
-        QPushButton#browseBtn:pressed,
-        QPushButton#backBtn:pressed,
-        QPushButton#abortBtn:pressed {
-            background-color: #D4EAF5;
+        QPushButton#browseBtn:pressed, QPushButton#backBtn:pressed,
+        QPushButton#abortBtn:pressed, QPushButton#confirmBtn:pressed {
+            background-color: #E1EEF8;
         }
 
-        QPushButton#browseBtn:disabled,
-        QPushButton#backBtn:disabled,
-        QPushButton#abortBtn:disabled {
-            color: %10;
-            border-color: %5;
+        QPushButton#browseBtn:disabled, QPushButton#backBtn:disabled,
+        QPushButton#abortBtn:disabled, QPushButton#confirmBtn:disabled {
+            color: @DISABLED@;
+            border-color: @BORDER@;
             background-color: #F4F8FB;
         }
 
-        QPushButton#upgradeEntryBtn,
-        QPushButton#startBtn {
-            background-color: %6;
-            color: white;
+        QPushButton#upgradeEntryBtn, QPushButton#startBtn {
+            background-color: @PRIMARY@;
+            color: #FFFFFF;
             border: none;
-            border-radius: 19px;
+            border-radius: 6px;
             font-size: 14px;
             font-weight: 500;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
+            font-family: @FONT@;
         }
 
-        QPushButton#upgradeEntryBtn:hover,
-        QPushButton#startBtn:hover {
-            background-color: %8;
+        QPushButton#upgradeEntryBtn:hover, QPushButton#startBtn:hover {
+            background-color: @PRIMARY_HOVER@;
         }
 
-        QPushButton#upgradeEntryBtn:pressed,
-        QPushButton#startBtn:pressed {
-            background-color: %4;
+        QPushButton#upgradeEntryBtn:pressed, QPushButton#startBtn:pressed {
+            background-color: @PRIMARY_PRESSED@;
         }
 
-        QPushButton#upgradeEntryBtn:disabled,
-        QPushButton#startBtn:disabled {
-            background-color: %10;
-            color: white;
-        }
-
-        QPushButton#confirmBtn {
-            background-color: transparent;
-            color: %4;
-            border: 1px solid %7;
-            border-radius: 19px;
-            font-size: 14px;
-            font-family: 'Microsoft YaHei', 'Segoe UI', 'PingFang SC';
-        }
-
-        QPushButton#confirmBtn:hover {
-            background-color: #FFFFFF;
-        }
-
-        QPushButton#confirmBtn:pressed {
-            background-color: #D4EAF5;
+        QPushButton#upgradeEntryBtn:disabled, QPushButton#startBtn:disabled {
+            background-color: @DISABLED@;
+            color: #FFFFFF;
         }
     )");
-    styleSheet = styleSheet.arg(cLight)     // 1 页面主背景
-                         .arg(cWhite)     // 2 备用
-                         .arg(cDark)      // 3 标题深蓝
-                         .arg(cText)      // 4 正文
-                         .arg(cDivider)   // 5 分割线/边框
-                         .arg(cActive)    // 6 主按钮/进度块
-                         .arg(cSoft)      // 7 次按钮边框
-                         .arg(cMedium)    // 8 主按钮悬停
-                         .arg(cMuted)     // 9 次要文字
-                         .arg(cDisabled); // 10 禁用颜色
+    styleSheet.replace("@BG@", "#EEF5FB")
+               .replace("@CARD@", "#FFFFFF")
+               .replace("@CARD_ALT@", "#F8FBFD")
+               .replace("@TITLE@", "#1F4E79")
+               .replace("@TEXT@", "#2B4A63")
+               .replace("@MUTED@", "#6B8AA5")
+               .replace("@BORDER@", "#D6E4F0")
+               .replace("@PRIMARY@", "#2F86C8")
+               .replace("@PRIMARY_HOVER@", "#4B9DDC")
+               .replace("@PRIMARY_PRESSED@", "#236FA8")
+               .replace("@DANGER@", "#D64541")
+               .replace("@DISABLED@", "#B4C4D2")
+               .replace("@FONT@", font);
 
     this->setStyleSheet(styleSheet);
 }

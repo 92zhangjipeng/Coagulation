@@ -14,11 +14,14 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QTextBrowser>
+#include <QComboBox>
+#include <QListWidget>
+#include <QTimer>
+#include <QDateTime>
 #include "opencvFindRBC/customtitlebar.h"
 
-#define OUT_UI_SIZE_WIDTH  650
-#define OUT_UI_SIZE_HEIGHT 400
+#define OUT_UI_SIZE_WIDTH  820
+#define OUT_UI_SIZE_HEIGHT 540
 
 namespace Ui {
 class Alarm;
@@ -50,27 +53,51 @@ private slots:
     void onCloseRequested();
     void onHornClicked();
     void onConfirmClicked();
+    void onFilterChanged();
+    void onClearClicked();
 
 private:
+    struct Entry {
+        QDateTime time;
+        quint8 kind;
+        QString text;
+    };
+
     void initUI();
     void initStyle();
     void setupMediaPlayer();
-    void appendLog(const QString &reminderHead, const QString &detailedDescription, const QString &color);
+    void appendEntry(quint8 kind, const QString &text);
+    void rebuildList();
+    bool kindVisible(quint8 kind) const;
+    static QString kindKey(quint8 kind);
+    static QString kindLabel(quint8 kind);
+    static QString kindColor(quint8 kind);
+    static QString kindBg(quint8 kind);
     void logToFile(const QString &logMessage);
+    void updateCounters();
+    void moveToBottom();
 
     Ui::Alarm *ui;
     CustomTitleBar *m_titleBar;
 
-    // 主布局
     QVBoxLayout *m_mainLayout;
     QWidget *m_centerWidget;
     QVBoxLayout *m_centerLayout;
 
-    // 控件
-    QLabel *m_iconLabel;
-    QTextBrowser *m_textBrowser;
+    QLabel *m_summaryLabel;
+    QComboBox *m_filterCombo;
+    QListWidget *m_listWidget;
+    QLabel *m_emptyLabel;
     QPushButton *m_hornBtn;
     QPushButton *m_confirmBtn;
+    QPushButton *m_clearBtn;
+    QLabel *m_footerInfoLabel;
+
+    QList<Entry> m_entries;
+    int m_errorCount;
+    int m_promptCount;
+    int m_normalCount;
+    bool m_autoScroll;
 
     QMutex m_textMutex;
     QMutex m_fileMutex;
@@ -81,7 +108,6 @@ private:
     static bool m_SoundAlarm;
     bool m_isMaximized;
     QRect m_normalGeometry;
-
 
     QVariant m_AnalyticalOneData;
 

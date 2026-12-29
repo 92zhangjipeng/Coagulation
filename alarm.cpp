@@ -13,34 +13,34 @@
 #include <QTextCodec>
 #include <QApplication>
 #include <QDesktopWidget>
+#include <QListWidgetItem>
+#include <QFrame>
+#include <QScrollBar>
 #include "QsLog/include/QsLog.h"
-
 
 #if defined(_MSC_VER) && (_MSC_VER >= 1900)
 #pragma execution_character_set("utf-8")
 #endif
 
-#define TITLE_BACK_COLOR  QColor(135, 206, 250)
-
 bool Alarm::m_SoundAlarm = false;
 
-// 医疗淡蓝色主题色系
 namespace MedicalColors {
-   const QString PRIMARY_LIGHT = "#E8F4FD";   // 主背景色 - 极浅蓝
-   const QString PRIMARY_SOFT = "#B8DFF7";    // 辅助背景
-   const QString PRIMARY_MEDIUM = "#7EC8F0";  // 中间色
-   const QString PRIMARY_ACTIVE = "#5BB8E8";  // 按钮激活色
-   const QString PRIMARY_DARK = "#3A9BD4";    // 按钮深色
-   const QString TEXT_DARK = "#2C5F8A";       // 深色文字
-   const QString TEXT_LIGHT = "#4A7FA3";      // 浅色文字
-   const QString DIVIDER = "#D4EAF5";         // 分割线
-   const QString WHITE = "#FFFFFF";           // 白色背景
-   const QString BG_DARK = "#F5F9FC";         // 内容区域背景 - 浅灰蓝
-   const QString LOG_BG = "#FFFFFF";          // 日志区域 - 纯白
-   const QString LOG_TEXT_NORMAL = "#1A1A1A"; // 正常日志 - 深灰
-   const QString LOG_TEXT_PROMPT = "#E6A017"; // 提示日志 - 橙黄
-   const QString LOG_TEXT_ERROR = "#E53935";  // 异常日志 - 鲜红
-   const QString LOG_TEXT_ACTION = "#1E88E5"; // 操作日志 - 亮蓝
+   const QString PRIMARY_LIGHT = "#E8F4FD";
+   const QString PRIMARY_SOFT = "#B8DFF7";
+   const QString PRIMARY_MEDIUM = "#7EC8F0";
+   const QString PRIMARY_ACTIVE = "#5BB8E8";
+   const QString PRIMARY_DARK = "#3A9BD4";
+   const QString TEXT_DARK = "#2C5F8A";
+   const QString TEXT_LIGHT = "#4A7FA3";
+   const QString DIVIDER = "#D4EAF5";
+   const QString WHITE = "#FFFFFF";
+   const QString BG_DARK = "#F5F9FC";
+   const QString LOG_BG = "#FFFFFF";
+   const QString LOG_TEXT_NORMAL = "#1A1A1A";
+   const QString LOG_TEXT_PROMPT = "#B26A00";
+   const QString LOG_TEXT_ERROR = "#C62828";
+   const QString LOG_TEXT_ACTION = "#1F5F8B";
+   const QString LOG_TEXT_TESTING = "#2E7D5B";
 }
 
 Alarm::Alarm(QWidget *parent) :
@@ -50,19 +50,25 @@ Alarm::Alarm(QWidget *parent) :
     m_mainLayout(nullptr),
     m_centerWidget(nullptr),
     m_centerLayout(nullptr),
-    m_iconLabel(nullptr),
-    m_textBrowser(nullptr),
+    m_summaryLabel(nullptr),
+    m_filterCombo(nullptr),
+    m_listWidget(nullptr),
+    m_emptyLabel(nullptr),
     m_hornBtn(nullptr),
     m_confirmBtn(nullptr),
+    m_clearBtn(nullptr),
+    m_footerInfoLabel(nullptr),
+    m_errorCount(0),
+    m_promptCount(0),
+    m_normalCount(0),
+    m_autoScroll(true),
     m_isMaximized(false)
 {
     ui->setupUi(this);
 
-    // 隐藏默认标题栏
     setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
-    setWindowOpacity(0.95);
+    setWindowOpacity(0.98);
 
-    // 初始化UI
     initUI();
     initStyle();
     setupMediaPlayer();
@@ -85,78 +91,124 @@ Alarm::~Alarm()
 
 void Alarm::initUI()
 {
-    // 设置窗口大小
     setFixedSize(OUT_UI_SIZE_WIDTH, OUT_UI_SIZE_HEIGHT);
 
-    // 创建主布局
     m_mainLayout = new QVBoxLayout(this);
     m_mainLayout->setContentsMargins(0, 0, 0, 0);
     m_mainLayout->setSpacing(0);
 
-    // 创建标题栏
     m_titleBar = new CustomTitleBar(this);
-    m_titleBar->setTitle(tr("仪器通用信息"));
+    m_titleBar->setTitle(tr("仪器消息"));
     m_mainLayout->addWidget(m_titleBar);
 
-    // 创建内容区域容器
     m_centerWidget = new QWidget(this);
     m_centerWidget->setObjectName("centerWidget");
+    m_centerWidget->setAttribute(Qt::WA_StyledBackground, true);
     m_centerLayout = new QVBoxLayout(m_centerWidget);
-    m_centerLayout->setContentsMargins(1, 1, 1, 1);
-    m_centerLayout->setSpacing(1);
+    m_centerLayout->setContentsMargins(0, 0, 0, 0);
+    m_centerLayout->setSpacing(0);
 
-    // 文本浏览区域
-    m_textBrowser = new QTextBrowser(m_centerWidget);
-    m_textBrowser->setObjectName("textBrowser");
-    m_textBrowser->document()->setMaximumBlockCount(500);
+    // ==================== 顶部状态摘要 + 筛选 ====================
+    QWidget *summaryBar = new QWidget(m_centerWidget);
+    summaryBar->setObjectName("summaryBar");
+    summaryBar->setAttribute(Qt::WA_StyledBackground, true);
+    summaryBar->setFixedHeight(48);
+    QHBoxLayout *summaryLayout = new QHBoxLayout(summaryBar);
+    summaryLayout->setContentsMargins(16, 8, 16, 8);
+    summaryLayout->setSpacing(10);
 
-    // 底部按钮区域容器
+    m_summaryLabel = new QLabel(tr("严重异常 0   提示 0   普通 0"), summaryBar);
+    m_summaryLabel->setObjectName("summaryLabel");
+
+    m_filterCombo = new QComboBox(summaryBar);
+    m_filterCombo->setObjectName("filterCombo");
+    m_filterCombo->setFixedWidth(120);
+    m_filterCombo->addItem(tr("全部消息"), QStringLiteral("ALL"));
+    m_filterCombo->addItem(tr("严重异常"), QStringLiteral("ERROR"));
+    m_filterCombo->addItem(tr("提示"), QStringLiteral("PROMPT"));
+    m_filterCombo->addItem(tr("普通消息"), QStringLiteral("NORMAL"));
+
+    summaryLayout->addWidget(m_summaryLabel, 1);
+    summaryLayout->addWidget(m_filterCombo, 0);
+
+    // ==================== 消息列表 ====================
+    QWidget *listWrap = new QWidget(m_centerWidget);
+    listWrap->setObjectName("listWrap");
+    listWrap->setAttribute(Qt::WA_StyledBackground, true);
+    QVBoxLayout *listLayout = new QVBoxLayout(listWrap);
+    listLayout->setContentsMargins(12, 10, 12, 6);
+    listLayout->setSpacing(0);
+
+    m_listWidget = new QListWidget(listWrap);
+    m_listWidget->setObjectName("messageList");
+    m_listWidget->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_listWidget->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    m_listWidget->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_listWidget->setWordWrap(true);
+    m_listWidget->setSpacing(0);
+    m_listWidget->setFocusPolicy(Qt::NoFocus);
+
+    m_emptyLabel = new QLabel(tr("暂无仪器消息"), listWrap);
+    m_emptyLabel->setObjectName("emptyLabel");
+    m_emptyLabel->setAlignment(Qt::AlignCenter);
+
+    listLayout->addWidget(m_emptyLabel);
+    listLayout->addWidget(m_listWidget, 1);
+    m_listWidget->hide();
+
+    // ==================== 底部操作栏 ====================
     QWidget *bottomWidget = new QWidget(m_centerWidget);
     bottomWidget->setObjectName("bottomWidget");
-    bottomWidget->setFixedHeight(50);
+    bottomWidget->setAttribute(Qt::WA_StyledBackground, true);
+    bottomWidget->setFixedHeight(58);
 
     QHBoxLayout *bottomLayout = new QHBoxLayout(bottomWidget);
-    bottomLayout->setContentsMargins(10, 5, 10, 5);
+    bottomLayout->setContentsMargins(16, 10, 16, 10);
     bottomLayout->setSpacing(10);
 
-    // 喇叭按钮
     m_hornBtn = new QPushButton(bottomWidget);
     m_hornBtn->setObjectName("hornBtn");
-    m_hornBtn->setFixedSize(32, 32);
+    m_hornBtn->setFixedSize(34, 34);
     m_hornBtn->setCursor(Qt::PointingHandCursor);
-    m_hornBtn->setToolTip(tr("开关蜂鸣器"));
+    m_hornBtn->setToolTip(tr("开关报警提示音"));
 
-    // 创建喇叭图标Action
     QIcon horn(":/Picture/SetPng/Horn.png");
     QIcon dishorn(":/Picture/SetPng/DisHorn.png");
     pAction = new QAction(horn, "", this);
     DisAction = new QAction(dishorn, "", this);
 
-    // 设置喇叭按钮图标
     if (m_SoundAlarm) {
         m_hornBtn->setIcon(horn);
     } else {
         m_hornBtn->setIcon(dishorn);
     }
-    m_hornBtn->setIconSize(QSize(24, 24));
+    m_hornBtn->setIconSize(QSize(20, 20));
 
-    // 确认按钮
+    m_footerInfoLabel = new QLabel(bottomWidget);
+    m_footerInfoLabel->setObjectName("footerInfoLabel");
+    m_footerInfoLabel->setText(tr("点击“确认信息”后关闭并停止报警声"));
+
+    m_clearBtn = new QPushButton(tr("清空记录"), bottomWidget);
+    m_clearBtn->setObjectName("clearBtn");
+    m_clearBtn->setFixedSize(94, 34);
+    m_clearBtn->setCursor(Qt::PointingHandCursor);
+
     m_confirmBtn = new QPushButton(tr("确认信息"), bottomWidget);
     m_confirmBtn->setObjectName("confirmBtn");
-    m_confirmBtn->setFixedSize(100, 34);
+    m_confirmBtn->setFixedSize(108, 34);
     m_confirmBtn->setCursor(Qt::PointingHandCursor);
 
     bottomLayout->addWidget(m_hornBtn);
-    bottomLayout->addStretch();
+    bottomLayout->addWidget(m_footerInfoLabel, 1);
+    bottomLayout->addWidget(m_clearBtn);
     bottomLayout->addWidget(m_confirmBtn);
 
-    // 添加到布局
-    m_centerLayout->addWidget(m_textBrowser, 1);
+    // 组合内容
+    m_centerLayout->addWidget(summaryBar);
+    m_centerLayout->addWidget(listWrap, 1);
     m_centerLayout->addWidget(bottomWidget);
-
     m_mainLayout->addWidget(m_centerWidget);
 
-    // 连接信号
     if (m_titleBar) {
         connect(m_titleBar, &CustomTitleBar::minimizeRequested, this, &Alarm::onMinimizeRequested);
         connect(m_titleBar, &CustomTitleBar::maximizeRequested, this, &Alarm::onMaximizeRequested);
@@ -165,94 +217,190 @@ void Alarm::initUI()
 
     connect(m_hornBtn, &QPushButton::clicked, this, &Alarm::onHornClicked);
     connect(m_confirmBtn, &QPushButton::clicked, this, &Alarm::onConfirmClicked);
+    connect(m_clearBtn, &QPushButton::clicked, this, &Alarm::onClearClicked);
+    connect(m_filterCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &Alarm::onFilterChanged);
 }
 
 void Alarm::initStyle()
 {
+    const QString font = "'Microsoft YaHei', 'Segoe UI', 'PingFang SC'";
+
     QString styleSheet = QString(R"(
             Alarm {
-                background-color: %1;
+                background-color: #EEF5FB;
                 border-radius: 8px;
             }
 
             QWidget#centerWidget {
-                background-color: %2;
+                background-color: #FFFFFF;
                 border-radius: 0 0 8px 8px;
+            }
+
+            QWidget#summaryBar {
+                background-color: #F4F9FD;
+                border-bottom: 1px solid #D6E4F0;
+            }
+
+            QWidget#listWrap {
+                background-color: #FFFFFF;
             }
 
             QWidget#bottomWidget {
-                background-color: %2;
-                border-radius: 0 0 8px 8px;
+                background-color: #F8FBFD;
+                border-top: 1px solid #D6E4F0;
+                border-bottom-left-radius: 8px;
+                border-bottom-right-radius: 8px;
             }
 
-            QTextBrowser#textBrowser {
-                background-color: %3;
-                color: %4;
-                border: 1px solid %5;
-                border-radius: 6px;
-                font-family: 'Consolas', 'Monaco', 'Microsoft YaHei';
+            QLabel#summaryLabel {
+                color: #1F4E79;
                 font-size: 13px;
-                padding: 12px;
+                font-weight: bold;
+                font-family: @FONT@;
+                background: transparent;
+                border: none;
+            }
+
+            QLabel#footerInfoLabel {
+                color: #6B8AA5;
+                font-size: 12px;
+                font-family: @FONT@;
+                background: transparent;
+                border: none;
+            }
+
+            QLabel#emptyLabel {
+                color: #8AA2B8;
+                font-size: 14px;
+                font-family: @FONT@;
+                background: transparent;
+                border: none;
+            }
+
+            QComboBox#filterCombo {
+                background-color: #FFFFFF;
+                color: #2B4A63;
+                border: 1px solid #D6E4F0;
+                border-radius: 6px;
+                padding: 4px 8px;
+                font-size: 12px;
+                font-family: @FONT@;
+            }
+
+            QComboBox#filterCombo:hover {
+                border-color: #3A9BD4;
+            }
+
+            QComboBox#filterCombo::drop-down {
+                border: none;
+                width: 20px;
+            }
+
+            QComboBox#filterCombo QAbstractItemView {
+                background-color: #FFFFFF;
+                color: #2B4A63;
+                border: 1px solid #D6E4F0;
+                selection-background-color: #E1EEF8;
+                selection-color: #1F4E79;
+                outline: none;
+                font-size: 12px;
+                font-family: @FONT@;
+            }
+
+            QListWidget#messageList {
+                background-color: #FFFFFF;
+                border: none;
+                outline: none;
+                padding: 0px;
+                font-family: @FONT@;
+            }
+
+            QListWidget#messageList::item {
+                border-bottom: 1px solid #EDF4FA;
+                padding: 0px;
+            }
+
+            QListWidget#messageList::item:hover {
+                background-color: #F7FBFE;
+            }
+
+            QListWidget#messageList::item:selected {
+                background-color: #EDF6FD;
+                border-left: 3px solid #3A9BD4;
             }
 
             QPushButton#hornBtn {
-                background-color: transparent;
-                border: none;
-                border-radius: 16px;
+                background-color: #FFFFFF;
+                border: 1px solid #D6E4F0;
+                border-radius: 17px;
             }
 
             QPushButton#hornBtn:hover {
-                background-color: %5;
+                background-color: #EEF6FC;
+                border-color: #7EC8F0;
+            }
+
+            QPushButton#clearBtn {
+                background-color: #FFFFFF;
+                color: #1F4E79;
+                border: 1px solid #D6E4F0;
+                border-radius: 6px;
+                font-size: 12px;
+                font-family: @FONT@;
+            }
+
+            QPushButton#clearBtn:hover {
+                background-color: #FDF2F1;
+                border-color: #D64541;
+                color: #D64541;
             }
 
             QPushButton#confirmBtn {
-                background-color: %6;
+                background-color: #2F86C8;
                 color: white;
                 border: none;
-                border-radius: 17px;
+                border-radius: 6px;
                 font-size: 13px;
                 font-weight: 500;
-                font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC';
-                min-width: 100px;
+                font-family: @FONT@;
             }
 
             QPushButton#confirmBtn:hover {
-                background-color: %7;
+                background-color: #4B9DDC;
             }
 
             QPushButton#confirmBtn:pressed {
-                background-color: %8;
+                background-color: #236FA8;
             }
 
             QScrollBar:vertical {
-                background: %3;
-                width: 10px;
+                background: #F4F8FB;
+                width: 12px;
                 margin: 0px;
-                border-radius: 5px;
+                border: none;
             }
 
             QScrollBar::handle:vertical {
-                background: %6;
-                min-height: 20px;
-                border-radius: 5px;
+                background: #C4D6E4;
+                min-height: 28px;
+                border-radius: 3px;
+                margin: 2px;
             }
 
             QScrollBar::handle:vertical:hover {
-                background: %7;
+                background: #9FBDD4;
             }
 
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
                 height: 0px;
             }
-        )").arg(MedicalColors::PRIMARY_LIGHT)      // 主背景
-          .arg(MedicalColors::WHITE)                // 内容区域背景
-          .arg(MedicalColors::LOG_BG)               // 日志区域背景
-          .arg(MedicalColors::LOG_TEXT_NORMAL)      // 日志文字颜色
-          .arg(MedicalColors::DIVIDER)              // 分隔线颜色
-          .arg(MedicalColors::PRIMARY_ACTIVE)       // 按钮背景
-          .arg(MedicalColors::PRIMARY_MEDIUM)       // 按钮悬停
-          .arg(MedicalColors::PRIMARY_DARK);        // 按钮按下
 
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+                background: none;
+            }
+        )");
+    styleSheet.replace("@FONT@", font);
     this->setStyleSheet(styleSheet);
 }
 
@@ -276,26 +424,194 @@ void Alarm::setupMediaPlayer()
 void Alarm::paintEvent(QPaintEvent *event)
 {
     Q_UNUSED(event);
-    // 不需要绘制背景，因为样式表已经处理
 }
 
-void Alarm::appendLog(const QString &reminderHead, const QString &detailedDescription, const QString &color)
+QString Alarm::kindKey(quint8 kind)
 {
-    // 不要用 QString::arg(%1%2%3) 拼 HTML：正文里的 %1/%2 会被后续 arg 吃掉，时间戳和中文都会乱。
-    const QString logMessage = QStringLiteral("<font color=\"")
-            + color.toHtmlEscaped()
-            + QStringLiteral("\">")
-            + reminderHead.toHtmlEscaped()
-            + QLatin1Char(' ')
-            + detailedDescription.toHtmlEscaped()
-            + QStringLiteral("</font>");
+    switch (kind) {
+    case ERRORLOG:
+    case TESTINGWARN:
+    case MOTHERBOARD_ERR:
+        return QStringLiteral("ERROR");
+    case PROMPTLOG:
+        return QStringLiteral("PROMPT");
+    default:
+        return QStringLiteral("NORMAL");
+    }
+}
 
-    {
-        QMutexLocker locker(&m_textMutex);
-        m_textBrowser->append(logMessage);
+QString Alarm::kindLabel(quint8 kind)
+{
+    switch (kind) {
+    case NORMALLOG:       return QStringLiteral("正常");
+    case PROMPTLOG:       return QStringLiteral("提示");
+    case ERRORLOG:        return QStringLiteral("严重异常");
+    case USERACTIONS:     return QStringLiteral("操作");
+    case MOTHERBOARD_ERR: return QStringLiteral("主板异常");
+    case TESTINGLOG:      return QStringLiteral("测试");
+    case TESTINGWARN:     return QStringLiteral("测试异常");
+    default:              return QStringLiteral("信息");
+    }
+}
+
+QString Alarm::kindColor(quint8 kind)
+{
+    switch (kind) {
+    case ERRORLOG:
+    case TESTINGWARN:
+    case MOTHERBOARD_ERR:
+        return MedicalColors::LOG_TEXT_ERROR;
+    case PROMPTLOG:
+        return MedicalColors::LOG_TEXT_PROMPT;
+    case USERACTIONS:
+        return MedicalColors::LOG_TEXT_ACTION;
+    case TESTINGLOG:
+        return MedicalColors::LOG_TEXT_TESTING;
+    default:
+        return MedicalColors::LOG_TEXT_NORMAL;
+    }
+}
+
+QString Alarm::kindBg(quint8 kind)
+{
+    switch (kind) {
+    case ERRORLOG:
+    case TESTINGWARN:
+    case MOTHERBOARD_ERR:
+        return QStringLiteral("#FDECEC");
+    case PROMPTLOG:
+        return QStringLiteral("#FFF5E0");
+    case USERACTIONS:
+        return QStringLiteral("#EAF3FB");
+    case TESTINGLOG:
+        return QStringLiteral("#EAF6EF");
+    default:
+        return QStringLiteral("#F0F4F8");
+    }
+}
+
+bool Alarm::kindVisible(quint8 kind) const
+{
+    if (!m_filterCombo)
+        return true;
+    const QString filter = m_filterCombo->currentData().toString();
+    if (filter == QStringLiteral("ALL"))
+        return true;
+    return kindKey(kind) == filter;
+}
+
+void Alarm::appendEntry(quint8 kind, const QString &text)
+{
+    Entry e;
+    e.time = QDateTime::currentDateTime();
+    e.kind = kind;
+    e.text = text;
+    m_entries.append(e);
+
+    if (kind == ERRORLOG || kind == TESTINGWARN || kind == MOTHERBOARD_ERR)
+        ++m_errorCount;
+    else if (kind == PROMPTLOG)
+        ++m_promptCount;
+    else
+        ++m_normalCount;
+
+    // 文件日志同时写入纯文本，避免 HTML 标签污染
+    logToFile(QStringLiteral("[%1] [%2] %3")
+              .arg(e.time.toString(QStringLiteral("yyyy-MM-dd hh:mm:ss")),
+                   kindLabel(kind), text));
+
+    updateCounters();
+    rebuildList();
+}
+
+void Alarm::rebuildList()
+{
+    if (!m_listWidget)
+        return;
+
+    m_listWidget->setUpdatesEnabled(false);
+    m_listWidget->clear();
+
+    for (const Entry &e : m_entries) {
+        if (!kindVisible(e.kind))
+            continue;
+
+        // 每条消息：左侧严重程度色条 + 时间 + 等级标签 + 正文
+        QListWidgetItem *item = new QListWidgetItem(m_listWidget);
+        QWidget *row = new QWidget(m_listWidget);
+        row->setAttribute(Qt::WA_StyledBackground, true);
+        row->setStyleSheet(QStringLiteral("background:transparent;"));
+
+        QHBoxLayout *rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(0, 0, 8, 0);
+        rowLayout->setSpacing(10);
+
+        QFrame *bar = new QFrame(row);
+        bar->setFixedWidth(4);
+        bar->setStyleSheet(QStringLiteral("background:%1;border:none;").arg(kindColor(e.kind)));
+
+        QLabel *timeLabel = new QLabel(e.time.toString(QStringLiteral("HH:mm:ss")), row);
+        timeLabel->setFixedWidth(66);
+        timeLabel->setStyleSheet(QStringLiteral(
+            "color:#6B8AA5;font-size:12px;font-family:'Consolas',%1;background:transparent;border:none;")
+            .arg(QStringLiteral("'Microsoft YaHei'")));
+
+        QLabel *tagLabel = new QLabel(kindLabel(e.kind), row);
+        tagLabel->setAlignment(Qt::AlignCenter);
+        tagLabel->setFixedWidth(64);
+        tagLabel->setStyleSheet(QStringLiteral(
+            "color:%1;background:%2;border:1px solid %1;border-radius:4px;"
+            "font-size:11px;font-weight:bold;padding:2px 4px;font-family:%3;")
+            .arg(kindColor(e.kind), kindBg(e.kind), QStringLiteral("'Microsoft YaHei'")));
+
+        QLabel *textLabel = new QLabel(e.text, row);
+        textLabel->setWordWrap(true);
+        textLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        textLabel->setStyleSheet(QStringLiteral(
+            "color:#2B4A63;font-size:13px;font-family:%1;background:transparent;border:none;")
+            .arg(QStringLiteral("'Microsoft YaHei'")));
+
+        rowLayout->addWidget(bar);
+        rowLayout->addWidget(timeLabel);
+        rowLayout->addWidget(tagLabel);
+        rowLayout->addWidget(textLabel, 1);
+
+        // 估算行高，保证自动换行的整段文本完整显示
+        const int textHeight = textLabel->fontMetrics().boundingRect(
+                    QRect(0, 0, 520, 9999), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextWordWrap,
+                    e.text).height();
+        const int rowHeight = qMax(44, textHeight + 22);
+
+        item->setSizeHint(QSize(0, rowHeight));
+        m_listWidget->setItemWidget(item, row);
+    }
+    m_listWidget->setUpdatesEnabled(true);
+
+    const bool empty = m_listWidget->count() == 0;
+    m_listWidget->setVisible(!empty);
+    if (m_emptyLabel) {
+        m_emptyLabel->setVisible(empty);
+        m_emptyLabel->setText(m_entries.isEmpty() ? tr("暂无仪器消息") : tr("没有匹配的消息"));
     }
 
-    logToFile(logMessage);
+    moveToBottom();
+}
+
+void Alarm::moveToBottom()
+{
+    if (!m_autoScroll || !m_listWidget)
+        return;
+    m_listWidget->scrollToBottom();
+    if (QScrollBar *sb = m_listWidget->verticalScrollBar())
+        sb->setValue(sb->maximum());
+}
+
+void Alarm::updateCounters()
+{
+    if (!m_summaryLabel)
+        return;
+    m_summaryLabel->setText(tr("严重异常 %1   提示 %2   普通 %3")
+                            .arg(m_errorCount).arg(m_promptCount).arg(m_normalCount));
 }
 
 void Alarm::logToFile(const QString &logMessage)
@@ -306,68 +622,33 @@ void Alarm::logToFile(const QString &logMessage)
     if (file.open(QIODevice::Append | QIODevice::Text)) {
         QTextStream out(&file);
         out.setCodec("UTF-8");
-        out << QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss")
-            << " " << logMessage << "\n";
+        out << logMessage << "\n";
         file.close();
     }
 }
 
 void Alarm::InsertText(quint8 ReminderKind, const QString detailedDescription)
 {
+    // 使用 invokeMethod 确保在主线程执行 UI 更新
+    QMetaObject::invokeMethod(this, [this, ReminderKind, detailedDescription]() {
+        appendEntry(ReminderKind, detailedDescription);
 
-	// 使用 invokeMethod 确保在主线程执行 UI 更新
-	QMetaObject::invokeMethod(this, [this, ReminderKind, detailedDescription]() {
-		// 原 InsertText 的整个逻辑放这里
-		QString currentTime = QDateTime::currentDateTime().toString("hh:mm:ss");
-		QString reminderHead;
-		QString color;
-		
-		switch (ReminderKind) {
-		case NORMALLOG:
-			reminderHead = tr("[%1]").arg(currentTime);
-			color = MedicalColors::LOG_TEXT_NORMAL;
-			emit AlarmIconState(NORMALLOG);
-			break;
-		case PROMPTLOG:
-			reminderHead = tr("[%1 提示]").arg(currentTime);
-			color = MedicalColors::LOG_TEXT_PROMPT;
-			emit AlarmIconState(NORMALLOG);
-			break;
-		case ERRORLOG:
-			reminderHead = tr("[%1 异常]").arg(currentTime);
-			color = MedicalColors::LOG_TEXT_ERROR;
-			emit AlarmIconState(ERRORLOG);
-			break;
-		case USERACTIONS:
-			reminderHead = tr("[%1 操作]").arg(currentTime);
-			color = MedicalColors::LOG_TEXT_ACTION;
-			emit AlarmIconState(NORMALLOG);
-			break;
-		case TESTINGLOG:
-			reminderHead = tr("[%1 测试流程]").arg(currentTime);
-			color = MedicalColors::LOG_TEXT_NORMAL;
-			emit AlarmIconState(NORMALLOG);
-			break;
-		default:
-			return;
-		}
-
-		appendLog(reminderHead, detailedDescription, color);
-		m_textBrowser->moveCursor(QTextCursor::End);
-	}, Qt::AutoConnection);
-
+        quint8 state = NORMALLOG;
+        if (ReminderKind == ERRORLOG || ReminderKind == TESTINGWARN
+                || ReminderKind == MOTHERBOARD_ERR)
+            state = ERRORLOG;
+        emit AlarmIconState(state);
+    }, Qt::AutoConnection);
 }
 
 void Alarm::handleReminderText(quint8 reminderKind, const QString outtext)
 {
     if (reminderKind == TESTINGLOG || reminderKind == TESTINGWARN) {
-        QString currentDate = "[" + QDateTime::currentDateTime().toString("hh:mm:ss") + tr(" Test System]");
-        const QString color = (reminderKind == TESTINGWARN)
-                ? MedicalColors::LOG_TEXT_ERROR
-                : MedicalColors::LOG_TEXT_NORMAL;
-        appendLog(currentDate, outtext, color);
+        appendEntry(reminderKind, outtext);
+        if (reminderKind == TESTINGWARN)
+            emit AlarmIconState(ERRORLOG);
     }
-    m_textBrowser->moveCursor(QTextCursor::End);
+    moveToBottom();
 }
 
 void Alarm::OnOffSound(bool open)
@@ -413,6 +694,21 @@ void Alarm::onConfirmClicked()
         m_playSound->stop();
     }
     close();
+}
+
+void Alarm::onClearClicked()
+{
+    m_entries.clear();
+    m_errorCount = 0;
+    m_promptCount = 0;
+    m_normalCount = 0;
+    updateCounters();
+    rebuildList();
+}
+
+void Alarm::onFilterChanged()
+{
+    rebuildList();
 }
 
 void Alarm::onMinimizeRequested()

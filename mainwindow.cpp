@@ -24,6 +24,8 @@
 #include  <QScreen>         // 包含QScreen头文件
 #include  <QGuiApplication> // 包含QGuiApplication头文件
 #include <QPointer>
+#include <QPropertyAnimation>
+#include <QTimer>
 #include <suoweiFileManager/filemanager.h>
 
 #include "CalibratCoordinateLoc/coordinatepposit.h"
@@ -440,7 +442,7 @@ void MainWindow::configReminderIcon(quint8 index_)
     };
 
     const quint8 idx = index_;
-    if (idx > iconMap.size()) return;
+    if (idx >= iconMap.size()) return;
 
     QToolButton *pstauesInfo = ui->sStatusInfo;
     if(!pstauesInfo)  return;
@@ -451,6 +453,101 @@ void MainWindow::configReminderIcon(quint8 index_)
         m_currentIcon = targetIcon;
         update(); // 触发界面重绘
     }
+
+    // 异常记录到达：图标切换为红色并触发抖动 + 角标计数，提醒用户查看
+    const bool isError = (index_ == ERRORLOG || index_ == MOTHERBOARD_ERR);
+    m_alarmIsError = isError;
+    if (isError) {
+        ++m_unreadErrorCount;
+        startAlarmShake();
+    } else {
+        m_unreadErrorCount = 0;
+        stopAlarmShake();
+    }
+    styleStatusTriggers();
+}
+
+// 底部状态栏右侧：系统日志 / 仪器消息 两个触发按钮统一样式
+void MainWindow::styleStatusTriggers()
+{
+    if (!ui)
+        return;
+    if (ui->sStatusInfo) {
+        const bool alert = m_alarmIsError;
+        const QString border = alert ? "#D64541" : "#D6E4F0";
+        const QString bg = alert ? "#FFF1F0" : "#FFFFFF";
+        ui->sStatusInfo->setStyleSheet(QStringLiteral(
+            "QToolButton#sStatusInfo{"
+            "background:%1;border:1px solid %2;border-radius:8px;"
+            "padding:0px;min-width:40px;max-width:40px;min-height:40px;max-height:40px;}"
+            "QToolButton#sStatusInfo:hover{background:#EAF4FB;border-color:#3A9BD4;}"
+            "QToolButton#sStatusInfo:pressed{background:#D6E9F7;}").arg(bg, border));
+        const QString tip = m_alarmIsError
+                ? tr("仪器消息：存在严重异常（%1 条未读），点击查看").arg(m_unreadErrorCount)
+                : tr("仪器消息：查看仪器提示与异常记录");
+        ui->sStatusInfo->setToolTip(tip);
+        ui->sStatusInfo->setIconSize(QSize(24, 24));
+    }
+    if (ui->sStatusInfo_text) {
+        const QIcon logIcon(":/Picture/icon_title/logshow.png");
+        if (!logIcon.isNull())
+            ui->sStatusInfo_text->setIcon(logIcon);
+        ui->sStatusInfo_text->setStyleSheet(QStringLiteral(
+            "QToolButton#sStatusInfo_text{"
+            "background:#FFFFFF;border:1px solid #D6E4F0;border-radius:8px;"
+            "padding:0px;min-width:40px;max-width:40px;min-height:40px;max-height:40px;}"
+            "QToolButton#sStatusInfo_text:hover{background:#EAF4FB;border-color:#3A9BD4;}"
+            "QToolButton#sStatusInfo_text:pressed{background:#D6E9F7;}"));
+        ui->sStatusInfo_text->setToolTip(tr("系统日志：查看软件运行日志"));
+        ui->sStatusInfo_text->setIconSize(QSize(24, 24));
+    }
+}
+
+void MainWindow::startAlarmShake()
+{
+    QToolButton *btn = ui ? ui->sStatusInfo : nullptr;
+    if (!btn)
+        return;
+    const QRect base = btn->geometry();
+    m_alarmBaseGeometry = base;
+    if (m_alarmShakeAnim) {
+        m_alarmShakeAnim->stop();
+        m_alarmShakeAnim->deleteLater();
+        m_alarmShakeAnim = nullptr;
+    }
+    m_alarmShakeAnim = new QPropertyAnimation(btn, "geometry", this);
+    m_alarmShakeAnim->setDuration(480);
+    m_alarmShakeAnim->setLoopCount(2);
+    auto key = [&base](int dx) {
+        return QRect(base.x() + dx, base.y(), base.width(), base.height());
+    };
+    m_alarmShakeAnim->setKeyValueAt(0.0,  key(0));
+    m_alarmShakeAnim->setKeyValueAt(0.125, key(-4));
+    m_alarmShakeAnim->setKeyValueAt(0.25,  key(4));
+    m_alarmShakeAnim->setKeyValueAt(0.375, key(-4));
+    m_alarmShakeAnim->setKeyValueAt(0.5,   key(4));
+    m_alarmShakeAnim->setKeyValueAt(0.625, key(-3));
+    m_alarmShakeAnim->setKeyValueAt(0.75,  key(3));
+    m_alarmShakeAnim->setKeyValueAt(0.875, key(-2));
+    m_alarmShakeAnim->setKeyValueAt(1.0,   key(0));
+    m_alarmShakeAnim->start();
+    // 抖动结束后恢复原位，避免布局重置
+    connect(m_alarmShakeAnim, &QPropertyAnimation::finished, this, [this, base]() {
+        if (QToolButton *b = ui ? ui->sStatusInfo : nullptr)
+            b->setGeometry(base);
+    });
+}
+
+void MainWindow::stopAlarmShake()
+{
+    QToolButton *btn = ui ? ui->sStatusInfo : nullptr;
+    if (m_alarmShakeAnim) {
+        m_alarmShakeAnim->stop();
+        m_alarmShakeAnim->deleteLater();
+        m_alarmShakeAnim = nullptr;
+    }
+    if (btn && m_alarmBaseGeometry.isValid())
+        btn->setGeometry(m_alarmBaseGeometry);
 }
 
 
@@ -2103,6 +2200,7 @@ void MainWindow::applyStatusBarStyle()
     }
 
     updateConnectionUI(cglobal::gserialConnecStatus);
+    styleStatusTriggers();
 }
 
 void MainWindow::refreshConsumableStockHint()
@@ -3129,14 +3227,26 @@ void MainWindow::setupUtilityButtons()
     });
 
 	//先隐藏质控和HIT
-	ui->toolButton_quality_qc->hide();
 	ui->toolButton_quality_hit->setVisible(INI_File().rConfigPara(ENABLEHITTEST).toBool());
+	{
+		const QVariant qcCfg = INI_File().rConfigPara(ENABLEQCTEST);
+		ui->toolButton_quality_qc->setVisible(qcCfg.isValid() ? qcCfg.toBool() : true);
+	}
     connect(FullyAutomatedPlatelets::pinstanceequipmentconfig(),
             &MachineSetting::hitTestEnabledChanged,
             ui->toolButton_quality_hit, [this](bool enabled) {
         ui->toolButton_quality_hit->setVisible(enabled);
         if (!enabled && ui->tabWidget_Main->currentIndex()
                 == static_cast<int>(MainInterfaceSubscripted::FunctionBlock_Hit)) {
+            switchMainTab(MainInterfaceSubscripted::FunctionBlock_Testing);
+        }
+    });
+    connect(FullyAutomatedPlatelets::pinstanceequipmentconfig(),
+            &MachineSetting::qcTestEnabledChanged,
+            ui->toolButton_quality_qc, [this](bool enabled) {
+        ui->toolButton_quality_qc->setVisible(enabled);
+        if (!enabled && ui->tabWidget_Main->currentIndex()
+                == static_cast<int>(MainInterfaceSubscripted::FunctionBlock_Qc)) {
             switchMainTab(MainInterfaceSubscripted::FunctionBlock_Testing);
         }
     });
@@ -3377,12 +3487,28 @@ QWidget* findTopWidgetUnderCursor(const QPoint &logicalPos) {
 
 void MainWindow::on_sStatusInfo_clicked()
 {
-   QPoint globalClickPos = ui->sStatusInfo->mapToGlobal(QPoint(0,0));
-   QPoint movepos;
-   movepos.setX(globalClickPos.x() - OUT_UI_SIZE_WIDTH - 1 + ui->sStatusInfo->width() + 5);
-   movepos.setY(globalClickPos.y() - OUT_UI_SIZE_HEIGHT - 10);
-   FullyAutomatedPlatelets::pinstanceinfowidget()->move(movepos);
-   FullyAutomatedPlatelets::pinstanceinfowidget()->show();
+   if (Alarm *alarm = FullyAutomatedPlatelets::pinstanceinfowidget()) {
+       // 定位到触发按钮上方，避免超出屏幕边界
+       const QPoint btnTopLeft = ui->sStatusInfo->mapToGlobal(QPoint(0, 0));
+       QPoint movepos(btnTopLeft.x() - alarm->width() + ui->sStatusInfo->width(),
+                      btnTopLeft.y() - alarm->height() - 10);
+       if (const QScreen *scr = QGuiApplication::primaryScreen()) {
+           const QRect av = scr->availableGeometry();
+           movepos.setX(qBound(av.left() + 8, movepos.x(), av.right() - alarm->width() - 8));
+           movepos.setY(qMax(av.top() + 8, movepos.y()));
+       }
+       alarm->move(movepos);
+       alarm->show();
+       alarm->raise();
+       alarm->activateWindow();
+
+       // 已查看：清空未读计数，停止抖动并恢复正常图标与边框
+       m_unreadErrorCount = 0;
+       m_alarmIsError = false;
+       stopAlarmShake();
+       configReminderIcon(NORMALLOG);
+       styleStatusTriggers();
+   }
    update();
    return;
 }
@@ -3502,25 +3628,25 @@ void MainWindow::machineReposition()
 //查看日志
 void MainWindow::on_sStatusInfo_text_clicked()
 {
-    // 获取日志窗口单例
     if (auto* logWindow = FullyAutomatedPlatelets::pinstanceLogfile())
     {
-        // 使用现代屏幕API替代废弃的desktop()
-        const auto* screen = QGuiApplication::primaryScreen();
-        const QRect screenGeometry = screen->availableGeometry();
-
-        // 计算居中坐标
-        const int x = (screenGeometry.width() - logWindow->width()) / 2;
-        const int y = (screenGeometry.height() - logWindow->height()) / 2;
-
-        // 设置窗口属性
-        logWindow->move(x, y);
-        logWindow->setWindowModality(Qt::NonModal);  // 显式设置非模态
-        logWindow->show();
-
-        // 激活窗口（可选）
-        logWindow->activateWindow();
-        logWindow->raise();
+        // 关闭后再次打开时沿用上次位置；首次居中显示
+        static QPoint lastPos;
+        if (!logWindow->isVisible()) {
+            if (lastPos.isNull() && QGuiApplication::primaryScreen()) {
+                const auto* screen = QGuiApplication::primaryScreen();
+                const QRect screenGeometry = screen->availableGeometry();
+                const int x = screenGeometry.x() + (screenGeometry.width() - logWindow->width()) / 2;
+                const int y = screenGeometry.y() + (screenGeometry.height() - logWindow->height()) / 2;
+                logWindow->move(x, y);
+            } else if (!lastPos.isNull()) {
+                logWindow->move(lastPos);
+            }
+            logWindow->setWindowModality(Qt::NonModal);
+        }
+        logWindow->slotShowAndReload();
+        // 记录当前位置（用户拖动后的位置也会在下次打开时沿用）
+        lastPos = logWindow->pos();
     }
     else
     {

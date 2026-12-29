@@ -7,42 +7,56 @@
 #include <QPainter>
 #include <QFile>
 #include <QTextStream>
-#include <QQueue>
-#include <QPalette>
-#include <QPixmap>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QFontMetrics>
+#include <QComboBox>
+#include <QMouseEvent>
+#include <QCloseEvent>
 #include "QsLog/include/QsLog.h"
 
 #if defined(_MSC_VER) && (_MSC_VER >= 1900)
 #pragma execution_character_set("utf-8")
 #endif
 
-// 医疗蓝主色调定义
-#define MEDICAL_BLUE_PRIMARY    QColor(0, 112, 192)   // 主蓝色
-#define MEDICAL_BLUE_LIGHT      QColor(51, 153, 255)  // 浅蓝色
-#define MEDICAL_BLUE_DARK       QColor(0, 80, 150)    // 深蓝色
-#define MEDICAL_BLUE_BG         QColor(235, 245, 255) // 背景蓝白
-#define MEDICAL_GRAY_BORDER     QColor(200, 210, 220) // 边框灰
-#define MEDICAL_WHITE           QColor(255, 255, 255) // 白色
-#define MEDICAL_TEXT_DARK       QColor(30, 30, 60)    // 深色文字
+namespace {
+const char *kLogRelDir = "suoweiLogFile";
+}
 
 displayLogsText::displayLogsText(QWidget *parent) :
     QWidget(parent),
+    m_titleLabel(nullptr),
+    m_logoLabel(nullptr),
+    m_countLabel(nullptr),
+    m_timeLabel(nullptr),
+    m_searchEdit(nullptr),
+    m_levelCombo(nullptr),
+    m_updateBtn(nullptr),
+    m_clearBtn(nullptr),
+    m_autoScrollBtn(nullptr),
+    m_maximizeBtn(nullptr),
+    m_closeBtn(nullptr),
+    m_textBrowser(nullptr),
+    m_progressBar(nullptr),
+    m_headerWidget(nullptr),
+    m_toolbarWidget(nullptr),
+    m_footerWidget(nullptr),
+    m_mainLayout(nullptr),
+    m_headerLayout(nullptr),
+    m_toolbarLayout(nullptr),
+    m_footerLayout(nullptr),
+    m_autoScroll(true),
     m_isMaximized(false)
 {
-    m_bgColor = MEDICAL_WHITE;
-
-    setWindowFlags(Qt::FramelessWindowHint);
-    setMinimumSize(500, 400);
-    resize(550, 600);
+    setWindowFlags(Qt::FramelessWindowHint | Qt::Window);
+    setMinimumSize(760, 520);
+    resize(960, 700);
 
     _initUI();
     _initStyle();
     _initConnections();
 
     QLOG_TRACE() << "日志查看器构造函数 - 医疗器械风格";
-
-    m_progressBar->setMaximum(100);
-    m_progressBar->setValue(0);
 }
 
 displayLogsText::~displayLogsText()
@@ -52,244 +66,421 @@ displayLogsText::~displayLogsText()
 
 void displayLogsText::_initUI()
 {
-    // 创建控件
+    // ==================== 顶部标题栏 ====================
     m_logoLabel = new QLabel(this);
-    m_logoLabel->setFixedSize(32, 32);
+    m_logoLabel->setFixedSize(24, 24);
     m_logoLabel->setScaledContents(true);
     QPixmap pixmap(":/Picture/Login.png");
     if (!pixmap.isNull()) {
-        m_logoLabel->setPixmap(pixmap.scaled(32, 32, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        m_logoLabel->setPixmap(pixmap.scaled(24, 24, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     }
 
-    m_titleLabel = new QLabel(this);
-    m_titleLabel->setText(tr("系统日志查看器"));
-    m_titleLabel->setFixedHeight(32);
-
-    m_closeBtn = new QToolButton(this);
-    m_closeBtn->setText("×");
-    m_closeBtn->setFixedSize(32, 32);
+    m_titleLabel = new QLabel(tr("系统日志"), this);
+    m_titleLabel->setObjectName("titleLabel");
 
     m_maximizeBtn = new QToolButton(this);
-    m_maximizeBtn->setText("□");
+    m_maximizeBtn->setObjectName("winBtn");
+    m_maximizeBtn->setText(QString::fromUtf8("□"));
     m_maximizeBtn->setFixedSize(32, 32);
+    m_maximizeBtn->setToolTip(tr("最大化 / 还原"));
 
-    // 头部布局
+    m_closeBtn = new QToolButton(this);
+    m_closeBtn->setObjectName("closeBtn");
+    m_closeBtn->setText(QString::fromUtf8("×"));
+    m_closeBtn->setFixedSize(32, 32);
+    m_closeBtn->setToolTip(tr("关闭"));
+
     m_headerWidget = new QWidget(this);
-    m_headerWidget->setFixedHeight(48);
+    m_headerWidget->setObjectName("headerWidget");
+    m_headerWidget->setAttribute(Qt::WA_StyledBackground, true);
+    m_headerWidget->setFixedHeight(44);
     m_headerLayout = new QHBoxLayout(m_headerWidget);
-    m_headerLayout->setContentsMargins(12, 8, 12, 8);
-    m_headerLayout->setSpacing(10);
+    m_headerLayout->setContentsMargins(14, 6, 8, 6);
+    m_headerLayout->setSpacing(8);
     m_headerLayout->addWidget(m_logoLabel);
     m_headerLayout->addWidget(m_titleLabel);
     m_headerLayout->addStretch();
     m_headerLayout->addWidget(m_maximizeBtn);
     m_headerLayout->addWidget(m_closeBtn);
 
-    // 进度条
-    m_progressBar = new QProgressBar(this);
-    m_progressBar->setFixedHeight(8);
-    m_progressBar->setTextVisible(false);
+    // ==================== 工具栏 ====================
+    m_toolbarWidget = new QWidget(this);
+    m_toolbarWidget->setObjectName("toolbarWidget");
+    m_toolbarWidget->setAttribute(Qt::WA_StyledBackground, true);
+    m_toolbarWidget->setFixedHeight(48);
+    m_toolbarLayout = new QHBoxLayout(m_toolbarWidget);
+    m_toolbarLayout->setContentsMargins(14, 8, 14, 8);
+    m_toolbarLayout->setSpacing(8);
 
-    m_progressWidget = new QWidget(this);
-    m_progressWidget->setFixedHeight(20);
-    m_progressLayout = new QHBoxLayout(m_progressWidget);
-    m_progressLayout->setContentsMargins(0, 0, 0, 0);
-    m_progressLayout->addWidget(m_progressBar);
+    m_levelCombo = new QComboBox(m_toolbarWidget);
+    m_levelCombo->setObjectName("levelCombo");
+    m_levelCombo->setFixedWidth(110);
+    m_levelCombo->addItem(tr("全部级别"), QStringLiteral("ALL"));
+    m_levelCombo->addItem(tr("错误 ERROR"), QStringLiteral("ERROR"));
+    m_levelCombo->addItem(tr("警告 WARN"), QStringLiteral("WARN"));
+    m_levelCombo->addItem(tr("信息 INFO"), QStringLiteral("INFO"));
+    m_levelCombo->addItem(tr("调试 DEBUG"), QStringLiteral("DEBUG"));
+    m_levelCombo->addItem(tr("跟踪 TRACE"), QStringLiteral("TRACE"));
 
-    // 文本浏览区域
+    m_searchEdit = new QLineEdit(m_toolbarWidget);
+    m_searchEdit->setObjectName("searchEdit");
+    m_searchEdit->setPlaceholderText(tr("搜索关键字…"));
+    m_searchEdit->setClearButtonEnabled(true);
+
+    m_autoScrollBtn = new QPushButton(tr("自动滚动：开"), m_toolbarWidget);
+    m_autoScrollBtn->setObjectName("autoScrollBtn");
+    m_autoScrollBtn->setFixedSize(104, 30);
+    m_autoScrollBtn->setCursor(Qt::PointingHandCursor);
+
+    m_updateBtn = new QPushButton(tr("刷新"), m_toolbarWidget);
+    m_updateBtn->setObjectName("updateBtn");
+    m_updateBtn->setFixedSize(76, 30);
+    m_updateBtn->setCursor(Qt::PointingHandCursor);
+
+    m_clearBtn = new QPushButton(tr("清空"), m_toolbarWidget);
+    m_clearBtn->setObjectName("clearBtn");
+    m_clearBtn->setFixedSize(76, 30);
+    m_clearBtn->setCursor(Qt::PointingHandCursor);
+
+    m_toolbarLayout->addWidget(m_levelCombo);
+    m_toolbarLayout->addWidget(m_searchEdit, 1);
+    m_toolbarLayout->addWidget(m_autoScrollBtn);
+    m_toolbarLayout->addWidget(m_updateBtn);
+    m_toolbarLayout->addWidget(m_clearBtn);
+
+    // ==================== 日志区域 ====================
     m_textBrowser = new QTextBrowser(this);
+    m_textBrowser->setObjectName("logBrowser");
+    m_textBrowser->setOpenLinks(false);
+    m_textBrowser->setUndoRedoEnabled(false);
+    m_textBrowser->document()->setDefaultStyleSheet(QStringLiteral(
+        "pre { margin:0; white-space:pre-wrap; }"));
 
-    // 底部按钮
-    m_updateBtn = new QToolButton(this);
-    m_updateBtn->setText(tr("刷新日志"));
-    m_updateBtn->setFixedSize(100, 36);
+    // ==================== 底部状态栏 ====================
+    m_progressBar = new QProgressBar(this);
+    m_progressBar->setObjectName("loadProgress");
+    m_progressBar->setFixedHeight(4);
+    m_progressBar->setTextVisible(false);
+    m_progressBar->setRange(0, 100);
+    m_progressBar->setValue(0);
 
-    m_clearBtn = new QToolButton(this);
-    m_clearBtn->setText(tr("清空日志"));
-    m_clearBtn->setFixedSize(100, 36);
-
+    m_countLabel = new QLabel(this);
+    m_countLabel->setObjectName("metaLabel");
     m_timeLabel = new QLabel(this);
+    m_timeLabel->setObjectName("metaLabel");
     m_timeLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    m_timeLabel->setFixedHeight(36);
 
-    m_buttonWidget = new QWidget(this);
-    m_buttonWidget->setFixedHeight(52);
-    m_buttonLayout = new QHBoxLayout(m_buttonWidget);
-    m_buttonLayout->setContentsMargins(12, 8, 12, 8);
-    m_buttonLayout->setSpacing(15);
-    m_buttonLayout->addWidget(m_updateBtn);
-    m_buttonLayout->addStretch();
-    m_buttonLayout->addWidget(m_timeLabel);
-    m_buttonLayout->addWidget(m_clearBtn);
+    m_footerWidget = new QWidget(this);
+    m_footerWidget->setObjectName("footerWidget");
+    m_footerWidget->setAttribute(Qt::WA_StyledBackground, true);
+    m_footerWidget->setFixedHeight(36);
+    m_footerLayout = new QHBoxLayout(m_footerWidget);
+    m_footerLayout->setContentsMargins(14, 0, 14, 0);
+    m_footerLayout->setSpacing(10);
+    m_footerLayout->addWidget(m_progressBar, 1);
+    m_footerLayout->addWidget(m_countLabel);
+    m_footerLayout->addWidget(m_timeLabel);
 
-    // 内容区域布局
-    m_contentWidget = new QWidget(this);
-    m_contentLayout = new QVBoxLayout(m_contentWidget);
-    m_contentLayout->setContentsMargins(15, 10, 15, 10);
-    m_contentLayout->setSpacing(10);
-    m_contentLayout->addWidget(m_progressWidget);
-    m_contentLayout->addWidget(m_textBrowser, 1);
-    m_contentLayout->addWidget(m_buttonWidget);
-
-    // 主布局
+    // ==================== 主布局 ====================
     m_mainLayout = new QVBoxLayout(this);
-    m_mainLayout->setContentsMargins(0, 0, 0, 0);
+    m_mainLayout->setContentsMargins(1, 1, 1, 1);
     m_mainLayout->setSpacing(0);
     m_mainLayout->addWidget(m_headerWidget);
-    m_mainLayout->addWidget(m_contentWidget, 1);
-
+    m_mainLayout->addWidget(m_toolbarWidget);
+    m_mainLayout->addWidget(m_textBrowser, 1);
+    m_mainLayout->addWidget(m_footerWidget);
     setLayout(m_mainLayout);
 }
 
 void displayLogsText::_initStyle()
 {
-    // 设置全局样式表 - 医疗器械风格
-    QString styleSheet = QString(
-        "QWidget {"
-        "    background-color: %1;"
-        "    font-family: 'Microsoft YaHei', 'Segoe UI', '楷体';"
-        "}"
+    const QString font = "'Microsoft YaHei', 'Segoe UI', 'PingFang SC'";
+    const QString mono = "'Consolas', 'Cascadia Mono', 'Microsoft YaHei'";
 
-        /* 头部区域 */
-        "QWidget#m_headerWidget {"
-        "    background-color: rgba(255, 255, 255, 0.85);"
-        "    border-bottom: 1px solid %3;"
-        "}"
+    QString styleSheet = QString(R"(
+        displayLogsText {
+            background-color: #EEF5FB;
+            border: 1px solid #D6E4F0;
+            border-radius: 8px;
+        }
 
-        /* 标题标签 */
-        "QLabel {"
-        "    color: %4;"
-        "    font-size: 14px;"
-        "    font-weight: normal;"
-        "}"
+        QWidget#headerWidget {
+            background-color: #F8FBFD;
+            border: none;
+            border-bottom: 1px solid #D6E4F0;
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
+        }
 
-        /* 标题文字特殊样式 */
-        "QLabel#m_titleLabel {"
-        "    font-size: 16px;"
-        "    font-weight: bold;"
-        "    color: %2;"
+        QWidget#toolbarWidget {
+            background-color: #FFFFFF;
+            border: none;
+            border-bottom: 1px solid #E4EEF6;
+        }
 
-        "}"
+        QWidget#footerWidget {
+            background-color: #F8FBFD;
+            border: none;
+            border-top: 1px solid #D6E4F0;
+            border-bottom-left-radius: 8px;
+            border-bottom-right-radius: 8px;
+        }
 
-        /* 按钮通用样式 */
-        "QToolButton {"
-        "    background-color: transparent;"
-        "    border: none;"
-        "    border-radius: 4px;"
-        "    color: %4;"
-        "    font-size: 18px;"
-        "    font-weight: normal;"
-        "}"
+        QLabel#titleLabel {
+            color: #1F4E79;
+            font-size: 14px;
+            font-weight: bold;
+            font-family: @FONT@;
+            background: transparent;
+            border: none;
+        }
 
-        "QToolButton:hover {"
-        "    background-color: rgba(0, 112, 192, 0.1);"
-        "}"
+        QLabel#metaLabel {
+            color: #6B8AA5;
+            font-size: 12px;
+            font-family: @FONT@;
+            background: transparent;
+            border: none;
+        }
 
-        "QToolButton:pressed {"
-        "    background-color: rgba(0, 112, 192, 0.2);"
-        "}"
+        QToolButton#winBtn, QToolButton#closeBtn {
+            background: transparent;
+            border: none;
+            border-radius: 4px;
+            color: #4A6B85;
+            font-size: 16px;
+            font-weight: normal;
+        }
 
-        /* 关闭按钮悬停特殊样式 */
-        "QToolButton#m_closeBtn:hover {"
-        "    background-color: #E81123;"
-        "    color: white;"
-        "}"
+        QToolButton#winBtn:hover {
+            background-color: #E1EEF8;
+            color: #1F4E79;
+        }
 
-        /* 功能按钮样式 */
-        "QToolButton#m_updateBtn, QToolButton#m_clearBtn {"
-        "    background-color: %2;"
-        "    border-radius: 4px;"
-        "    color: white;"
-        "    font-size: 13px;"
-        "    font-weight: normal;"
-        "    padding: 6px 12px;"
-        "}"
+        QToolButton#closeBtn:hover {
+            background-color: #D64541;
+            color: #FFFFFF;
+        }
 
-        "QToolButton#m_updateBtn:hover, QToolButton#m_clearBtn:hover {"
-        "    background-color: %5;"
-        "}"
+        QComboBox#levelCombo {
+            background-color: #FFFFFF;
+            color: #2B4A63;
+            border: 1px solid #D6E4F0;
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-size: 12px;
+            font-family: @FONT@;
+        }
 
-        "QToolButton#m_updateBtn:pressed, QToolButton#m_clearBtn:pressed {"
-        "    background-color: %6;"
-        "}"
+        QComboBox#levelCombo:hover {
+            border-color: #2F86C8;
+        }
 
-        /* 进度条样式 - 医疗器械风格 */
-        "QProgressBar {"
-        "    border: none;"
-        "    background-color: %7;"
-        "    border-radius: 4px;"
-        "    text-align: center;"
-        "}"
+        QComboBox#levelCombo::drop-down {
+            border: none;
+            width: 20px;
+        }
 
-        "QProgressBar::chunk {"
-        "    background-color: %2;"
-        "    border-radius: 4px;"
-        "}"
+        QComboBox#levelCombo QAbstractItemView {
+            background-color: #FFFFFF;
+            color: #2B4A63;
+            border: 1px solid #D6E4F0;
+            selection-background-color: #E1EEF8;
+            selection-color: #1F4E79;
+            outline: none;
+            font-size: 12px;
+            font-family: @FONT@;
+        }
 
-        /* 文本浏览区域 */
-        "QTextBrowser {"
-        "    background-color: %1;"
-        "    border: 1px solid %3;"
-        "    border-radius: 6px;"
-        "    padding: 10px;"
-        "    font-size: 12px;"
-        "    font-family: 'Consolas', 'Monaco', monospace;"
-        "}"
+        QLineEdit#searchEdit {
+            background-color: #F8FBFD;
+            color: #2B4A63;
+            border: 1px solid #D6E4F0;
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-size: 12px;
+            font-family: @FONT@;
+            selection-background-color: #2F86C8;
+            selection-color: #FFFFFF;
+        }
 
-        /* 时间标签 */
-        "QLabel#m_timeLabel {"
-        "    color: %8;"
-        "    font-size: 11px;"
-        "}"
-    ).arg(MEDICAL_WHITE.name(),
-          MEDICAL_BLUE_PRIMARY.name(),
-          MEDICAL_GRAY_BORDER.name(),
-          MEDICAL_TEXT_DARK.name(),
-          MEDICAL_BLUE_LIGHT.name(),
-          MEDICAL_BLUE_DARK.name(),
-          QColor(230, 235, 240).name(),
-          QColor(120, 130, 140).name());
+        QLineEdit#searchEdit:focus {
+            border-color: #2F86C8;
+            background-color: #FFFFFF;
+        }
 
+        QPushButton#updateBtn, QPushButton#clearBtn,
+        QPushButton#autoScrollBtn {
+            background-color: #FFFFFF;
+            color: #1F4E79;
+            border: 1px solid #D6E4F0;
+            border-radius: 6px;
+            font-size: 12px;
+            font-family: @FONT@;
+            padding: 0px 6px;
+        }
+
+        QPushButton#updateBtn:hover, QPushButton#clearBtn:hover,
+        QPushButton#autoScrollBtn:hover {
+            background-color: #F0F7FC;
+            border-color: #2F86C8;
+        }
+
+        QPushButton#updateBtn:pressed, QPushButton#clearBtn:pressed,
+        QPushButton#autoScrollBtn:pressed {
+            background-color: #E1EEF8;
+        }
+
+        QPushButton#clearBtn:hover {
+            border-color: #D64541;
+            color: #D64541;
+            background-color: #FDF2F1;
+        }
+
+        QTextBrowser#logBrowser {
+            background-color: #FFFFFF;
+            color: #2B4A63;
+            border: none;
+            padding: 4px 8px;
+            font-size: 12px;
+            font-family: @MONO@;
+            selection-background-color: #CFE6F7;
+            selection-color: #1F4E79;
+        }
+
+        QProgressBar#loadProgress {
+            background-color: #E4EEF6;
+            border: none;
+            border-radius: 2px;
+            max-height: 4px;
+        }
+
+        QProgressBar#loadProgress::chunk {
+            background-color: #2F86C8;
+            border-radius: 2px;
+        }
+
+        QScrollBar:vertical {
+            background: #F4F8FB;
+            width: 12px;
+            margin: 0px;
+            border: none;
+        }
+
+        QScrollBar::handle:vertical {
+            background: #C4D6E4;
+            min-height: 28px;
+            border-radius: 3px;
+            margin: 2px;
+        }
+
+        QScrollBar::handle:vertical:hover {
+            background: #9FBDD4;
+        }
+
+        QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+            height: 0px;
+        }
+
+        QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
+            background: none;
+        }
+
+        QScrollBar:horizontal {
+            background: #F4F8FB;
+            height: 12px;
+            margin: 0px;
+            border: none;
+        }
+
+        QScrollBar::handle:horizontal {
+            background: #C4D6E4;
+            min-width: 28px;
+            border-radius: 3px;
+            margin: 2px;
+        }
+
+        QScrollBar::handle:horizontal:hover {
+            background: #9FBDD4;
+        }
+
+        QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+            width: 0px;
+        }
+
+        QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
+            background: none;
+        }
+    )");
+    styleSheet.replace("@FONT@", font).replace("@MONO@", mono);
     this->setStyleSheet(styleSheet);
-
-    // 设置对象名以便样式表识别
-    m_headerWidget->setObjectName("m_headerWidget");
-    m_titleLabel->setObjectName("m_titleLabel");
-
-    m_closeBtn->setObjectName("m_closeBtn");
-    m_maximizeBtn->setObjectName("m_maximizeBtn");
-    m_updateBtn->setObjectName("m_updateBtn");
-    m_clearBtn->setObjectName("m_clearBtn");
-    m_timeLabel->setObjectName("m_timeLabel");
 }
 
 void displayLogsText::_initConnections()
 {
-    connect(m_closeBtn, &QToolButton::clicked, this, &displayLogsText::close);
-
-    connect(m_maximizeBtn, &QToolButton::clicked, this, [=]() {
-        if (m_isMaximized) {
-            showNormal();
-            m_maximizeBtn->setText("□");
-            m_isMaximized = false;
-        } else {
-            showMaximized();
-            m_maximizeBtn->setText("❐");
-            m_isMaximized = true;
-        }
+    connect(m_closeBtn, &QToolButton::clicked, this, &displayLogsText::onCloseClicked);
+    connect(m_maximizeBtn, &QToolButton::clicked, this, &displayLogsText::onMaximizeClicked);
+    connect(m_updateBtn, &QPushButton::clicked, this, &displayLogsText::onRefreshClicked);
+    connect(m_clearBtn, &QPushButton::clicked, this, &displayLogsText::onClearClicked);
+    connect(m_autoScrollBtn, &QPushButton::clicked, this, [this]() {
+        m_autoScroll = !m_autoScroll;
+        m_autoScrollBtn->setText(m_autoScroll ? tr("自动滚动：开") : tr("自动滚动：关"));
+        if (m_autoScroll)
+            m_textBrowser->moveCursor(QTextCursor::End);
     });
+    connect(m_levelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &displayLogsText::onFilterChanged);
+    connect(m_searchEdit, &QLineEdit::textChanged,
+            this, &displayLogsText::onFilterChanged);
+}
 
-    connect(m_updateBtn, &QToolButton::clicked, this, &displayLogsText::_loadLogFile);
+void displayLogsText::slotShowAndReload()
+{
+    show();
+    raise();
+    activateWindow();
+    _loadLogFile();
+}
 
-    connect(m_clearBtn, &QToolButton::clicked, this, [=]() {
-        QString file_path = QCoreApplication::applicationDirPath() + "/log.txt";
-        QFile logFile(file_path);
-        if (logFile.open(QFile::WriteOnly | QFile::Truncate)) {
-            logFile.close();
-        }
-        m_textBrowser->clear();
-        QLOG_INFO() << "日志已清空";
-    });
+void displayLogsText::onRefreshClicked()
+{
+    _loadLogFile();
+}
+
+void displayLogsText::onClearClicked()
+{
+    QFile logFile(QCoreApplication::applicationDirPath() + "/log.txt");
+    if (logFile.open(QFile::WriteOnly | QFile::Truncate)) {
+        logFile.close();
+    }
+    m_rawLines.clear();
+    m_textBrowser->clear();
+    m_countLabel->setText(tr("共 0 条"));
+    m_timeLabel->clear();
+    QLOG_INFO() << "日志已清空";
+}
+
+void displayLogsText::onCloseClicked()
+{
+    close();
+}
+
+void displayLogsText::onMaximizeClicked()
+{
+    if (m_isMaximized) {
+        showNormal();
+        m_maximizeBtn->setText(QString::fromUtf8("□"));
+        m_isMaximized = false;
+    } else {
+        showMaximized();
+        m_maximizeBtn->setText(QString::fromUtf8("❐"));
+        m_isMaximized = true;
+    }
+}
+
+void displayLogsText::onFilterChanged()
+{
+    _renderLogs();
 }
 
 void displayLogsText::mousePressEvent(QMouseEvent *event)
@@ -302,7 +493,7 @@ void displayLogsText::mousePressEvent(QMouseEvent *event)
 
 void displayLogsText::mouseMoveEvent(QMouseEvent *event)
 {
-    if (event->buttons() & Qt::LeftButton) {
+    if ((event->buttons() & Qt::LeftButton) && !m_isMaximized) {
         QRect desktopRc = QApplication::desktop()->availableGeometry();
         QPoint curPoint = event->globalPos() - m_mouseStartPoint;
 
@@ -326,15 +517,14 @@ void displayLogsText::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setBrush(m_bgColor);
+    p.setBrush(QColor("#EEF5FB"));
     p.setPen(Qt::NoPen);
     p.drawRoundedRect(rect(), 8, 8);
 
-    // 绘制边框
     QPainterPath path;
-    path.addRoundedRect(rect(), 8, 8);
+    path.addRoundedRect(rect().adjusted(0, 0, -1, -1), 8, 8);
     p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(MEDICAL_GRAY_BORDER, 1));
+    p.setPen(QPen(QColor("#D6E4F0"), 1));
     p.drawPath(path);
 }
 
@@ -344,91 +534,144 @@ void displayLogsText::closeEvent(QCloseEvent *event)
     close();
 }
 
+QString displayLogsText::_logLevel(const QString &line)
+{
+    const QString trimmed = line.trimmed();
+    if (trimmed.startsWith(QStringLiteral("ERROR"), Qt::CaseInsensitive)
+            || trimmed.contains(QStringLiteral("FATAL"), Qt::CaseInsensitive))
+        return QStringLiteral("ERROR");
+    if (trimmed.startsWith(QStringLiteral("WARN"), Qt::CaseInsensitive))
+        return QStringLiteral("WARN");
+    if (trimmed.startsWith(QStringLiteral("DEBUG"), Qt::CaseInsensitive))
+        return QStringLiteral("DEBUG");
+    if (trimmed.startsWith(QStringLiteral("TRACE"), Qt::CaseInsensitive))
+        return QStringLiteral("TRACE");
+    if (trimmed.startsWith(QStringLiteral("INFO"), Qt::CaseInsensitive))
+        return QStringLiteral("INFO");
+    return QStringLiteral("OTHER");
+}
+
+bool displayLogsText::_levelVisible(const QString &level, const QString &filter)
+{
+    if (filter.isEmpty() || filter == QStringLiteral("ALL"))
+        return true;
+    return level.compare(filter, Qt::CaseInsensitive) == 0;
+}
+
 void displayLogsText::_loadLogFile()
 {
     m_textBrowser->clear();
     m_timeLabel->clear();
     m_progressBar->setValue(0);
-    m_progressBar->setTextVisible(false);
+    m_rawLines.clear();
 
-    QDateTime datetime = QDateTime::currentDateTime();
-    QString finder_file = datetime.toString("yyyyMMdd");
-    QString logPath = finder_file + "logs.txt";
+    // QsLog 按日期生成 <yyyyMMdd>logs.txt；若当天文件尚无内容则回退到最近一个日志文件
+    const QString logDir = QDir(QCoreApplication::applicationDirPath()).filePath(QString::fromLatin1(kLogRelDir));
+    QDir dir(logDir);
+    QString filePath = dir.filePath(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd"))
+                                    + QStringLiteral("logs.txt"));
+    QFile logFile(filePath);
+    if (!logFile.exists() || logFile.size() == 0) {
+        const QFileInfoList files = dir.entryInfoList(
+                    QStringList() << QStringLiteral("*logs.txt"),
+                    QDir::Files, QDir::Time);
+        if (!files.isEmpty()) {
+            filePath = files.first().absoluteFilePath();
+            logFile.setFileName(filePath);
+        }
+    }
 
-    QString file_path = QString("%1/%2")
-        .arg(QDir(QCoreApplication::applicationDirPath()).filePath("suoweiLogFile"))
-        .arg(logPath);
-
-    QFile logFile(file_path);
     if (!logFile.exists()) {
-        QLOG_ERROR() << "日志文件不存在:" << file_path;
-        m_textBrowser->append("<font color=\"#E81123\">[错误] 日志文件不存在: " + file_path + "</font>");
+        QLOG_ERROR() << "日志文件不存在:" << filePath;
+        m_textBrowser->append(QString::fromUtf8("<font color=\"#D64541\">[错误] 日志文件不存在: ")
+                              + filePath.toHtmlEscaped() + QStringLiteral("</font>"));
+        m_countLabel->setText(tr("共 0 条"));
         return;
     }
 
     if (!logFile.open(QIODevice::ReadOnly)) {
         QLOG_ERROR() << "读取LOG文件异常:" << logFile.errorString();
-        m_textBrowser->append("<font color=\"#E81123\">[错误] 无法读取日志文件: " + logFile.errorString() + "</font>");
+        m_textBrowser->append(QString::fromUtf8("<font color=\"#D64541\">[错误] 无法读取日志文件: ")
+                              + logFile.errorString().toHtmlEscaped() + QStringLiteral("</font>"));
+        m_countLabel->setText(tr("共 0 条"));
         return;
     }
 
     QElapsedTimer loadTimer;
     loadTimer.start();
 
-    QQueue<QString> logQueue;
     QTextStream out(&logFile);
     out.setCodec("UTF-8");
-
+    m_rawLines.reserve(2048);
     while (!out.atEnd()) {
-        logQueue.enqueue(out.readLine());
+        m_rawLines.append(out.readLine());
     }
-
-    int totalSize = logQueue.size();
-    int currentIndex = 0;
-
-    for (const QString &logStr : logQueue) {
-        _appendtextshow(logStr);
-        currentIndex++;
-
-        int progress = static_cast<int>((currentIndex * 100.0) / totalSize);
-        m_progressBar->setValue(progress);
-
-        // 每处理100条更新一次界面，避免界面卡死
-        if (currentIndex % 100 == 0) {
-            QApplication::processEvents();
-        }
-    }
-
-    QString loadTimeMsg = QString("加载完成 | 共 %1 条日志 | 耗时: %2 毫秒")
-        .arg(totalSize)
-        .arg(loadTimer.elapsed());
-    m_timeLabel->setText(loadTimeMsg);
-
-    m_progressBar->setValue(100);
-    m_progressBar->setTextVisible(false);
-
     logFile.close();
 
-    QLOG_INFO() << "日志加载完成，共" << totalSize << "条记录，耗时" << loadTimer.elapsed() << "毫秒";
+    _renderLogs();
+
+    m_timeLabel->setText(tr("加载 %1 条 | %2 ms | %3")
+                         .arg(m_rawLines.size())
+                         .arg(loadTimer.elapsed())
+                         .arg(QFileInfo(filePath).fileName()));
+    m_progressBar->setValue(100);
+
+    QLOG_INFO() << "日志加载完成，共" << m_rawLines.size() << "条记录，耗时" << loadTimer.elapsed() << "毫秒";
 }
 
-void displayLogsText::_appendtextshow(const QString logdata)
+void displayLogsText::_renderLogs()
 {
-    // 根据日志级别使用不同颜色
-    QString color = "#333333";
+    const QString levelFilter = m_levelCombo ? m_levelCombo->currentData().toString()
+                                             : QStringLiteral("ALL");
+    const QString keyword = m_searchEdit ? m_searchEdit->text().trimmed() : QString();
 
-    if (logdata.contains("ERROR", Qt::CaseInsensitive) ||
-        logdata.contains("FATAL", Qt::CaseInsensitive)) {
-        color = "#E81123";  // 错误红色
-    } else if (logdata.contains("WARN", Qt::CaseInsensitive)) {
-        color = "#FF8C00";  // 警告橙色
-    } else if (logdata.contains("DEBUG", Qt::CaseInsensitive)) {
-        color = "#2E8B57";  // 调试绿色
-    } else if (logdata.contains("TRACE", Qt::CaseInsensitive)) {
-        color = "#808080";  // 跟踪灰色
-    } else if (logdata.contains("INFO", Qt::CaseInsensitive)) {
-        color = MEDICAL_BLUE_PRIMARY.name();  // 信息蓝色
+    // 级别配色：高对比但不过饱和，便于长时间阅读
+    const QString cError = "#C62828";
+    const QString cWarn  = "#B26A00";
+    const QString cInfo  = "#1F5F8B";
+    const QString cDebug = "#2E7D5B";
+    const QString cTrace = "#7A8A99";
+    const QString cOther = "#2B4A63";
+
+    QString html;
+    html.reserve(m_rawLines.size() * 96);
+    html += QStringLiteral("<style>pre{margin:0;white-space:pre-wrap;word-wrap:break-word;}</style>");
+
+    int shown = 0;
+    for (const QString &line : m_rawLines) {
+        const QString level = _logLevel(line);
+        if (!_levelVisible(level, levelFilter))
+            continue;
+        if (!keyword.isEmpty() && !line.contains(keyword, Qt::CaseInsensitive))
+            continue;
+
+        QString color = cOther;
+        if (level == QStringLiteral("ERROR"))      color = cError;
+        else if (level == QStringLiteral("WARN"))  color = cWarn;
+        else if (level == QStringLiteral("INFO"))  color = cInfo;
+        else if (level == QStringLiteral("DEBUG")) color = cDebug;
+        else if (level == QStringLiteral("TRACE")) color = cTrace;
+
+        html += QStringLiteral("<pre><span style=\"color:%1;\">").arg(color);
+        html += line.toHtmlEscaped();
+        html += QStringLiteral("</span></pre>");
+        ++shown;
+    }
+    if (shown == 0) {
+        html += QStringLiteral("<pre><span style=\"color:#6B8AA5;\">")
+                + tr("没有匹配的日志记录").toHtmlEscaped()
+                + QStringLiteral("</span></pre>");
     }
 
-    m_textBrowser->append("<font color=\"" + color + "\">" + logdata.toHtmlEscaped() + "</font>");
+    m_textBrowser->setHtml(html);
+    if (m_autoScroll)
+        m_textBrowser->moveCursor(QTextCursor::End);
+
+    if (m_countLabel) {
+        const int total = m_rawLines.size();
+        if (shown == total)
+            m_countLabel->setText(tr("共 %1 条").arg(total));
+        else
+            m_countLabel->setText(tr("显示 %1 / 共 %2 条").arg(shown).arg(total));
+    }
 }

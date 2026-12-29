@@ -509,6 +509,9 @@ private:
 private:
     void updateConnectionUI(bool connected);
     void applyStatusBarStyle();
+    void styleStatusTriggers();
+    void startAlarmShake();
+    void stopAlarmShake();
     void applyConsumableChipStyle(QLabel* label, double percent, quint8 threshold);
     QString consumableChipCaption(int reagentIndex) const;
     QPixmap m_connectedIcon;
@@ -639,6 +642,11 @@ private:
     QIcon m_iconError{ICON_ERROR};
     QIcon m_iconReminder{ICON_REMINDER};
     QIcon* m_currentIcon = nullptr; // 内存占用8字节
+    QPropertyAnimation *m_alarmShakeAnim = nullptr;
+    QRect m_alarmBaseGeometry;
+    QTimer *m_alarmPulseTimer = nullptr;
+    int m_unreadErrorCount = 0;
+    bool m_alarmIsError = false;
 
 
     std::unique_ptr<QRCodeReader> m_readerCode;
