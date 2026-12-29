@@ -229,6 +229,7 @@ private:
     void parkStable(HitLane &lane);
     void stopAllStir();
     void beginBatch();
+    void applyStageCupEffect(int stage);
     void takeCommands(const QByteArrayList &cmds);
     int findCommand(quint8 index) const;
     void sendAt(int pos);

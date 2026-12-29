@@ -2868,12 +2868,29 @@ void HitTestRunner::sendAt(int pos)
     emit sendOrderList(one, QStringLiteral("HIT"));
 }
 
+void HitTestRunner::applyStageCupEffect(int stage)
+{
+    // 批动作结束时若该样本已被停止/取消，switch 里的“杯是否在通道内”状态更新不会执行，
+    // 需要先按已完成的阶段补齐，避免刚夹入通道的杯被漏弃、或已丢弃的杯被重复夹出。
+    if (stage == StageGripPpp || stage == StageGripMix) {
+        m_cupInChannel = true;
+    } else if (stage == StageThrowPpp || stage == StageThrowMix) {
+        markCupUsed();
+        m_cupInChannel = false;
+        setStir(false);
+    } else if (stage == StageReturnPpp) {
+        m_cupInChannel = false;
+        setStir(false);
+    }
+}
+
 void HitTestRunner::onBatchDone()
 {
     if (!m_running || m_offlineHeld)
         return;
     if (m_cancelRequested && m_stage != StageAbortThrow && m_stage != StageAbortHome
             && m_stage != StageHome) {
+        applyStageCupEffect(m_stage);
         fail(u8("用户取消"));
         return;
     }
@@ -2887,7 +2904,8 @@ void HitTestRunner::onBatchDone()
             && jobStopped(m_lanes.at(m_motionLane).jobIndex)
             && !m_stopThrowing && m_stage != StageAbortThrow
             && m_stage != StageAbortHome && m_stage != StageHome) {
-        // 当前批动作属于刚被停止的样本：动作已走完，丢弃后续步骤并清理。
+        // 当前批动作属于刚被停止的样本：动作已走完，先按阶段补齐杯状态再丢弃后续步骤。
+        applyStageCupEffect(m_stage);
         m_batch.clear();
         m_pos = -1;
         m_phase = PhaseIdle;
@@ -2936,6 +2954,7 @@ void HitTestRunner::onBatchDone()
             && !m_stopThrowing && m_stage != StageAbortThrow
             && m_stage != StageAbortHome && m_stage != StageHome;
     if (stopLane) {
+        applyStageCupEffect(m_stage);
         m_batch.clear();
         m_pos = -1;
         interceptStoppedMotionLane(true);
