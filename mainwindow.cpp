@@ -150,10 +150,18 @@ void setFocusTaskStatusText(QLabel *lab, const QString &text)
                        "border-radius:8px;padding:4px 10px;"
                        "font-family:'Microsoft YaHei';font-size:13px;}")
             .arg(bg).arg(fg).arg(border));
-    QFontMetrics fm(lab->font());
-    const int w = qMax(lab->width(), 220);
+    // 字体与 QSS 保持一致，用于计算所需宽度（13px 微软雅黑）
+    QFont measureFont(QStringLiteral("Microsoft YaHei"));
+    measureFont.setPixelSize(13);
+    QFontMetrics fm(measureFont);
+    const int maxWidth = 520;
+    const int contentWidth = fm.boundingRect(shown).width() + 26;
+    // 长文本按需加宽到 maxWidth，超长则自动换行
+    lab->setWordWrap(true);
+    lab->setMaximumWidth(maxWidth);
+    lab->setMinimumWidth(qMin(contentWidth, maxWidth));
     lab->setToolTip(shown);
-    lab->setText(fm.elidedText(shown, Qt::ElideRight, w - 20));
+    lab->setText(shown);
 }
 
 QLabel *ensureFocusTaskLabel(Ui::MainWindow *ui)
@@ -164,7 +172,7 @@ QLabel *ensureFocusTaskLabel(Ui::MainWindow *ui)
         lab->setObjectName(QStringLiteral("label_focusTask"));
         lab->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         lab->setMinimumWidth(220);
-        lab->setMaximumWidth(420);
+        lab->setMaximumWidth(520);
         lab->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
         lab->setAttribute(Qt::WA_StyledBackground, true);
         setFocusTaskStatusText(lab, QObject::tr("待机"));
