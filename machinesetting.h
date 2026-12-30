@@ -128,6 +128,7 @@ signals:
     void ModifyUsername(QString);
     void config_modul_temp(quint8 indexmodul, double modultemp);
     void hitTestEnabledChanged(bool enabled);
+    void qcTestEnabledChanged(bool enabled);
 
 public slots:
     void SetUserName(const QString user, const QString, bool vip);

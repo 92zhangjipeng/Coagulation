@@ -1245,6 +1245,9 @@ void MachineSetting::installParameterHints()
     const QString hitTip = gtr(u8"打开后主界面显示 HIT 按钮；关掉（默认）就隐藏，不能进入 HIT 界面。");
     tip(ui->checkBox_HitTest, nullptr, hitTip);
 
+    const QString qcTip = gtr(u8"打开后主界面显示质控按钮；关掉（默认）就隐藏，不能进入质控界面。");
+    tip(ui->checkBox_QcTest, nullptr, qcTip);
+
     ui->checkBox_suck_offset->setText(gtr(u8"吸样前先吸空气"));
     const QString airFirstTip = gtr(u8"勾选后，吸血样前先吸一段空气，把针管里上次留下的液体隔开。保存仪器配置时写到主板。\n以前叫「校准吸样」，容易看成校准坐标。");
     tip(ui->checkBox_suck_offset, nullptr, airFirstTip);

@@ -924,6 +924,7 @@ void MachineSetting::initSheet()
     GlobalData::QCheckboxSheet(ui->checkBox_UesSecondReagentHole,tr("启用预留试剂位置"));
     GlobalData::QCheckboxSheet(ui->checkBox_catchcups, tr("开机智能弃杯"));
     GlobalData::QCheckboxSheet(ui->checkBox_HitTest, tr("启用HIT测试"));
+    GlobalData::QCheckboxSheet(ui->checkBox_QcTest, tr("启用质控"));
 
     QVector<QCheckBox*> checkboxList = {
                     ui->Channel_State_1,
@@ -1163,6 +1164,10 @@ void MachineSetting::initSettinggeneralParameters()
     bool bbootCathCups = ini.rConfigPara(INITGRABCUPS).toBool();
     ui->checkBox_catchcups->setChecked(bbootCathCups);
     ui->checkBox_HitTest->setChecked(ini.rConfigPara(ENABLEHITTEST).toBool());
+    {
+        const QVariant qcCfg = ini.rConfigPara(ENABLEQCTEST);
+        ui->checkBox_QcTest->setChecked(qcCfg.isValid() ? qcCfg.toBool() : true);
+    }
 
 
     ui->checkBox_Recapture->setChecked(ini.rConfigPara(REPEATGRABCUP).toBool());//抓手重抓
@@ -2809,16 +2814,19 @@ void MachineSetting::sendmainbordBasicPara()
 	bool rightReagent = ui->checkBox_UesSecondReagentHole->isChecked();
 	bool initcatchcups = ui->checkBox_catchcups->isChecked();
 	bool hitTestEnabled = ui->checkBox_HitTest->isChecked();
+	bool qcTestEnabled = ui->checkBox_QcTest->isChecked();
     QVariantMap configs = {
             {FIRSTSUCKAIRS, ui->checkBox_suck_offset->isChecked()}, //吸样校准
             {SCANCODEBAR, scanbar }, //使用条形码
             {USINGASIDEREAGENTLOC, rightReagent },//启用预留试剂位
             {INITGRABCUPS, initcatchcups }, //开机智能弃杯：调光时才自动丢杯
-            {ENABLEHITTEST, hitTestEnabled } //启用HIT测试：主界面显示/隐藏HIT按钮
+            {ENABLEHITTEST, hitTestEnabled }, //启用HIT测试：主界面显示/隐藏HIT按钮
+            {ENABLEQCTEST, qcTestEnabled } //启用质控：主界面显示/隐藏质控按钮
 
     };
     INI_File().wBatchConfigPara(configs);
     emit hitTestEnabledChanged(hitTestEnabled);
+    emit qcTestEnabledChanged(qcTestEnabled);
 
     // 通道开关：与基础参数一起保存时才落配置、更新运行状态并通知测试界面
     QList<QCheckBox*> checkbox_chn_list = ui->usechannel->findChildren<QCheckBox*>();

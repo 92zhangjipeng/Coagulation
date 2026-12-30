@@ -335,6 +335,7 @@ SOURCES += \
     LIS/lismessage.cpp \
     LIS/lisbridge.cpp \
     LIS/lissettingspage.cpp \
+    LIS/lisipedit.cpp \
     pumppositionmanager.cpp \
     dilag/parameterdialog.cpp \
     LIS/curveimagegenerator.cpp \
@@ -354,6 +355,8 @@ HEADERS += \
     graphplot.h \
     qcchartpage.h \
     hitpage.h \
+    hitnegativeref.h \
+    hitreagentstock.h \
     hittestrunner.h \
     qcstartaction.h \
     result.h \
@@ -498,6 +501,7 @@ HEADERS += \
     LIS/lismessage.h \
     LIS/lisbridge.h \
     LIS/lissettingspage.h \
+    LIS/lisipedit.h \
     pumppositionmanager.h \
     dilag/parameterdialog.h \
     LIS/curveimagegenerator.h \
