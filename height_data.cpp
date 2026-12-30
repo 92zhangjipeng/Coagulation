@@ -11,6 +11,17 @@
 #include <QStyledItemDelegate>
 #include <QFile>
 #include <QMenu>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
+#include <QPushButton>
+#include <QLabel>
+#include <QLineEdit>
+#include <QHeaderView>
+#include <QFrame>
+#include <QPainter>
+#include <QPen>
 #include <algorithm>
 #include "crc/include/vld.h"
 #include <QCoreApplication>
@@ -42,6 +53,59 @@ namespace MedicalTableColors {
     const QString BORDER_FOCUS = "#5BB8E8";   // 聚焦边框色
 }
 
+namespace {
+// 复查行外框绘制层：透明覆盖在表格 viewport 上，仅在复查行外侧绘制蓝色圆角框
+class RecheckRowFrameOverlay : public QWidget
+{
+public:
+    explicit RecheckRowFrameOverlay(QTableWidget *table)
+        : QWidget(table ? table->viewport() : nullptr)
+        , m_table(table)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setAttribute(Qt::WA_TranslucentBackground);
+        setFocusPolicy(Qt::NoFocus);
+    }
+
+    void refresh()
+    {
+        if (!m_table || !m_table->viewport())
+            return;
+        setGeometry(m_table->viewport()->rect());
+        raise();
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        if (!m_table)
+            return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setBrush(Qt::NoBrush);
+        const QRect visibleRect = rect();
+        const QPen pen(QColor(41, 128, 185), 2);
+        for (int row = 0; row < m_table->rowCount(); ++row) {
+            QTableWidgetItem *item = m_table->item(row, SAMLPE_NAME);
+            if (!item || !item->data(RoleFollowUp).toBool())
+                continue;
+            const int y = m_table->rowViewportPosition(row);
+            const int h = m_table->rowHeight(row);
+            if (h <= 0 || y + h <= 0 || y >= visibleRect.height())
+                continue;
+            painter.setPen(pen);
+            const QRect frame(1, y + 1, qMax(0, visibleRect.width() - 3), qMax(0, h - 2));
+            painter.drawRoundedRect(frame, 5, 5);
+        }
+    }
+
+private:
+    QTableWidget *m_table = nullptr;
+};
+}
+
 Height_Data::Height_Data(QWidget *parent) : QWidget(parent),
     ui(new Ui::Height_Data)
     ,m_Barcodestr("")
@@ -63,6 +127,31 @@ Height_Data::Height_Data(QWidget *parent) : QWidget(parent),
 
     // 初始化自定义标题栏
     initCustomTitleBar();
+
+    // 任务列表整体布局留白与面板样式
+    if (ui->verticalLayout) {
+        ui->verticalLayout->setContentsMargins(10, 8, 10, 10);
+        ui->verticalLayout->setSpacing(8);
+    }
+    if (ui->horizontalLayout_3) {
+        ui->horizontalLayout_3->setSpacing(10);
+        ui->horizontalLayout_3->setContentsMargins(10, 0, 10, 0);
+    }
+    if (ui->horizontalLayout) {
+        ui->horizontalLayout->setSpacing(10);
+        ui->horizontalLayout->setContentsMargins(12, 6, 12, 6);
+    }
+    if (ui->widget) {
+        ui->widget->setMinimumHeight(64);
+        ui->widget->setStyleSheet(
+            "QWidget#widget { background-color:#FFFFFF; border:1px solid #B8D9E6;"
+            " border-radius:8px; }");
+    }
+    if (ui->widget_TestHeighModel) {
+        ui->widget_TestHeighModel->setStyleSheet(
+            "QWidget#widget_TestHeighModel { background-color:#F2F9FC; border:1px solid #D4EAF5;"
+            " border-radius:6px; }");
+    }
 
     setWindowTitle(tr("任务列表"));
     this->setMinimumWidth(800);
@@ -87,44 +176,117 @@ Height_Data::Height_Data(QWidget *parent) : QWidget(parent),
 
     ui->Sample_Data_tablewidget->setContextMenuPolicy(Qt::CustomContextMenu);
 
-    GlobalData::QCheckboxSheet(ui->checkBox_wholeblood,tr("全血模式"));
-    GlobalData::QCheckboxSheet(ui->checkBox_plasma,tr("血浆模式"));
+    GlobalData::QCheckboxSheet(ui->checkBox_wholeblood, tr("全血模式"));
+    GlobalData::QCheckboxSheet(ui->checkBox_plasma, tr("血浆模式"));
 
-    // 急诊优先：与模式勾选同区，开测时 SortemergencyattheTop 置顶
-    if (ui->checkBox_plasma && ui->checkBox_plasma->parentWidget()) {
-        m_checkBoxEmergency = new QCheckBox(tr("急诊优先"), ui->checkBox_plasma->parentWidget());
-        m_checkBoxEmergency->setMinimumHeight(30);
-        if (auto *layout = qobject_cast<QVBoxLayout*>(ui->checkBox_plasma->parentWidget()->layout())) {
-            layout->addWidget(m_checkBoxEmergency);
+    // 模式区改为横向排列：全血模式 / 血浆模式 / 急诊优先
+    if (ui->widget_TestHeighModel) {
+        QLayout *oldModeLayout = ui->widget_TestHeighModel->layout();
+        if (oldModeLayout) {
+            while (QLayoutItem *it = oldModeLayout->takeAt(0))
+                delete it;
+            delete oldModeLayout;
         }
-        GlobalData::QCheckboxSheet(m_checkBoxEmergency, tr("急诊优先"));
-        m_checkBoxEmergency->setToolTip(tr(
-            "勾选：把当前选中行标为急诊（没有选中则标全部行）。\n"
-            "取消勾选：按同样范围取消急诊。\n"
-            "开测时急诊样本插到待吸队列最前；测试中再加急诊也会插队。"));
-        connect(m_checkBoxEmergency, &QCheckBox::toggled, this, [this](bool on) {
-            applyEmergencyToSelectedOrAll(on);
-        });
+        QHBoxLayout *modeLayout = new QHBoxLayout(ui->widget_TestHeighModel);
+        modeLayout->setSpacing(14);
+        modeLayout->setContentsMargins(12, 4, 12, 4);
+        modeLayout->addWidget(ui->checkBox_wholeblood);
+        modeLayout->addWidget(ui->checkBox_plasma);
+        m_checkBoxEmergency = new QCheckBox(tr("急诊优先"), ui->widget_TestHeighModel);
+        m_checkBoxEmergency->setMinimumHeight(30);
+        modeLayout->addWidget(m_checkBoxEmergency);
+        ui->widget_TestHeighModel->setMinimumWidth(0);
+    } else {
+        m_checkBoxEmergency = new QCheckBox(tr("急诊优先"), ui->widget);
+    }
+    GlobalData::QCheckboxSheet(m_checkBoxEmergency, tr("急诊优先"));
+    m_checkBoxEmergency->setToolTip(tr(
+        "勾选：把当前选中行标为急诊（没有选中则标全部行）。\n"
+        "取消勾选：按同样范围取消急诊。\n"
+        "开测时急诊样本插到待吸队列最前；测试中再加急诊也会插队。"));
+    connect(m_checkBoxEmergency, &QCheckBox::toggled, this, [this](bool on) {
+        applyEmergencyToSelectedOrAll(on);
+    });
+
+    // 复查按钮：弹出当天已完成样本的树形选择框（程序化创建，避免依赖 ui 文件重新生成）
+    m_toolButtonRecheck = new QToolButton(ui->widget);
+    m_toolButtonRecheck->setObjectName("toolButton_recheck");
+    m_toolButtonRecheck->setText(tr("复查"));
+    m_toolButtonRecheck->setToolTip(tr("选择当天已完成测试的样本及项目，添加复查任务"));
+
+    // 统一按钮文案、尺寸与主次样式
+    struct TaskButtonCfg {
+        QToolButton *btn;
+        QString text;
+        QString style;
+    };
+    const QString primaryQss =
+        "QToolButton { border:1px solid #3A86A8; background-color:#3A86A8; color:#FFFFFF;"
+        " border-radius:8px; padding:0 18px; font:14px '微软雅黑'; }"
+        "QToolButton:hover { background-color:#2E7AA0; border-color:#2E7AA0; }"
+        "QToolButton:pressed { background-color:#256784; border-color:#256784; }"
+        "QToolButton:disabled { background-color:#B0D4E8; border-color:#B0D4E8; color:#6A8EAE; }";
+    const QString secondaryQss =
+        "QToolButton { border:1px solid #C5E0F2; background-color:#EAF4FB; color:#1A5A8C;"
+        " border-radius:8px; padding:0 16px; font:14px '微软雅黑'; }"
+        "QToolButton:hover { background-color:#D6EAF8; border-color:#8EC8EE; }"
+        "QToolButton:pressed { background-color:#C0DDF0; border-color:#7EC8F0; }"
+        "QToolButton:disabled { background-color:#F2F6FA; border-color:#D5E3EE; color:#9FB6C8; }";
+    const QString dangerQss =
+        "QToolButton { border:1px solid #F2C4BE; background-color:#FEF5F4; color:#C0392B;"
+        " border-radius:8px; padding:0 16px; font:14px '微软雅黑'; }"
+        "QToolButton:hover { background-color:#FDE4E1; border-color:#E6A9A1; color:#A93226; }"
+        "QToolButton:pressed { background-color:#FADBD8; border-color:#C0392B; }";
+    const QString recheckQss =
+        "QToolButton { border:1px solid #17A2B8; background-color:#17A2B8; color:#FFFFFF;"
+        " border-radius:8px; padding:0 18px; font:bold 14px '微软雅黑'; }"
+        "QToolButton:hover { background-color:#138496; border-color:#138496; }"
+        "QToolButton:pressed { background-color:#117A8B; border-color:#117A8B; }";
+
+    const QList<TaskButtonCfg> buttonCfgs = {
+        { ui->toolButtonbatchAddTask,    tr("批量添加"), secondaryQss },
+        { ui->toolButton_Delete_sel_item, tr("删除选中"), dangerQss },
+        { ui->AddTask,                   tr("添加任务"), primaryQss },
+        { m_toolButtonRecheck,           tr("复查"),     recheckQss },
+        { ui->toolButton_Cancel,         tr("取消"),     secondaryQss },
+        { ui->toolButton_ok,             tr("确定"),     primaryQss }
+    };
+    for (const TaskButtonCfg &cfg : buttonCfgs) {
+        if (!cfg.btn)
+            continue;
+        cfg.btn->setText(cfg.text);
+        cfg.btn->setStyleSheet(cfg.style);
+        cfg.btn->setFixedHeight(42);
+        cfg.btn->setMinimumWidth(100);
+        cfg.btn->setIconSize(QSize(20, 20));
+        cfg.btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        cfg.btn->setCursor(Qt::PointingHandCursor);
     }
 
-    QString toolBtnQss;
-    QFile styleFileToolBtn(":/Picture/SetPng/wholeToolButton.qss");
-    if(styleFileToolBtn.open(QIODevice::ReadOnly)) {
-          toolBtnQss = QLatin1String(styleFileToolBtn.readAll());
-          styleFileToolBtn.close();
-    }
-    QHash<QToolButton*, QString> toolButtonList = {
-         {ui->toolButton_Delete_sel_item,    tr("删除选中")},
-         {ui->AddTask, tr("添加任务")},
-         {ui->toolButton_ok, tr("确定")},
-         {ui->toolButton_Cancel, tr("取消")},
-         {ui->toolButtonbatchAddTask,tr("批量添加")}
-    };
-    for (auto it = toolButtonList.cbegin(); it != toolButtonList.cend(); ++it) {
-         QToolButton* toolbutton = it.key();
-         QString text = it.value();
-         toolbutton->setStyleSheet(toolBtnQss);
-         toolbutton->setText(text);
+    // 重新排列底部操作栏：左侧模式区，右侧按 批量/删除 | 添加/复查 | 取消/确定 分组
+    if (ui->horizontalLayout) {
+        while (QLayoutItem *item = ui->horizontalLayout->takeAt(0))
+            delete item;
+        ui->horizontalLayout->setContentsMargins(14, 8, 14, 8);
+        ui->horizontalLayout->setSpacing(10);
+
+        auto makeSeparator = [this]() {
+            QFrame *line = new QFrame(ui->widget);
+            line->setFixedSize(1, 26);
+            line->setStyleSheet("background-color:#D4EAF5; border:none;");
+            return line;
+        };
+
+        ui->horizontalLayout->addWidget(ui->widget_TestHeighModel, 0, Qt::AlignVCenter);
+        ui->horizontalLayout->addStretch(1);
+        ui->horizontalLayout->addWidget(ui->toolButtonbatchAddTask, 0, Qt::AlignVCenter);
+        ui->horizontalLayout->addWidget(ui->toolButton_Delete_sel_item, 0, Qt::AlignVCenter);
+        ui->horizontalLayout->addWidget(makeSeparator(), 0, Qt::AlignVCenter);
+        ui->horizontalLayout->addWidget(ui->AddTask, 0, Qt::AlignVCenter);
+        ui->horizontalLayout->addWidget(m_toolButtonRecheck, 0, Qt::AlignVCenter);
+        ui->horizontalLayout->addWidget(makeSeparator(), 0, Qt::AlignVCenter);
+        ui->horizontalLayout->addWidget(ui->toolButton_Cancel, 0, Qt::AlignVCenter);
+        ui->horizontalLayout->addWidget(ui->toolButton_ok, 0, Qt::AlignVCenter);
     }
 
 }
@@ -160,6 +322,7 @@ void Height_Data::showEvent(QShowEvent *event)
             Q_EMIT reminderPPPandPRPputHole(static_cast<quint8>(hole));
         }
     }
+    refreshRecheckFrames();
 }
 
 
@@ -265,6 +428,12 @@ void Height_Data::initcreat()
     {
         batchAddTask();
     });
+
+    if (m_toolButtonRecheck) {
+        connect(m_toolButtonRecheck, &QToolButton::clicked, this, [this]() {
+            showRecheckSelectDialog();
+        });
+    }
 
     if(!m_threadaddsample)
     {
@@ -390,14 +559,20 @@ void Height_Data::adjustTableColumnWidths()
     QTableWidget *table = ui->Sample_Data_tablewidget;
     if (!table) return;
 
-    table->horizontalHeader()->setSectionResizeMode(CHECK_ROW, QHeaderView::ResizeToContents);
-    table->horizontalHeader()->setSectionResizeMode(SAMLPE_NAME, QHeaderView::Stretch);
-    table->horizontalHeader()->setSectionResizeMode(HEIGHT_DATA, QHeaderView::Stretch);
-    table->horizontalHeader()->setSectionResizeMode(RICHBLOOD_HOLE, QHeaderView::Stretch);
-    table->horizontalHeader()->setSectionResizeMode(PROJECT_ITEM, QHeaderView::Stretch);
-    table->horizontalHeader()->setSectionResizeMode(BARCODE, QHeaderView::Stretch);
-    table->horizontalHeader()->resizeSection(CHECK_ROW, 50);
-    table->horizontalHeader()->update();
+    QHeaderView *header = table->horizontalHeader();
+    header->setStretchLastSection(false);
+    header->setSectionResizeMode(CHECK_ROW, QHeaderView::Fixed);
+    header->resizeSection(CHECK_ROW, 56);
+    header->setSectionResizeMode(SAMLPE_NAME, QHeaderView::Fixed);
+    header->resizeSection(SAMLPE_NAME, 190);
+    header->setSectionResizeMode(HEIGHT_DATA, QHeaderView::Fixed);
+    header->resizeSection(HEIGHT_DATA, 150);
+    header->setSectionResizeMode(RICHBLOOD_HOLE, QHeaderView::Fixed);
+    header->resizeSection(RICHBLOOD_HOLE, 130);
+    header->setSectionResizeMode(BARCODE, QHeaderView::Fixed);
+    header->resizeSection(BARCODE, 180);
+    header->setSectionResizeMode(PROJECT_ITEM, QHeaderView::Stretch);
+    header->update();
     table->update();
 }
 void Height_Data::closeEvent(QCloseEvent *event)
@@ -413,6 +588,14 @@ void Height_Data::closeEvent(QCloseEvent *event)
 
 bool Height_Data::eventFilter(QObject *obj, QEvent *event)
 {
+    if (ui && ui->Sample_Data_tablewidget && ui->Sample_Data_tablewidget->viewport()
+            && obj == ui->Sample_Data_tablewidget->viewport()) {
+        if (event->type() == QEvent::Resize) {
+            refreshRecheckFrames();
+        }
+        return QWidget::eventFilter(obj, event);
+    }
+
      // 1. 全局屏蔽 SpinBox / ComboBox 的滚轮事件
      if (event->type() == QEvent::Wheel &&
          (obj->inherits("QAbstractSpinBox") || obj->inherits("QComboBox")))
@@ -530,10 +713,10 @@ void Height_Data::InitTablewidget()
 
     // 启用垂直表头并设置行号
     ui->Sample_Data_tablewidget->verticalHeader()->setVisible(true);
-    ui->Sample_Data_tablewidget->verticalHeader()->setDefaultSectionSize(60);
+    ui->Sample_Data_tablewidget->verticalHeader()->setDefaultSectionSize(56);
 
     // 设置行号列的宽度
-    ui->Sample_Data_tablewidget->verticalHeader()->setFixedWidth(50);
+    ui->Sample_Data_tablewidget->verticalHeader()->setFixedWidth(44);
     ui->Sample_Data_tablewidget->verticalHeader()->setDefaultAlignment(Qt::AlignCenter);
     // 设置行号字体样式
     QFont headerFont;
@@ -541,36 +724,42 @@ void Height_Data::InitTablewidget()
     headerFont.setFamily("Microsoft YaHei");
     ui->Sample_Data_tablewidget->verticalHeader()->setFont(headerFont);
 
-    // 设置行号背景色（可选）
+    // 设置行号背景色（淡化，突出数据区域）
     ui->Sample_Data_tablewidget->verticalHeader()->setStyleSheet(
         "QHeaderView::section {"
-        "   background-color: #E8F4FD;"
-        "   color: #2C5F8A;"
+        "   background-color: #F2F9FC;"
+        "   color: #5B87A6;"
+        "   font-family: 'Microsoft YaHei';"
+        "   font-size: 13px;"
         "   font-weight: bold;"
         "   border: none;"
         "   border-right: 1px solid #D4EAF5;"
+        "   border-bottom: 1px solid #E3F1FA;"
         "   padding: 0px;"
-        "   text-align: center;"
         "}"
     );
 
     ui->Sample_Data_tablewidget->horizontalHeader()->setFont(headerFont);
-    ui->Sample_Data_tablewidget->horizontalHeader()->setStretchLastSection(true);
+    ui->Sample_Data_tablewidget->horizontalHeader()->setDefaultAlignment(Qt::AlignCenter);
+    ui->Sample_Data_tablewidget->horizontalHeader()->setHighlightSections(false);
+    ui->Sample_Data_tablewidget->horizontalHeader()->setStretchLastSection(false);
     ui->Sample_Data_tablewidget->setFrameShape(QFrame::NoFrame);
     ui->Sample_Data_tablewidget->setShowGrid(false);
+    ui->Sample_Data_tablewidget->setWordWrap(false);
+    ui->Sample_Data_tablewidget->setMouseTracking(true);
 
     ui->Sample_Data_tablewidget->setSelectionMode(QAbstractItemView::ExtendedSelection);
     ui->Sample_Data_tablewidget->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->Sample_Data_tablewidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    ui->Sample_Data_tablewidget->verticalHeader()->setDefaultSectionSize(60);
+    ui->Sample_Data_tablewidget->verticalHeader()->setDefaultSectionSize(56);
     ui->Sample_Data_tablewidget->horizontalHeader()->setDefaultSectionSize(30);
     ui->Sample_Data_tablewidget->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed); // 固定高度
     adjustTableColumnWidths();
-    ui->Sample_Data_tablewidget->horizontalHeader()->setFixedHeight(45);
+    ui->Sample_Data_tablewidget->horizontalHeader()->setFixedHeight(42);
     ui->Sample_Data_tablewidget->setAlternatingRowColors(true);
 
     QFont tableFont;
-    tableFont.setPointSize(14);
+    tableFont.setPixelSize(14);
     tableFont.setFamily("Microsoft YaHei");
     ui->Sample_Data_tablewidget->setFont(tableFont);
     // 应用医疗主题样式
@@ -584,6 +773,20 @@ void Height_Data::InitTablewidget()
     connect(ui->Sample_Data_tablewidget, SIGNAL(cellClicked(int,int)), this, SLOT(tableItemClicked(int,int)));
     connect(ui->Sample_Data_tablewidget->horizontalHeader(), SIGNAL(sectionClicked(int)), this, SLOT(sortByColumn(int)));
     connect(ui->Sample_Data_tablewidget, SIGNAL(customContextMenuRequested(QPoint)), this, SLOT(on_Sample_Data_tablewidget_customContextMenuRequested(QPoint)));
+    connect(ui->Sample_Data_tablewidget->verticalScrollBar(), &QScrollBar::valueChanged,
+            this, [this](int) { refreshRecheckFrames(); });
+    connect(ui->Sample_Data_tablewidget->horizontalScrollBar(), &QScrollBar::valueChanged,
+            this, [this](int) { refreshRecheckFrames(); });
+    if (ui->Sample_Data_tablewidget->viewport()) {
+        ui->Sample_Data_tablewidget->viewport()->installEventFilter(this);
+    }
+    m_recheckFrameOverlay = new RecheckRowFrameOverlay(ui->Sample_Data_tablewidget);
+    m_emptyHint = new QLabel(tr("暂无待测样本\n点击下方“添加任务”或“复查”添加样本"),
+                             ui->Sample_Data_tablewidget->viewport());
+    m_emptyHint->setAlignment(Qt::AlignCenter);
+    m_emptyHint->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_emptyHint->setStyleSheet(
+        "QLabel { color:#7FA8C4; font-family:'微软雅黑'; font-size:16px; background:transparent; }");
     updateTableHeaderText();
     return;
 }
@@ -594,42 +797,40 @@ QString Height_Data::getMedicalTableStyle() const
     static const QString kStyle = QString(
         "QTableWidget {"
         "   background-color: %1;"
-        "   border: none;"
+        "   alternate-background-color: #F7FBFE;"
+        "   border: 1px solid #B8D9E6;"
         "   border-radius: 8px;"
-        "   gridline-color: %2;"
+        "   gridline-color: transparent;"
         "   outline: 0px;"
+        "   selection-background-color: #CFE8F7;"
+        "   selection-color: #0D3F66;"
         "}"
         "QTableWidget::item {"
-        "   padding: 2px;"
-        "   border-bottom: 1px solid %2;"
-        "   border-right: none;"
-        "   font-size: 14px;"           // 添加这一行，调整字体大小
-        "   font-family: 'Microsoft YaHei';"  // 可选，设置字体
+        "   padding: 4px 6px;"
+        "   border-bottom: 1px solid #E3F1FA;"
+        "   font-size: 14px;"
+        "   font-family: 'Microsoft YaHei';"
+        "   color: #1A4D6B;"
         "}"
         "QTableWidget::item:hover {"
-        "   background-color: %3;"
-        "   color: #2C5F8A;"
+        "   background-color: #EAF5FC;"
+        "   color: #1A4D6B;"
         "}"
         "QTableWidget::item:selected {"
-        "   background-color: %4;"
-        "   color: #FFFFFF;"
+        "   background-color: #CFE8F7;"
+        "   color: #0D3F66;"
         "}"
         "QTableWidget::item:selected:hover {"
-        "   background-color: %5;"
-        "}"
-        "QTableWidget::item:!selected:hover {"
-        "   background-color: %3;"
+        "   background-color: #BCE0F5;"
+        "   color: #0D3F66;"
         "}"
         "QTableCornerButton::section {"
-        "   background-color: %6;"
+        "   background-color: %2;"
         "   border: none;"
-        "   border-radius: 0px;"
+        "   border-right: 1px solid #D4EAF5;"
+        "   border-bottom: 1px solid #D4EAF5;"
         "}"
     ).arg(MedicalTableColors::TABLE_BG,
-          MedicalTableColors::GRID_COLOR,
-          MedicalTableColors::ROW_HOVER,
-          MedicalTableColors::ROW_SELECTED,
-          MedicalTableColors::ROW_SELECTED_HOVER,
           MedicalTableColors::HEADER_BG);
     return kStyle;
 }
@@ -637,12 +838,17 @@ QString Height_Data::getMedicalTableStyle() const
 QString Height_Data::getMedicalHeaderStyle() const
 {
     static const QString kStyle = QString(
+        "QHeaderView {"
+        "   background-color: %1;"
+        "   border: none;"
+        "}"
         "QHeaderView::section {"
         "   background-color: %1;"
         "   color: %2;"
-        "   font: 14pt 'Microsoft YaHei';"
+        "   font-family: 'Microsoft YaHei';"
+        "   font-size: 14px;"
         "   font-weight: bold;"
-        "   padding: 10px;"
+        "   padding: 8px 6px;"
         "   border: none;"
         "   border-right: 1px solid %3;"
         "   border-bottom: 2px solid #7EC8F0;"
@@ -651,18 +857,13 @@ QString Height_Data::getMedicalHeaderStyle() const
         "   border-right: none;"
         "}"
         "QHeaderView::section:hover {"
-        "   background-color: #D4EAF5;"
-        "}"
-        "QHeaderView {"
-        "   background-color: %1;"
-        "   border: none;"
+        "   background-color: #D9EEFA;"
         "}"
     ).arg(MedicalTableColors::HEADER_BG,
           MedicalTableColors::HEADER_TEXT,
           MedicalTableColors::GRID_COLOR);
     return kStyle;
 }
-
 QString Height_Data::getMedicalScrollBarStyle() const
 {
     static const QString kStyle = QString(
@@ -1159,6 +1360,7 @@ void Height_Data::setRowRecheck(int row, bool on)
     }
     item->setData(RoleFollowUp, on);
     applySampleRowMarks(row);
+    refreshRecheckFrames();
 }
 
 void Height_Data::applyEmergencyToSelectedOrAll(bool on)
@@ -1254,6 +1456,532 @@ bool Height_Data::validateSelectedRowsForSave(const QList<int> &selectedRows)
         }
     }
     return true;
+}
+
+
+void Height_Data::refreshRecheckFrames()
+{
+    if (!ui || !ui->Sample_Data_tablewidget)
+        return;
+    if (auto *overlay = static_cast<RecheckRowFrameOverlay*>(m_recheckFrameOverlay))
+        overlay->refresh();
+    if (m_emptyHint && ui->Sample_Data_tablewidget->viewport()) {
+        const bool empty = (ui->Sample_Data_tablewidget->rowCount() == 0);
+        m_emptyHint->setGeometry(ui->Sample_Data_tablewidget->viewport()->rect());
+        m_emptyHint->setVisible(empty);
+        if (empty)
+            m_emptyHint->raise();
+    }
+}
+
+int Height_Data::addRecheckTestSample(const QString &sampleId, const QString &projectText, const QString &barcode)
+{
+    if (!ui || !ui->Sample_Data_tablewidget)
+        return -1;
+
+    const bool isWholeBloodMode = INI_File().GetWholeBloodModel();
+
+    QStringList availableHoleList;
+    if (!hasAvailableSampleHole(availableHoleList)) {
+        CustomMessageBox::warning(this, tr("添加复查样本失败"), tr("血样孔已占满，无可用加样位置!"));
+        return -1;
+    }
+
+    QTableWidget *sampleTable = ui->Sample_Data_tablewidget;
+    const int currentRow = sampleTable->rowCount();
+    try {
+        sampleTable->insertRow(currentRow);
+
+        QTableWidgetItem *headerItem = new QTableWidgetItem(QString::number(currentRow + 1));
+        sampleTable->setVerticalHeaderItem(currentRow, headerItem);
+
+        if (!addCheckBoxToRow(sampleTable, currentRow))
+            throw std::runtime_error("添加复选框失败");
+        if (!addSampleIdToRow(sampleTable, currentRow, sampleId, isWholeBloodMode))
+            throw std::runtime_error("添加样本号失败");
+
+        // 先标记复查行，再写入项目（项目列会按复查规则校验可复查性）
+        setRowRecheck(currentRow, true);
+        SetColumnText(currentRow, PROJECT_ITEM, projectText);
+
+        const double heightValue = calculateHeightValue(isWholeBloodMode, 0.0);
+        if (!addHeightValueToRow(sampleTable, currentRow, heightValue, isWholeBloodMode))
+            throw std::runtime_error("添加测高值失败");
+
+        const int selectedHole = selectDefaultHole(availableHoleList);
+        if (!addHoleSelectorToRow(sampleTable, currentRow, sampleId, availableHoleList, selectedHole))
+            throw std::runtime_error("添加孔号选择器失败");
+
+        if (!addBarcodeToRow(sampleTable, currentRow, barcode))
+            throw std::runtime_error("添加条码失败");
+
+        recordSampleData(sampleId, selectedHole);
+        sampleTable->scrollToBottom();
+        refreshRecheckFrames();
+
+        QLOG_DEBUG() << "成功添加复查样本:" << sampleId << "项目:" << projectText << "孔号:" << selectedHole;
+    } catch (const std::exception &e) {
+        QLOG_ERROR() << "addRecheckTestSample 异常:" << e.what();
+        if (currentRow < sampleTable->rowCount())
+            sampleTable->removeRow(currentRow);
+        refreshRecheckFrames();
+        return -1;
+    }
+    return currentRow;
+}
+
+void Height_Data::showRecheckSelectDialog()
+{
+    auto *db = FullyAutomatedPlatelets::pinstancesqlData();
+    if (!db) {
+        CustomMessageBox::warning(this, tr("复查"), tr("数据库未初始化"));
+        return;
+    }
+
+    QVector<QSharedPointer<PatientInformationStu>> todayRows;
+    if (!db->getOneDayTestResultData(GlobalData::ObatinCreatSampleTime(), todayRows) || todayRows.isEmpty()) {
+        CustomMessageBox::information(this, tr("复查"), tr("当天没有已完成测试的样本。"));
+        return;
+    }
+
+    struct RecheckCandidate {
+        QString sampleId;
+        QString name;
+        QString barcode;
+        QStringList keys;
+        QStringList results;
+        QList<bool> available;
+        QStringList reasons;
+    };
+
+    static const QStringList kKeys{ "AA", "ADP", "EPI", "COL", "RIS" };
+    auto resultFor = [](const QSharedPointer<PatientInformationStu> &p, const QString &key) -> QString {
+        if (key == QLatin1String("AA"))  return p->AAResult;
+        if (key == QLatin1String("ADP")) return p->ADPResult;
+        if (key == QLatin1String("EPI")) return p->EPIResult;
+        if (key == QLatin1String("COL")) return p->COLResult;
+        if (key == QLatin1String("RIS")) return p->RISResult;
+        return QString();
+    };
+
+    QList<RecheckCandidate> candidates;
+    for (const auto &p : todayRows) {
+        if (!p)
+            continue;
+        const QString sampleId = p->sampleId.trimmed();
+        if (sampleId.isEmpty())
+            continue;
+        // 已在当前任务表中的样本不再重复列出
+        if (!repeatData(sampleId))
+            continue;
+        // 已有进行中的复查任务时跳过该样本，避免同一任务号重复入队
+        if (db->hasPendingRecheck(sampleId))
+            continue;
+
+        RecheckCandidate c;
+        c.sampleId = sampleId;
+        c.name = p->SampleName;
+        c.barcode = p->barcodesample;
+        bool anyAvailable = false;
+        for (const QString &key : kKeys) {
+            const QString result = resultFor(p, key).trimmed();
+            const bool available = db->canRecheckProject(sampleId, key);
+            QString reason;
+            if (!available) {
+                if (db->pendingRecheckRound(sampleId, key) > 0)
+                    reason = tr("复查中");
+                else if (!db->hasOriginalResult(sampleId, key))
+                    reason = tr("原结果未完成");
+                else
+                    reason = tr("已复查2次");
+            }
+            c.keys << key;
+            c.results << result;
+            c.available << available;
+            c.reasons << reason;
+            anyAvailable = anyAvailable || available;
+        }
+        if (anyAvailable)
+            candidates.append(c);
+    }
+
+    if (candidates.isEmpty()) {
+        CustomMessageBox::information(this, tr("复查"), tr("当天暂无可复查的样本。"));
+        return;
+    }
+
+    QDialog dlg(this);
+    dlg.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
+    dlg.setModal(true);
+    dlg.setObjectName(QStringLiteral("RecheckDialog"));
+    dlg.setStyleSheet(
+        "#RecheckDialog { background-color: #E8F4F8; border: 1px solid #B8D9E6; border-radius: 10px; }");
+    dlg.resize(760, 600);
+
+    QVBoxLayout *mainLayout = new QVBoxLayout(&dlg);
+    mainLayout->setContentsMargins(0, 0, 0, 0);
+    mainLayout->setSpacing(0);
+
+    // 统一使用自定义标题栏
+    CustomTitleBar *titleBar = new CustomTitleBar(&dlg);
+    titleBar->setTitle(tr("复查样本选择"));
+    connect(titleBar, &CustomTitleBar::closeRequested, &dlg, &QDialog::reject);
+    connect(titleBar, &CustomTitleBar::minimizeRequested, &dlg, &QDialog::showMinimized);
+    connect(titleBar, &CustomTitleBar::maximizeRequested, &dlg, [&dlg]() {
+        if (dlg.isMaximized()) dlg.showNormal(); else dlg.showMaximized();
+    });
+    mainLayout->addWidget(titleBar);
+
+    QWidget *contentWidget = new QWidget(&dlg);
+    contentWidget->setObjectName(QStringLiteral("recheckContent"));
+    QVBoxLayout *contentLayout = new QVBoxLayout(contentWidget);
+    contentLayout->setContentsMargins(14, 12, 14, 12);
+    contentLayout->setSpacing(10);
+    mainLayout->addWidget(contentWidget, 1);
+
+    const QString rawDate = GlobalData::ObatinCreatSampleTime();
+    QString showDate = rawDate;
+    if (rawDate.size() == 8)
+        showDate = QString("%1-%2-%3").arg(rawDate.left(4)).arg(rawDate.mid(4, 2)).arg(rawDate.right(2));
+
+    // 顶部：搜索框 + 日期/统计
+    QHBoxLayout *topLayout = new QHBoxLayout;
+    topLayout->setSpacing(10);
+
+    QLineEdit *searchEdit = new QLineEdit(contentWidget);
+    searchEdit->setPlaceholderText(tr("搜索样本号 / 姓名 / 条码"));
+    searchEdit->setClearButtonEnabled(true);
+    searchEdit->setMinimumHeight(34);
+    searchEdit->setMaximumWidth(280);
+    searchEdit->setStyleSheet(
+        "QLineEdit { background:#FFFFFF; border:1px solid #B8D9E6; border-radius:6px;"
+        " padding:4px 10px; font-family:'微软雅黑'; font-size:13px; color:#1A4D6B; }"
+        "QLineEdit:focus { border-color:#5BB8E8; }");
+    topLayout->addWidget(searchEdit);
+
+    QLabel *dateLabel = new QLabel(tr("日期：%1").arg(showDate), contentWidget);
+    dateLabel->setStyleSheet("font-family:'微软雅黑'; font-size:13px; color:#2C5F8A;");
+    topLayout->addWidget(dateLabel);
+    topLayout->addStretch();
+
+    QLabel *summaryLabel = new QLabel(contentWidget);
+    summaryLabel->setStyleSheet("font-family:'微软雅黑'; font-size:13px; color:#1A5A8C; font-weight:bold;");
+    topLayout->addWidget(summaryLabel);
+    contentLayout->addLayout(topLayout);
+
+    QTreeWidget *tree = new QTreeWidget(contentWidget);
+    tree->setColumnCount(3);
+    tree->setHeaderLabels(QStringList() << tr("样本号 / 项目") << tr("姓名 / Max%") << tr("条码 / 状态"));
+    tree->setRootIsDecorated(true);
+    tree->setAlternatingRowColors(true);
+    tree->setUniformRowHeights(true);
+    tree->setSelectionMode(QAbstractItemView::SingleSelection);
+    tree->setSelectionBehavior(QAbstractItemView::SelectRows);
+    tree->setFocusPolicy(Qt::NoFocus);
+    tree->header()->setSectionResizeMode(0, QHeaderView::Fixed);
+    tree->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    tree->header()->setSectionResizeMode(2, QHeaderView::Fixed);
+    tree->setColumnWidth(0, 250);
+    tree->setColumnWidth(2, 150);
+    tree->setStyleSheet(
+        "QTreeWidget { background:#FFFFFF; border:1px solid #B8D9E6; border-radius:8px;"
+        " alternate-background-color:#F2F9FC; font-family:'微软雅黑'; font-size:13px; color:#1A4D6B;"
+        " outline:0px; }"
+        "QTreeWidget::item { padding:8px 4px; border-bottom:1px solid #E3F1FA; }"
+        "QTreeWidget::item:hover { background:#E8F4FD; color:#2C5F8A; }"
+        "QTreeWidget::item:selected { background:#7EC8F0; color:#FFFFFF; }"
+        "QTreeWidget::indicator { width:20px; height:20px; }"
+        "QTreeWidget::indicator:unchecked { image:url(:/Picture/SetPng/ui_check_unchecked.png); }"
+        "QTreeWidget::indicator:unchecked:hover { image:url(:/Picture/SetPng/ui_check_unchecked_hover.png); }"
+        "QTreeWidget::indicator:checked { image:url(:/Picture/SetPng/ui_check_checked.png); }"
+        "QTreeWidget::indicator:checked:hover { image:url(:/Picture/SetPng/ui_check_checked_hover.png); }"
+        "QTreeWidget::indicator:unchecked:disabled { image:url(:/Picture/SetPng/ui_check_disabled.png); }"
+        "QTreeWidget::indicator:checked:disabled { image:url(:/Picture/SetPng/ui_check_checked_disabled.png); }"
+        "QHeaderView::section { background:#5FA8D3; color:#FFFFFF; font-family:'微软雅黑';"
+        " font-size:14px; font-weight:bold; padding:9px 6px; border:none;"
+        " border-right:1px solid #8EC8EE; border-bottom:2px solid #7EC8F0; }"
+        "QHeaderView::section:hover { background:#4A95C4; }"
+        + getMedicalScrollBarStyle());
+    contentLayout->addWidget(tree, 1);
+
+    auto resultSummary = [](const QString &res) -> QString {
+        const QString trimmed = res.trimmed();
+        if (trimmed.isEmpty() || trimmed.compare(QLatin1String("null"), Qt::CaseInsensitive) == 0)
+            return QStringLiteral("-");
+        const QStringList parts = trimmed.split(QLatin1Char(','), QString::SkipEmptyParts);
+        if (parts.size() >= 4)
+            return parts.last().trimmed();
+        return trimmed;
+    };
+
+    for (const RecheckCandidate &c : candidates) {
+        QTreeWidgetItem *root = new QTreeWidgetItem(tree);
+        root->setText(0, c.sampleId);
+        root->setText(1, c.name);
+        root->setText(2, c.barcode);
+        root->setData(0, Qt::UserRole, c.sampleId);
+        root->setData(0, Qt::UserRole + 1, c.barcode);
+        root->setFlags((root->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsSelectable)
+                       & ~Qt::ItemIsEditable);
+        root->setCheckState(0, Qt::Unchecked);
+        QFont boldFont = root->font(0);
+        boldFont.setBold(true);
+        root->setFont(0, boldFont);
+        root->setFont(1, boldFont);
+        root->setForeground(0, QBrush(QColor(26, 77, 107)));
+
+        for (int i = 0; i < c.keys.size(); ++i) {
+            QTreeWidgetItem *child = new QTreeWidgetItem(root);
+            child->setText(0, c.keys.at(i));
+            child->setText(1, resultSummary(c.results.at(i)));
+            child->setData(0, Qt::UserRole, c.sampleId);
+            child->setData(0, Qt::UserRole + 1, c.keys.at(i));
+            child->setToolTip(0, tr("原始结果：%1").arg(c.results.at(i)));
+            child->setToolTip(1, tr("原始结果：%1").arg(c.results.at(i)));
+            if (c.available.at(i)) {
+                child->setFlags((child->flags() | Qt::ItemIsUserCheckable | Qt::ItemIsSelectable)
+                                & ~Qt::ItemIsEditable);
+                child->setCheckState(0, Qt::Unchecked);
+                child->setText(2, tr("可复查"));
+                child->setForeground(2, QBrush(QColor(41, 128, 185)));
+            } else {
+                child->setFlags((child->flags() | Qt::ItemIsSelectable)
+                                & ~Qt::ItemIsUserCheckable & ~Qt::ItemIsEditable);
+                child->setText(2, c.reasons.at(i));
+                child->setForeground(0, QBrush(QColor(160, 160, 160)));
+                child->setForeground(1, QBrush(QColor(160, 160, 160)));
+                child->setForeground(2, QBrush(QColor(160, 160, 160)));
+            }
+        }
+        root->setExpanded(true);
+    }
+
+    // 底部：全选/全不选 + 取消/确定
+    QHBoxLayout *buttonLayout = new QHBoxLayout;
+    buttonLayout->setSpacing(10);
+    const QString secondaryBtnStyle =
+        "QPushButton { background:#FFFFFF; color:#1A5A8C; border:1px solid #B8D4F0;"
+        " border-radius:6px; padding:8px 18px; font-family:'微软雅黑'; font-size:14px; }"
+        "QPushButton:hover { background:#D0E4F8; border-color:#8FBCE0; }"
+        "QPushButton:pressed { background:#B8D4F0; }"
+        "QPushButton:disabled { color:#9FB6C8; background:#F2F6FA; border-color:#D5E3EE; }";
+    const QString primaryBtnStyle =
+        "QPushButton { background:#2E86C1; color:#FFFFFF; border:none; border-radius:6px;"
+        " padding:8px 20px; font-family:'微软雅黑'; font-size:14px; font-weight:bold; }"
+        "QPushButton:hover { background:#2471A3; }"
+        "QPushButton:pressed { background:#1F618D; }"
+        "QPushButton:disabled { background:#A9CCE3; color:#F4F9FC; }";
+    auto makeBtn = [&](const QString &text, const QString &style) {
+        QPushButton *btn = new QPushButton(text, contentWidget);
+        btn->setStyleSheet(style);
+        btn->setMinimumHeight(36);
+        btn->setCursor(Qt::PointingHandCursor);
+        return btn;
+    };
+
+    QPushButton *selectAllBtn = makeBtn(tr("全选可复查项"), secondaryBtnStyle);
+    QPushButton *clearAllBtn = makeBtn(tr("全不选"), secondaryBtnStyle);
+    buttonLayout->addWidget(selectAllBtn);
+    buttonLayout->addWidget(clearAllBtn);
+    buttonLayout->addStretch();
+    QPushButton *cancelBtn = makeBtn(tr("取消"), secondaryBtnStyle);
+    QPushButton *okBtn = makeBtn(tr("确定添加（0项）"), primaryBtnStyle);
+    okBtn->setDefault(true);
+    okBtn->setEnabled(false);
+    buttonLayout->addWidget(cancelBtn);
+    buttonLayout->addWidget(okBtn);
+    contentLayout->addLayout(buttonLayout);
+
+    auto refreshSummary = [&]() {
+        int sampleCount = 0;
+        int projectCount = 0;
+        for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *root = tree->topLevelItem(i);
+            if (!root) continue;
+            int checkedInSample = 0;
+            for (int j = 0; j < root->childCount(); ++j) {
+                QTreeWidgetItem *child = root->child(j);
+                if (child && (child->flags() & Qt::ItemIsUserCheckable)
+                        && child->checkState(0) == Qt::Checked)
+                    ++checkedInSample;
+            }
+            if (checkedInSample > 0) {
+                ++sampleCount;
+                projectCount += checkedInSample;
+            }
+        }
+        summaryLabel->setText(tr("已完成样本 %1 个    已选 %2 个样本 / %3 个项目")
+                                  .arg(candidates.size()).arg(sampleCount).arg(projectCount));
+        okBtn->setText(tr("确定添加（%1项）").arg(projectCount));
+        okBtn->setEnabled(projectCount > 0);
+    };
+    refreshSummary();
+
+    bool updatingTree = false;
+    connect(tree, &QTreeWidget::itemChanged, &dlg,
+            [&](QTreeWidgetItem *item, int column) {
+        if (updatingTree || !item || column != 0)
+            return;
+        updatingTree = true;
+        if (!item->parent()) {
+            const Qt::CheckState st = item->checkState(0);
+            if (st != Qt::PartiallyChecked) {
+                for (int i = 0; i < item->childCount(); ++i) {
+                    QTreeWidgetItem *child = item->child(i);
+                    if (child && (child->flags() & Qt::ItemIsUserCheckable))
+                        child->setCheckState(0, st);
+                }
+            }
+        } else {
+            QTreeWidgetItem *parent = item->parent();
+            int total = 0;
+            int checked = 0;
+            for (int i = 0; i < parent->childCount(); ++i) {
+                QTreeWidgetItem *child = parent->child(i);
+                if (!child || !(child->flags() & Qt::ItemIsUserCheckable))
+                    continue;
+                ++total;
+                if (child->checkState(0) == Qt::Checked)
+                    ++checked;
+            }
+            if (checked == 0)
+                parent->setCheckState(0, Qt::Unchecked);
+            else if (checked == total)
+                parent->setCheckState(0, Qt::Checked);
+            else
+                parent->setCheckState(0, Qt::PartiallyChecked);
+        }
+        updatingTree = false;
+        refreshSummary();
+    });
+
+    connect(tree, &QTreeWidget::itemDoubleClicked, &dlg,
+            [&](QTreeWidgetItem *item, int) {
+        if (!item)
+            return;
+        if (item->parent()) {
+            if (item->flags() & Qt::ItemIsUserCheckable) {
+                item->setCheckState(0, item->checkState(0) == Qt::Checked
+                                           ? Qt::Unchecked : Qt::Checked);
+            }
+        } else {
+            const Qt::CheckState newState = item->checkState(0) == Qt::Checked
+                    ? Qt::Unchecked : Qt::Checked;
+            item->setCheckState(0, newState);
+        }
+    });
+
+    connect(searchEdit, &QLineEdit::textChanged, &dlg, [&](const QString &text) {
+        const QString key = text.trimmed();
+        for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *root = tree->topLevelItem(i);
+            if (!root) continue;
+            const bool match = key.isEmpty()
+                    || root->text(0).contains(key, Qt::CaseInsensitive)
+                    || root->text(1).contains(key, Qt::CaseInsensitive)
+                    || root->text(2).contains(key, Qt::CaseInsensitive);
+            root->setHidden(!match);
+        }
+    });
+
+    connect(selectAllBtn, &QPushButton::clicked, &dlg, [&]() {
+        updatingTree = true;
+        for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *root = tree->topLevelItem(i);
+            if (!root || root->isHidden()) continue;
+            for (int j = 0; j < root->childCount(); ++j) {
+                QTreeWidgetItem *child = root->child(j);
+                if (child && (child->flags() & Qt::ItemIsUserCheckable))
+                    child->setCheckState(0, Qt::Checked);
+            }
+            root->setCheckState(0, Qt::Checked);
+        }
+        updatingTree = false;
+        refreshSummary();
+    });
+    connect(clearAllBtn, &QPushButton::clicked, &dlg, [&]() {
+        updatingTree = true;
+        for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *root = tree->topLevelItem(i);
+            if (!root) continue;
+            for (int j = 0; j < root->childCount(); ++j) {
+                QTreeWidgetItem *child = root->child(j);
+                if (child && (child->flags() & Qt::ItemIsUserCheckable))
+                    child->setCheckState(0, Qt::Unchecked);
+            }
+            root->setCheckState(0, Qt::Unchecked);
+        }
+        updatingTree = false;
+        refreshSummary();
+    });
+
+    connect(cancelBtn, &QPushButton::clicked, &dlg, &QDialog::reject);
+    connect(okBtn, &QPushButton::clicked, &dlg, [&]() {
+        int projectCount = 0;
+        for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *root = tree->topLevelItem(i);
+            for (int j = 0; root && j < root->childCount(); ++j) {
+                QTreeWidgetItem *child = root->child(j);
+                if (child && (child->flags() & Qt::ItemIsUserCheckable)
+                        && child->checkState(0) == Qt::Checked)
+                    ++projectCount;
+            }
+        }
+        if (projectCount <= 0) {
+            CustomMessageBox::warning(&dlg, tr("复查"), tr("请至少选择一个需要复查的项目!"));
+            return;
+        }
+        dlg.accept();
+    });
+
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+    QMap<QString, QStringList> pickedProjects;
+    QMap<QString, QString> pickedBarcodes;
+    for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem *root = tree->topLevelItem(i);
+        if (!root)
+            continue;
+        const QString sampleId = root->data(0, Qt::UserRole).toString();
+        QStringList projects;
+        for (int j = 0; j < root->childCount(); ++j) {
+            QTreeWidgetItem *child = root->child(j);
+            if (child && (child->flags() & Qt::ItemIsUserCheckable)
+                    && child->checkState(0) == Qt::Checked) {
+                const QString key = child->data(0, Qt::UserRole + 1).toString();
+                if (!key.isEmpty() && !projects.contains(key))
+                    projects << key;
+            }
+        }
+        if (!projects.isEmpty()) {
+            pickedProjects.insert(sampleId, projects);
+            pickedBarcodes.insert(sampleId, root->data(0, Qt::UserRole + 1).toString());
+        }
+    }
+
+    for (auto it = pickedProjects.constBegin(); it != pickedProjects.constEnd(); ++it) {
+        const QString sampleId = it.key();
+        if (!repeatData(sampleId)) {
+            CustomMessageBox::warning(this, tr("添加复查样本失败"),
+                tr("样本 %1 已在任务列表中，已跳过。").arg(sampleId));
+            continue;
+        }
+        bool allOk = true;
+        for (const QString &key : it.value()) {
+            if (!db->canRecheckProject(sampleId, key)) {
+                allOk = false;
+                break;
+            }
+        }
+        if (!allOk) {
+            CustomMessageBox::warning(this, tr("添加复查样本失败"),
+                tr("样本 %1 的部分项目当前不可复查，已跳过。").arg(sampleId));
+            continue;
+        }
+        if (addRecheckTestSample(sampleId, it.value().join("|"), pickedBarcodes.value(sampleId)) < 0)
+            break;
+    }
+    refreshRecheckFrames();
 }
 
 void Height_Data::setHeightDataBackground(QTableWidgetItem *item, const QString &text)
@@ -1378,6 +2106,7 @@ void Height_Data::DeleteAllItems(QTableWidget * tableWidget)
     if (tableWidget) {
         tableWidget->setRowCount(0);
     }
+    refreshRecheckFrames();
 }
 
 bool Height_Data::hasAvailableSampleHole(QStringList &availableHoleList)
@@ -1657,6 +2386,7 @@ int Height_Data::addOneTestSample(const bool isWholeBloodMode, double testHeight
 
         //sampleTable->resizeRowToContents(currentRow);
         sampleTable->scrollToBottom();
+        refreshRecheckFrames();
 
         QLOG_DEBUG() << "成功添加样本:" << sampleId << "孔号:" << selectedHole;
 
@@ -1665,6 +2395,7 @@ int Height_Data::addOneTestSample(const bool isWholeBloodMode, double testHeight
         if (currentRow < sampleTable->rowCount()) {
             sampleTable->removeRow(currentRow);
         }
+        refreshRecheckFrames();
         return -1;
     }
     return currentRow;
@@ -2139,6 +2870,7 @@ void Height_Data::deleteSelectedSample()
 
    // 删除后重新编号
     updateVerticalHeaderRowNumbers();
+    refreshRecheckFrames();
 }
 
 void Height_Data::batchAddTask()
@@ -2356,7 +3088,7 @@ void Height_Data::changeEvent(QEvent *event)
         }
         static const QString activeSs = getMedicalTableStyle();
         static const QString inactiveSs = activeSs
-                + QStringLiteral("QTableWidget::item:selected { background-color: #B8DFF7; }");
+                + QStringLiteral("QTableWidget::item:selected { background-color:#DCEEF9; color:#0D3F66; }");
         ui->Sample_Data_tablewidget->setStyleSheet(isActiveWindow() ? activeSs : inactiveSs);
     }
     QWidget::changeEvent(event);
@@ -2411,9 +3143,8 @@ void Height_Data::onDataConfigured(unsigned int row, int col, const QString& dat
         return;
     }
 
-    // 输入已存在的样本号即按同样本号复查处理（不再需要单独的“复查”按钮）
-    auto *db = FullyAutomatedPlatelets::pinstancesqlData();
-    bool recheck = isfollowUp || (db && db->hasSampleRecord(data));
+    // 修改样本号：复查已改为通过“复查”按钮选择样本+项目，这里只做普通样本号修改
+    bool recheck = isfollowUp;
 
     if (!validateSampleUniqueness(data, recheck)) {
         restoreOriginalValue(row, col);

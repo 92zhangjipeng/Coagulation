@@ -268,6 +268,10 @@ private:
     void applyEmergencyToSelectedOrAll(bool on);
     bool validateOptionProjectForRecheck(int row);
     bool validateSelectedRowsForSave(const QList<int> &selectedRows);
+    // 复查：弹出当天已完成样本树形选择框，按选中的样本+项目追加复查行
+    void showRecheckSelectDialog();
+    int addRecheckTestSample(const QString &sampleId, const QString &projectText, const QString &barcode);
+    void refreshRecheckFrames();
     void restoreHoleOccupancy(quint8 hole);
     void fillPressedHoles(int totalHole);
     QCheckBox *rowSelectCheckBox(int row) const;
@@ -298,6 +302,9 @@ private:
 
     QButtonGroup *mtestmodebox;
     QCheckBox *m_checkBoxEmergency = nullptr; // 急诊优先
+    QToolButton *m_toolButtonRecheck = nullptr; // 复查选择按钮
+    QWidget *m_recheckFrameOverlay = nullptr;   // 复查行外框绘制层
+    QLabel *m_emptyHint = nullptr;              // 任务列表空状态提示
 
     QString m_Barcodestr;   //扫码枪数据
 

@@ -33,7 +33,7 @@ Correct_Data::Correct_Data(QWidget *parent) :
 
     initCustomTitleBar();
 
-    this->setFixedSize(460, 160);
+    this->setFixedSize(360, 150);
     if (m_labelText) {
         m_labelText->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         m_labelText->setMinimumWidth(0);
@@ -238,12 +238,12 @@ void Correct_Data::repLoading()
         int id;
         GlobalData::apartSampleId(m_originclickData, m_sampleDate, id);
 
-        m_labelText->setText(tr("复查样本号（使用原样本号，仅重测所选项目）:"));
-        m_labelText->setWordWrap(true);
-        m_labelText->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        m_labelText->setText(tr("修改样本号:"));
+        m_labelText->setWordWrap(false);
+        m_labelText->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         m_toolButtonRetest->hide();
         m_toolButtonfollowUp->hide();
-        setFixedSize(460, 160);
+        setFixedSize(360, 150);
         m_lineEditChangeText->setText(QString::number(id));
 
     } else if (m_Index == changePRPHeigh) {
