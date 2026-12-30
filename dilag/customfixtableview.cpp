@@ -192,200 +192,217 @@ CustomFixTableView::~CustomFixTableView()
 
 void CustomFixTableView::createDynamicUI()
 {
-    // 设置主窗口样式
-    //setMinimumSize(WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT);
-
-    // 创建主布局
+    // 主布局
     m_mainLayout = new QVBoxLayout(this);
     m_mainLayout->setContentsMargins(0, 0, 0, 0);
     m_mainLayout->setSpacing(0);
 
-    // 创建自定义标题栏
+    // 自定义标题栏
     m_titleBar = new CustomTitleBar(this);
     m_titleBar->setTitle("血小板聚集分析系统");
 
-    // 连接标题栏信号
     connect(m_titleBar, &CustomTitleBar::maximizeRequested, this, &CustomFixTableView::onMaximizeRequested);
     connect(m_titleBar, &CustomTitleBar::minimizeRequested, this, &CustomFixTableView::onMinimizeRequested);
     connect(m_titleBar, &CustomTitleBar::closeRequested, this, &CustomFixTableView::onCloseRequested);
 
-    // 创建内容区域容器（带背景和圆角）
+    // 内容区域：扁平浅色医疗风背景
     m_contentWidget = new QWidget(this);
     m_contentWidget->setObjectName("ContentWidget");
     m_contentWidget->setStyleSheet(R"(
         QWidget#ContentWidget {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #e6f2ff, stop:1 #cce5ff);
-            border: 2px solid #b3d9ff;
-            border-radius: 0 0 8px 8px;
+            background-color: #E8F4F8;
+            border: 1px solid #C5DFEA;
+            border-bottom-left-radius: 10px;
+            border-bottom-right-radius: 10px;
         }
     )");
 
-    // 创建内容区域的主布局
     QVBoxLayout *contentLayout = new QVBoxLayout(m_contentWidget);
-    contentLayout->setContentsMargins(15, 15, 15, 15);
-    contentLayout->setSpacing(12);
+    contentLayout->setContentsMargins(12, 10, 12, 12);
+    contentLayout->setSpacing(10);
 
-    // 创建顶部控制栏（上一条/下一条按钮）
+    const QString cardStyle = R"(
+        QWidget %1 {
+            background-color: #FFFFFF;
+            border: 1px solid #D3E4F0;
+            border-radius: 10px;
+        }
+    )";
+
+    // 顶部控制栏
     QWidget *topControlBar = new QWidget();
-    topControlBar->setMinimumHeight(50);
-    topControlBar->setMaximumHeight(50);
+    topControlBar->setMinimumHeight(52);
+    topControlBar->setMaximumHeight(52);
+    topControlBar->setStyleSheet("background: transparent; border: none;");
 
     QHBoxLayout *topControlLayout = new QHBoxLayout(topControlBar);
-    topControlLayout->setContentsMargins(0, 0, 0, 0);
+    topControlLayout->setContentsMargins(2, 0, 2, 0);
     topControlLayout->setSpacing(12);
 
-    m_pushButtonBack = new QPushButton("◀ 上一条");
-    m_pushButtonBack->setMinimumSize(100, 34);
-    m_pushButtonBack->setStyleSheet(R"(
+    const QString secondaryBtnStyle = R"(
         QPushButton {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #4da6ff, stop:1 #3399ff);
-            border: 1px solid #1e90ff;
-            border-radius: 6px;
-            color: white;
-            font-weight: bold;
-            font-size: 12px;
-            padding: 6px 16px;
+            background-color: #FFFFFF;
+            border: 1px solid #C5E0F2;
+            border-radius: 8px;
+            color: #1A5A8C;
+            font-family: "微软雅黑";
+            font-size: 13px;
+            padding: 0px 16px;
         }
         QPushButton:hover {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #66b3ff, stop:1 #4da6ff);
+            background-color: #EAF4FB;
+            border-color: #8EC8EE;
+            color: #0D3F66;
         }
         QPushButton:pressed {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #0077cc, stop:1 #005c99);
+            background-color: #D6EAF8;
+            border-color: #5FA8D3;
         }
-    )");
+    )";
+
+    const QString primaryBtnStyle = R"(
+        QPushButton {
+            background-color: #3A86A8;
+            border: 1px solid #3A86A8;
+            border-radius: 8px;
+            color: #FFFFFF;
+            font-family: "微软雅黑";
+            font-size: 13px;
+            font-weight: bold;
+            padding: 0px 18px;
+        }
+        QPushButton:hover {
+            background-color: #2E7AA0;
+            border-color: #2E7AA0;
+        }
+        QPushButton:pressed {
+            background-color: #256784;
+            border-color: #256784;
+        }
+    )";
+
+    m_pushButtonBack = new QPushButton("◀ 上一条");
+    m_pushButtonBack->setFixedHeight(38);
+    m_pushButtonBack->setMinimumWidth(98);
+    m_pushButtonBack->setCursor(Qt::PointingHandCursor);
+    m_pushButtonBack->setStyleSheet(secondaryBtnStyle);
 
     m_labelname = new QLabel();
     m_labelname->setAlignment(Qt::AlignCenter);
     m_labelname->setStyleSheet(R"(
         QLabel {
-            color: #005c99;
+            color: #1A5A8C;
             font-family: "微软雅黑";
             font-size: 14px;
             font-weight: bold;
-            border: none;
-            background: transparent;
+            background-color: #FFFFFF;
+            border: 1px solid #D3E4F0;
+            border-radius: 14px;
+            padding: 5px 20px;
         }
     )");
 
     m_pushButtonNext = new QPushButton("下一条 ▶");
-    m_pushButtonNext->setMinimumSize(100, 34);
-    m_pushButtonNext->setStyleSheet(m_pushButtonBack->styleSheet());
+    m_pushButtonNext->setFixedHeight(38);
+    m_pushButtonNext->setMinimumWidth(98);
+    m_pushButtonNext->setCursor(Qt::PointingHandCursor);
+    m_pushButtonNext->setStyleSheet(secondaryBtnStyle);
 
     topControlLayout->addWidget(m_pushButtonBack);
     topControlLayout->addStretch();
     topControlLayout->addWidget(m_labelname);
     topControlLayout->addStretch();
     topControlLayout->addWidget(m_pushButtonNext);
-
     contentLayout->addWidget(topControlBar);
 
-    // 创建主要区域：曲线和结果（左右布局）
+    // 主要区域：左侧曲线，右侧分析报告
     QWidget *mainArea = new QWidget();
+    mainArea->setStyleSheet("background: transparent; border: none;");
     QHBoxLayout *mainAreaLayout = new QHBoxLayout(mainArea);
     mainAreaLayout->setContentsMargins(0, 0, 0, 0);
-    mainAreaLayout->setSpacing(12);
+    mainAreaLayout->setSpacing(10);
 
-    // 左侧：曲线显示区域
     QWidget *curveContainer = new QWidget();
+    curveContainer->setObjectName("curveContainer");
+    curveContainer->setAttribute(Qt::WA_StyledBackground, true);
     curveContainer->setStyleSheet(R"(
-        QWidget {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #f0f8ff, stop:1 #e6f2ff);
-            border: 2px solid #b3d9ff;
-            border-radius: 8px;
+        QWidget#curveContainer {
+            background-color: #FFFFFF;
+            border: 1px solid #D3E4F0;
+            border-radius: 10px;
         }
     )");
     QVBoxLayout *curveContainerLayout = new QVBoxLayout(curveContainer);
-    curveContainerLayout->setContentsMargins(12, 12, 12, 12);
-    curveContainerLayout->setSpacing(10);
-
-
-
+    curveContainerLayout->setContentsMargins(10, 10, 10, 10);
+    curveContainerLayout->setSpacing(8);
 
     m_widgetCurveShow = new QCustomPlot();
-    m_widgetCurveShow->setMinimumHeight(300);
-    m_widgetCurveShow->setMaximumHeight(350);
+    m_widgetCurveShow->setMinimumHeight(200);
+    m_widgetCurveShow->setMaximumHeight(420);
     m_widgetCurveShow->setStyleSheet(R"(
         QCustomPlot {
-            background: white;
-            border: 1px solid #99ccff;
+            background: #FFFFFF;
+            border: 1px solid #E1EDF5;
             border-radius: 6px;
         }
     )");
-
-
     curveContainerLayout->addWidget(m_widgetCurveShow);
 
-    // 右侧：结果显示区域
     QWidget *resultContainer = new QWidget();
+    resultContainer->setObjectName("resultContainer");
+    resultContainer->setAttribute(Qt::WA_StyledBackground, true);
     resultContainer->setStyleSheet(R"(
-        QWidget {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #f0f8ff, stop:1 #e6f2ff);
-            border: 2px solid #b3d9ff;
-            border-radius: 8px;
+        QWidget#resultContainer {
+            background-color: #FFFFFF;
+            border: 1px solid #D3E4F0;
+            border-radius: 10px;
         }
     )");
     QVBoxLayout *resultContainerLayout = new QVBoxLayout(resultContainer);
-    resultContainerLayout->setContentsMargins(5, 5, 5, 5);
-    resultContainerLayout->setSpacing(5);
+    resultContainerLayout->setContentsMargins(10, 10, 10, 10);
+    resultContainerLayout->setSpacing(8);
 
-    // 创建分析报告显示区域
     m_analysisReport = new QLabel();
     m_analysisReport->setContentsMargins(0, 0, 0, 0);
     m_analysisReport->setText("待测试");
     m_analysisReport->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     m_analysisReport->setWordWrap(true);
-    m_analysisReport->setMinimumHeight(350);
-    m_analysisReport->setMaximumHeight(400);
+    m_analysisReport->setMinimumHeight(160);
+    m_analysisReport->setMaximumHeight(360);
     m_analysisReport->setStyleSheet(R"(
         QLabel {
-            background: white;
-            border: 1px solid #99ccff;
-            border-radius: 6px;
-            color: #005c99;
-            padding: 1px;
+            background: transparent;
+            border: none;
+            color: #1A4D6B;
+            padding: 0px;
             font-family: "微软雅黑";
             font-size: 12px;
             line-height: 1.6;
         }
     )");
-
-
     resultContainerLayout->addWidget(m_analysisReport);
 
-    // 增加分析报告的高度
-    resultContainer->setMinimumHeight(400);
-    resultContainer->setMaximumHeight(450);
-
-    // 设置左右区域比例
     mainAreaLayout->addWidget(curveContainer, 3);
     mainAreaLayout->addWidget(resultContainer, 2);
+    contentLayout->addWidget(mainArea, 2);
 
-    contentLayout->addWidget(mainArea, 2);  // 曲线和结果区域占2份（减少）
-
-                                            // 创建表格区域
+    // 表格区域
     QWidget *tableContainer = new QWidget();
     tableContainer->setObjectName(QStringLiteral("TableContainer"));
+    tableContainer->setAttribute(Qt::WA_StyledBackground, true);
     tableContainer->setStyleSheet(R"(
         QWidget#TableContainer {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #f0f8ff, stop:1 #e6f2ff);
-            border: 2px solid #b3d9ff;
-            border-radius: 8px;
+            background-color: #FFFFFF;
+            border: 1px solid #D3E4F0;
+            border-radius: 10px;
         }
     )");
     QVBoxLayout *tableContainerLayout = new QVBoxLayout(tableContainer);
-    tableContainerLayout->setContentsMargins(12, 12, 12, 12);
-    tableContainerLayout->setSpacing(10);
-
+    tableContainerLayout->setContentsMargins(10, 10, 10, 10);
+    tableContainerLayout->setSpacing(8);
 
     m_tableWidget = new QTableWidget();
-    m_tableWidget->setMinimumHeight(360);
+    m_tableWidget->setMinimumHeight(240);
     m_tableWidget->setColumnCount(6);
     m_tableWidget->setRowCount(1);
     m_tableWidget->setHorizontalHeaderLabels(QStringList() << "AA" << "ADP" << "EPI" << "COL" << "RIS" << "状态");
@@ -393,57 +410,73 @@ void CustomFixTableView::createDynamicUI()
     m_tableWidget->setSelectionMode(QAbstractItemView::MultiSelection);
     m_tableWidget->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::SelectedClicked | QAbstractItemView::EditKeyPressed);
     m_tableWidget->setAlternatingRowColors(true);
-    m_tableWidget->horizontalHeader()->setMinimumHeight(35);
-    m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);  // 列宽自动拉伸填充
+    m_tableWidget->setShowGrid(false);
+    m_tableWidget->horizontalHeader()->setMinimumHeight(38);
+    m_tableWidget->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_tableWidget->verticalHeader()->setVisible(false);
     m_tableWidget->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     m_tableWidget->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_tableWidget->verticalHeader()->setDefaultSectionSize(40);  // 设置默认行高
+    m_tableWidget->verticalHeader()->setDefaultSectionSize(46);
     m_tableWidget->setStyleSheet(R"(
         QTableWidget {
-            background: white;
-            border: 1px solid #99ccff;
-            border-radius: 6px;
-            gridline-color: #e6f2ff;
+            background: #FFFFFF;
+            alternate-background-color: #F8FBFE;
+            border: 1px solid #E1EDF5;
+            border-radius: 8px;
+            gridline-color: transparent;
+            outline: 0px;
             font-family: "微软雅黑";
             font-size: 13px;
-            selection-background-color: #0078d7;
-            selection-color: #ffffff;
+            color: #1A4D6B;
+            selection-background-color: #CFE8F7;
+            selection-color: #0D3F66;
         }
         QTableWidget::item {
-            padding: 10px;
-            border-bottom: 1px solid #f0f8ff;
+            padding: 6px;
+            border-bottom: 1px solid #EEF6FB;
+        }
+        QTableWidget::item:hover {
+            background-color: #EAF5FC;
         }
         QTableWidget::item:selected {
-            background: #0078d7;
-            color: #ffffff;
-            font-weight: bold;
+            background-color: #CFE8F7;
+            color: #0D3F66;
+        }
+        QHeaderView {
+            background-color: #E8F4FD;
+            border: none;
         }
         QHeaderView::section {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #1e90ff, stop:1 #0077cc);
-            color: white;
-            padding: 10px;
-            border: 1px solid #005c99;
-            font-weight: bold;
+            background-color: #E8F4FD;
+            color: #1A5A8C;
+            padding: 8px 6px;
+            border: none;
+            border-right: 1px solid #D4EAF5;
+            border-bottom: 2px solid #7EC8F0;
+            font-family: "微软雅黑";
             font-size: 13px;
+            font-weight: bold;
+        }
+        QHeaderView::section:hover {
+            background-color: #D9EEFA;
         }
         QAbstractScrollArea::corner {
-            background: transparent;
+            background: #E8F4FD;
             border: none;
         }
         QScrollBar:vertical {
             background: transparent;
             width: 8px;
-            margin: 0px;
+            margin: 2px;
             border: none;
         }
         QScrollBar::handle:vertical {
-            background: #8ec8ee;
+            background: #B8D9EC;
             min-height: 24px;
             border-radius: 4px;
         }
         QScrollBar::handle:vertical:hover {
-            background: #5fa8d3;
+            background: #8EC8EE;
         }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
         QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
@@ -454,13 +487,16 @@ void CustomFixTableView::createDynamicUI()
         QScrollBar:horizontal {
             background: transparent;
             height: 8px;
-            margin: 0px;
+            margin: 2px;
             border: none;
         }
         QScrollBar::handle:horizontal {
-            background: #8ec8ee;
+            background: #B8D9EC;
             min-width: 24px;
             border-radius: 4px;
+        }
+        QScrollBar::handle:horizontal:hover {
+            background: #8EC8EE;
         }
         QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
         QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
@@ -471,31 +507,31 @@ void CustomFixTableView::createDynamicUI()
     )");
 
     tableContainerLayout->addWidget(m_tableWidget);
-    contentLayout->addWidget(tableContainer, 3);  // 表格区域占3份（增加）
+    contentLayout->addWidget(tableContainer, 3);
 
-                                                  // 创建底部控制栏（曲线颜色图例和选项）
+    // 底部控制栏
     QWidget *bottomControlBar = new QWidget();
-    bottomControlBar->setMinimumHeight(44);
-    bottomControlBar->setMaximumHeight(44);
+    bottomControlBar->setObjectName("bottomControlBar");
+    bottomControlBar->setAttribute(Qt::WA_StyledBackground, true);
+    bottomControlBar->setMinimumHeight(56);
+    bottomControlBar->setMaximumHeight(56);
     bottomControlBar->setStyleSheet(R"(
-        QWidget {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #e6f2ff, stop:1 #d9edff);
-            border: 0px solid #b3d9ff;
-            border-radius: 4px;
+        QWidget#bottomControlBar {
+            background-color: #FFFFFF;
+            border: 1px solid #D3E4F0;
+            border-radius: 8px;
         }
     )");
 
     QHBoxLayout *bottomLayout = new QHBoxLayout(bottomControlBar);
-    bottomLayout->setContentsMargins(12, 5, 12, 5);
-    bottomLayout->setSpacing(15);
+    bottomLayout->setContentsMargins(12, 4, 12, 4);
+    bottomLayout->setSpacing(14);
 
-    // 创建曲线颜色标签容器
     QWidget *colorWidget = new QWidget();
     colorWidget->setStyleSheet("border: none; background-color: transparent;");
     QHBoxLayout *colorLayout = new QHBoxLayout(colorWidget);
     colorLayout->setContentsMargins(0, 0, 0, 0);
-    colorLayout->setSpacing(5);
+    colorLayout->setSpacing(6);
 
     createColorLabelPair(colorLayout, "AA", "rgb(86, 147, 198)", m_labelAAColor, m_labelAAcurve);
     createColorLabelPair(colorLayout, "ADP", "rgb(114, 106, 176)", m_labelADPColor, m_labelADpcurve);
@@ -503,12 +539,10 @@ void CustomFixTableView::createDynamicUI()
     createColorLabelPair(colorLayout, "COL", "rgb(147, 153, 156)", m_labelcolColor, m_labelcolcurve);
     createColorLabelPair(colorLayout, "RIS", "rgb(188, 143, 143)", m_labelrisColor, m_labelriscurve);
 
-    m_checkBoxSmooth = new QCheckBox("校平曲线");
-    m_checkBoxSmooth->hide();
-    m_checkBoxSmooth->setStyleSheet(R"(
+    const QString checkBoxStyle = R"(
         QCheckBox {
             spacing: 6px;
-            color: #005c99;
+            color: #1A5A8C;
             font-weight: bold;
             font-family: "微软雅黑";
             font-size: 12px;
@@ -518,42 +552,33 @@ void CustomFixTableView::createDynamicUI()
         QCheckBox::indicator {
             width: 18px;
             height: 18px;
-            border: 2px solid #66b3ff;
-            border-radius: 3px;
-            background: white;
+        }
+        QCheckBox::indicator:unchecked {
+            image: url(:/Picture/SetPng/ui_check_unchecked.png);
+        }
+        QCheckBox::indicator:unchecked:hover {
+            image: url(:/Picture/SetPng/ui_check_unchecked_hover.png);
         }
         QCheckBox::indicator:checked {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #4da6ff, stop:1 #3399ff);
+            image: url(:/Picture/SetPng/ui_check_checked.png);
         }
-    )");
+        QCheckBox::indicator:checked:hover {
+            image: url(:/Picture/SetPng/ui_check_checked_hover.png);
+        }
+    )";
+
+    m_checkBoxSmooth = new QCheckBox("校平曲线");
+    m_checkBoxSmooth->hide();
+    m_checkBoxSmooth->setStyleSheet(checkBoxStyle);
 
     m_checkBoxAUC = new QCheckBox("显示AUC面积");
-    m_checkBoxAUC->setStyleSheet(m_checkBoxSmooth->styleSheet());
+    m_checkBoxAUC->setStyleSheet(checkBoxStyle);
 
-    // 添加打印按钮
-    m_printButton = new QPushButton("🖨️ 打印报告");
-    m_printButton->setMinimumSize(120, 34);
-    m_printButton->setStyleSheet(R"(
-        QPushButton {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #4da6ff, stop:1 #3399ff);
-            border: 1px solid #1e90ff;
-            border-radius: 6px;
-            color: white;
-            font-weight: bold;
-            font-size: 12px;
-            padding: 6px 16px;
-        }
-        QPushButton:hover {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #66b3ff, stop:1 #4da6ff);
-        }
-        QPushButton:pressed {
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 #0077cc, stop:1 #005c99);
-        }
-    )");
+    m_printButton = new QPushButton("打印报告");
+    m_printButton->setFixedHeight(38);
+    m_printButton->setMinimumWidth(108);
+    m_printButton->setCursor(Qt::PointingHandCursor);
+    m_printButton->setStyleSheet(primaryBtnStyle);
 
     m_pppWarnLabel = new QLabel();
     m_pppWarnLabel->setObjectName(QStringLiteral("pppWarnLabel"));
@@ -574,11 +599,9 @@ void CustomFixTableView::createDynamicUI()
 
     contentLayout->addWidget(bottomControlBar);
 
-    // 将内容区域添加到主布局
     m_mainLayout->addWidget(m_titleBar);
     m_mainLayout->addWidget(m_contentWidget);
 
-    // 连接信号槽
     connect(m_checkBoxSmooth, &QCheckBox::clicked, this, &CustomFixTableView::on_checkBoxSmooth_clicked);
     connect(m_checkBoxAUC, &QCheckBox::clicked, this, &CustomFixTableView::on_checkBoxAUC_clicked);
     connect(m_pushButtonBack, &QPushButton::clicked, this, &CustomFixTableView::on_pushButtonBack_clicked);
@@ -744,20 +767,14 @@ void CustomFixTableView::showWithAnimation()
     }
     QRect screenRect = m_currentScreen->availableGeometry();
 
-    // 根据屏幕大小自适应计算窗口尺寸
+    // 根据屏幕大小自适应计算窗口尺寸：默认尽量高一些，避免控件拥挤
     int width = qMin(WINDOW_MIN_WIDTH, screenRect.width() - 100);  // 保留边距
-    int maxHeight = qMin(850, (screenRect.height() * 5) / 7);  // 高度不超过850px或屏幕的5/7
-    int height = qMin(WINDOW_MIN_HEIGHT, maxHeight);
-    height = qMin(height, screenRect.height() - 100);  // 同时保留边距
+    width = qMax(width, qMin(800, screenRect.width() - 40));
+    const int usableHeight = qMax(400, screenRect.height() - 80);
+    int height = qMin(WINDOW_MIN_HEIGHT, usableHeight);
+    height = qMax(height, qMin(760, usableHeight));
     int x = screenRect.x() + (screenRect.width() - width) / 2;
-    int y = 10;//screenRect.y() + (screenRect.height() - height) / 2;
-
-               // 确保最小尺寸
-    width = qMax(width, 800);
-    height = qMax(height, 700);
-
-    // 再次确保高度不超过850px或屏幕的5/7
-    height = qMin(height, maxHeight);
+    int y = screenRect.y() + 10;
 
     QRect startRect(x, screenRect.bottom(), width, height);
     QRect endRect(x, y, width, height);
@@ -1083,15 +1100,15 @@ void CustomFixTableView::showCustomAnalyzerResult(double maxAggregation, double 
     }
 
     const QString brief = QString(
-        "<div style='font-family: \"Microsoft YaHei\", Arial, sans-serif; background-color: #ffffff; padding: 15px; border: 1px solid #d0d0d0;'>"
+        "<div style='font-family: \"Microsoft YaHei\", Arial, sans-serif; background-color: #ffffff; padding: 6px; border: 1px solid #D3E4F0; border-radius: 6px;'>"
         "<style>"
         ".result-table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: center; }"
-        ".result-table td { padding: 8px 12px; }"
-        ".result-table .label { font-weight: normal; color: #333333; }"
-        ".result-table .value { font-weight: normal; color: #000000; }"
-        ".result-table .section-title { font-weight: bold; color: #333333; background-color: #f5f5f5; text-align: center; padding: 8px; }"
-        ".result-table .title { text-align: center; font-weight: bold; padding: 10px; font-size: 16px; color: #333333; background-color: #f0f0f0; }"
-        ".result-table .time-info { text-align: right; border-top: 1px solid #e0e0e0; color: #888888; font-size: 10px; padding-top: 8px; }"
+        ".result-table td { padding: 6px 8px; }"
+        ".result-table .label { font-weight: normal; color: #33546B; }"
+        ".result-table .value { font-weight: normal; color: #0D3F66; }"
+        ".result-table .section-title { font-weight: bold; color: #1A5A8C; background-color: #F3F9FD; text-align: center; padding: 6px; border-radius: 4px; }"
+        ".result-table .title { text-align: center; font-weight: bold; padding: 8px; font-size: 15px; color: #1A5A8C; background-color: #E8F4FD; border-radius: 4px; }"
+        ".result-table .time-info { text-align: right; border-top: 1px solid #E3EEF5; color: #7A96AA; font-size: 10px; padding-top: 6px; }"
         "</style>"
         "<table class='result-table'>"
         "<tr><td colspan='4' class='title'>%1</td></tr>"
@@ -1103,7 +1120,7 @@ void CustomFixTableView::showCustomAnalyzerResult(double maxAggregation, double 
     if (m_analysisReport) {
         m_analysisReport->setText(brief);
         m_analysisReport->setTextFormat(Qt::RichText);
-        m_analysisReport->setMinimumWidth(550);
+        m_analysisReport->setMinimumWidth(0);
         m_analysisReport->setAlignment(Qt::AlignCenter);
         m_analysisReport->setWordWrap(false);
         m_analysisReport->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Minimum);
@@ -1236,13 +1253,15 @@ void CustomFixTableView::initShowResultWidget(QTableWidget * Table)
     Table->horizontalHeader()->setFont(font);
     Table->horizontalHeader()->setStretchLastSection(true);
     Table->verticalHeader()->setVisible(false);
-    Table->verticalHeader()->setDefaultSectionSize(50);
-    Table->verticalHeader()->setMinimumSectionSize(40);
+    Table->verticalHeader()->setDefaultSectionSize(46);
+    Table->verticalHeader()->setMinimumSectionSize(38);
 	Table->verticalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     Table->setSelectionMode(QAbstractItemView::ExtendedSelection);
     Table->setSelectionBehavior(QAbstractItemView::SelectRows);
     Table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    Table->horizontalHeader()->setFixedHeight(40);
+    Table->horizontalHeader()->setDefaultAlignment(Qt::AlignCenter);
+	Table->horizontalHeader()->setHighlightSections(false);
+	Table->horizontalHeader()->setFixedHeight(38);
    
     Table->setIconSize(QSize(32, 32));
 
@@ -1912,11 +1931,11 @@ void CustomFixTableView::setupSmoothInteractions(QCustomPlot* customPlot)
 void CustomFixTableView::setupBeautifulAxes(QCustomPlot* customPlot)
 {
     setupMedicalAxis(customPlot->xAxis, "时间 (S)", 0, 300, 60, 10);
-    setupMedicalAxis(customPlot->yAxis, "百分比 (%)", -20, 100, 20, 10);
+    setupMedicalAxis(customPlot->yAxis, "百分比 (%)", -20, 110, 20, 10);
 
     QPen zeroLinePen;
-    zeroLinePen.setColor(QColor(0, 150, 136));
-    zeroLinePen.setWidth(2);
+    zeroLinePen.setColor(QColor(190, 220, 236));
+    zeroLinePen.setWidth(1);
     zeroLinePen.setStyle(Qt::DashLine);
     customPlot->xAxis->grid()->setZeroLinePen(zeroLinePen);
     customPlot->yAxis->grid()->setZeroLinePen(zeroLinePen);
@@ -1927,8 +1946,8 @@ void CustomFixTableView::setupMedicalAxis(QCPAxis* axis, const QString& label,
     double tickStep, int tickCount)
 {
     axis->setLabel(label);
-    axis->setLabelColor(QColor(0, 92, 153));
-    QFont labelFont("微软雅黑", 12, QFont::Bold);
+    axis->setLabelColor(QColor(26, 90, 140));
+    QFont labelFont("微软雅黑", 10, QFont::Bold);
     axis->setLabelFont(labelFont);
     axis->setRange(lower, upper);
 
@@ -1937,23 +1956,23 @@ void CustomFixTableView::setupMedicalAxis(QCPAxis* axis, const QString& label,
     ticker->setTickCount(tickCount);
     axis->setTicker(ticker);
 
-    axis->setTickLabelColor(QColor(0, 119, 204));
+    axis->setTickLabelColor(QColor(74, 107, 132));
     QFont tickLabelFont("微软雅黑", 10);
     axis->setTickLabelFont(tickLabelFont);
 
-    QPen axisPen(QColor(0, 92, 153), 2, Qt::SolidLine);
+    QPen axisPen(QColor(127, 168, 196), 1, Qt::SolidLine);
     axis->setBasePen(axisPen);
 
-    QPen tickPen(QColor(0, 150, 136), 2, Qt::SolidLine);
+    QPen tickPen(QColor(127, 168, 196), 1, Qt::SolidLine);
     axis->setTickPen(tickPen);
 
-    QPen subTickPen(QColor(0, 119, 204), 1, Qt::SolidLine);
+    QPen subTickPen(QColor(184, 212, 230), 1, Qt::SolidLine);
     axis->setSubTickPen(subTickPen);
 }
 
 void CustomFixTableView::setupElegantGrid(QCustomPlot* customPlot)
 {
-    QPen gridPen(QColor(179, 229, 252), 1, Qt::DotLine);
+    QPen gridPen(QColor(227, 238, 245), 1, Qt::DotLine);
     gridPen.setCosmetic(true);
     customPlot->xAxis->grid()->setPen(gridPen);
     customPlot->yAxis->grid()->setPen(gridPen);
@@ -1966,9 +1985,9 @@ void CustomFixTableView::setupElegantGrid(QCustomPlot* customPlot)
 void CustomFixTableView::addShadowEffect(QCustomPlot* customPlot)
 {
     QGraphicsDropShadowEffect* shadowEffect = new QGraphicsDropShadowEffect(customPlot);
-    shadowEffect->setBlurRadius(10);
-    shadowEffect->setColor(QColor(0, 0, 0, 60));
-    shadowEffect->setOffset(3, 3);
+    shadowEffect->setBlurRadius(8);
+    shadowEffect->setColor(QColor(0, 0, 0, 28));
+    shadowEffect->setOffset(0, 2);
     customPlot->setGraphicsEffect(shadowEffect);
 
     customPlot->axisRect()->setAutoMargins(QCP::msAll);

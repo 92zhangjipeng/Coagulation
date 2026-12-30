@@ -259,7 +259,7 @@ void CustomQcTestWidget::setupTrendPlot()
     }
     m_trendPlot->setBackground(QBrush(Qt::white));
     m_trendPlot->yAxis->setLabel(qcUi("聚集率 (%)"));
-    m_trendPlot->yAxis->setRange(0, 100);
+    m_trendPlot->yAxis->setRange(-20, 110);
     m_trendPlot->yAxis->grid()->setPen(QPen(QColor(220, 220, 220), 1, Qt::DotLine));
     m_trendPlot->xAxis->grid()->setPen(QPen(QColor(235, 235, 235), 1, Qt::DotLine));
     m_trendPlot->legend->setVisible(true);

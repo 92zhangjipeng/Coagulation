@@ -1091,6 +1091,40 @@ void HitTestRunner::loadSettings()
     if (m_serumFailHighMm > 99)
         m_serumFailHighMm = 99;
     ini.endGroup();
+    // 兼容旧版配置：[Reagent] SpitDownHighMm / [Spit] 三项
+    int legacyReagentSpit = 0;
+    int legacyPppSpit = 0;
+    int legacyPrpSpit = 0;
+    int legacySerumSpit = 0;
+    ini.beginGroup(QStringLiteral("Reagent"));
+    if (ini.contains(QStringLiteral("SpitDownHighMm")))
+        legacyReagentSpit = ini.value(QStringLiteral("SpitDownHighMm")).toInt();
+    ini.endGroup();
+    ini.beginGroup(QStringLiteral("Spit"));
+    if (ini.contains(QStringLiteral("PppToCupDownHighMm")))
+        legacyPppSpit = ini.value(QStringLiteral("PppToCupDownHighMm")).toInt();
+    if (ini.contains(QStringLiteral("PrpToCupDownHighMm")))
+        legacyPrpSpit = ini.value(QStringLiteral("PrpToCupDownHighMm")).toInt();
+    if (ini.contains(QStringLiteral("SerumToCupDownHighMm")))
+        legacySerumSpit = ini.value(QStringLiteral("SerumToCupDownHighMm")).toInt();
+    ini.endGroup();
+
+    // 下针高度统一分组
+    ini.beginGroup(QStringLiteral("DownHigh"));
+    m_pppSpitDownHighMm = ini.value(QStringLiteral("PppToCupDownHighMm"), legacyPppSpit).toInt();
+    m_prpSpitDownHighMm = ini.value(QStringLiteral("PrpToCupDownHighMm"), legacyPrpSpit).toInt();
+    m_serumSpitDownHighMm = ini.value(QStringLiteral("SerumToCupDownHighMm"), legacySerumSpit).toInt();
+    m_reagentSpitDownHighMm = ini.value(QStringLiteral("ReagentToChannelDownHighMm"),
+                                        legacyReagentSpit > 0 ? legacyReagentSpit : 38).toInt();
+    if (m_pppSpitDownHighMm < 0) m_pppSpitDownHighMm = 0;
+    if (m_prpSpitDownHighMm < 0) m_prpSpitDownHighMm = 0;
+    if (m_serumSpitDownHighMm < 0) m_serumSpitDownHighMm = 0;
+    if (m_pppSpitDownHighMm > 99) m_pppSpitDownHighMm = 99;
+    if (m_prpSpitDownHighMm > 99) m_prpSpitDownHighMm = 99;
+    if (m_serumSpitDownHighMm > 99) m_serumSpitDownHighMm = 99;
+    if (m_reagentSpitDownHighMm < 1 || m_reagentSpitDownHighMm > 99)
+        m_reagentSpitDownHighMm = 38;
+    ini.endGroup();
     ini.beginGroup(QStringLiteral("Negative"));
     negative.prpUl = ini.value(QStringLiteral("PrpUl"), negative.prpUl).toInt();
     negative.reagentUl = ini.value(QStringLiteral("HeparinUl"), negative.reagentUl).toInt();
@@ -4455,7 +4489,11 @@ bool HitTestRunner::buildBloodTransfer(const QPoint &suck, const QPoint &spit, i
         return false;
     }
     const int failH = ini.GetFailedLinqueHigh();
-    const int tubeDown = static_cast<int>(ini.GetEmptyTubeDownHigh());
+    // HIT 专用：样本针吐 PPP/PRP 到试杯的下针高度，未配置时沿用正常测试空试管区下降高度
+    const int hitSpitDown = prp ? m_prpSpitDownHighMm : m_pppSpitDownHighMm;
+    const int tubeDown = (hitSpitDown > 0)
+            ? hitSpitDown
+            : static_cast<int>(ini.GetEmptyTubeDownHigh());
     double ratio = qRound((prp ? ini.getPRPConvertTheratioColumn()
                                : ini.GetPPPConversionScale()) * 100.0) / 100.0;
     if (ratio <= 0)
@@ -4527,7 +4565,10 @@ bool HitTestRunner::buildSerumTransfer(const QPoint &bloodSuck, const QPoint &bl
         return false;
     }
     const int failH = m_serumFailHighMm;
-    const int tubeDown = static_cast<int>(ini.GetEmptyTubeDownHigh());
+    // HIT 专用：试剂针吐血清到试杯的下针高度，未配置时沿用正常测试空试管区下降高度
+    const int tubeDown = (m_serumSpitDownHighMm > 0)
+            ? m_serumSpitDownHighMm
+            : static_cast<int>(ini.GetEmptyTubeDownHigh());
     int steps = static_cast<int>(qRound(static_cast<double>(ul) * SMALL_BEN_RATIO));
     if (steps < 0)
         steps = 0;
@@ -4601,7 +4642,10 @@ bool HitTestRunner::buildReagentTransfer(const QPoint &suck, const QPoint &spit,
         return false;
     }
     const int failH = ini.getFailedCleanLinqueReagNeedle();
-    const int tubeDown = ini.getTypesReagentNeedleDownHigh(reagentType);
+    // HIT 专用：试剂针吐试剂到通道试杯的下针高度，独立于正常测试的下针参数
+    const int tubeDown = (m_reagentSpitDownHighMm > 0)
+            ? m_reagentSpitDownHighMm
+            : static_cast<int>(ini.getTypesReagentNeedleDownHigh(reagentType));
     const double ratio = ini.getTypesReagentSuckRatio(reagentType);
     const double add = ini.getTypesReagentSuckAdd_Ratio(reagentType);
     int steps = static_cast<int>(qRound(ul * ratio * SMALL_BEN_RATIO * (1.0 + add)));

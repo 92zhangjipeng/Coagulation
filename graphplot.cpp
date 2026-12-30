@@ -274,7 +274,7 @@ void GraphPlot::initializeCurveWidget(QCustomPlot* plotWidget, int channelIndex)
     plotWidget->yAxis->grid()->setZeroLinePen(QPen(QColor(100, 149, 237), 1.5));
 
     plotWidget->xAxis->setRange(0, 300);
-    plotWidget->yAxis->setRange(-20, 100);
+    plotWidget->yAxis->setRange(-20, 110);
 
     QSharedPointer<QCPAxisTickerFixed> xTicker(new QCPAxisTickerFixed);
     xTicker->setTickStep(30);

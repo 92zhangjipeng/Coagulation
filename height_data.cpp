@@ -155,7 +155,9 @@ Height_Data::Height_Data(QWidget *parent) : QWidget(parent),
 
     setWindowTitle(tr("任务列表"));
     this->setMinimumWidth(800);
-    this->setMinimumHeight(450);
+    this->setMinimumHeight(560);
+    // 增大默认显示高度，避免任务列表显得扁
+    resize(1538, 790);
     ui->widget_ShowErrImage->show();
     m_selbloodholetemp.clear();
 
@@ -378,7 +380,17 @@ void Height_Data::clickBloodmode(int clickid)
    adjustTableColumnWidths();
    updateTableHeaderText();
 
-   this->adjustSize();
+   // 不要用 adjustSize()：切换模式时它会按 sizeHint 重算，导致窗口高度被压扁。
+   // 保持当前窗口高度；若当前高度小于默认高度则恢复到默认高度。
+   if (!isMaximized() && !isFullScreen() && height() < 790) {
+       resize(width(), 790);
+   }
+   if (layout()) {
+       layout()->invalidate();
+       layout()->activate();
+   }
+   adjustTableColumnWidths();
+   refreshRecheckFrames();
    this->update();
    emit requestAltimeterCamera(clickid == 0);
 }
@@ -561,17 +573,35 @@ void Height_Data::adjustTableColumnWidths()
 
     QHeaderView *header = table->horizontalHeader();
     header->setStretchLastSection(false);
+
+    // 各列最小宽度与富余宽度分配权重（按表格实际可见宽度自适应，避免某一列过宽/过窄）
+    static const int kCheckWidth = 92;
+    static const int kMinWidths[5] = { 160, 115, 110, 200, 150 }; // 样本号/测高值/血样孔号/测试项目/条形码
+    static const double kWeights[5] = { 0.22, 0.15, 0.15, 0.26, 0.22 };
+    static const int kColumns[5] = { SAMLPE_NAME, HEIGHT_DATA, RICHBLOOD_HOLE, PROJECT_ITEM, BARCODE };
+
+    int minSum = kCheckWidth;
+    for (int w : kMinWidths)
+        minSum += w;
+
+    const int avail = table->viewport() ? table->viewport()->width() : table->width();
+    const int extra = qMax(0, avail - minSum);
+
+    int widths[5] = { 0, 0, 0, 0, 0 };
+    int usedExtra = 0;
+    for (int i = 0; i < 5; ++i) {
+        const int add = static_cast<int>(extra * kWeights[i]);
+        widths[i] = kMinWidths[i] + add;
+        usedExtra += add;
+    }
+    widths[4] += (extra - usedExtra);
+
     header->setSectionResizeMode(CHECK_ROW, QHeaderView::Fixed);
-    header->resizeSection(CHECK_ROW, 56);
-    header->setSectionResizeMode(SAMLPE_NAME, QHeaderView::Fixed);
-    header->resizeSection(SAMLPE_NAME, 190);
-    header->setSectionResizeMode(HEIGHT_DATA, QHeaderView::Fixed);
-    header->resizeSection(HEIGHT_DATA, 150);
-    header->setSectionResizeMode(RICHBLOOD_HOLE, QHeaderView::Fixed);
-    header->resizeSection(RICHBLOOD_HOLE, 130);
-    header->setSectionResizeMode(BARCODE, QHeaderView::Fixed);
-    header->resizeSection(BARCODE, 180);
-    header->setSectionResizeMode(PROJECT_ITEM, QHeaderView::Stretch);
+    header->resizeSection(CHECK_ROW, kCheckWidth);
+    for (int i = 0; i < 5; ++i) {
+        header->setSectionResizeMode(kColumns[i], QHeaderView::Fixed);
+        header->resizeSection(kColumns[i], widths[i]);
+    }
     header->update();
     table->update();
 }
@@ -591,6 +621,7 @@ bool Height_Data::eventFilter(QObject *obj, QEvent *event)
     if (ui && ui->Sample_Data_tablewidget && ui->Sample_Data_tablewidget->viewport()
             && obj == ui->Sample_Data_tablewidget->viewport()) {
         if (event->type() == QEvent::Resize) {
+            adjustTableColumnWidths();
             refreshRecheckFrames();
         }
         return QWidget::eventFilter(obj, event);
@@ -713,7 +744,7 @@ void Height_Data::InitTablewidget()
 
     // 启用垂直表头并设置行号
     ui->Sample_Data_tablewidget->verticalHeader()->setVisible(true);
-    ui->Sample_Data_tablewidget->verticalHeader()->setDefaultSectionSize(56);
+    ui->Sample_Data_tablewidget->verticalHeader()->setDefaultSectionSize(68);
 
     // 设置行号列的宽度
     ui->Sample_Data_tablewidget->verticalHeader()->setFixedWidth(44);
@@ -751,7 +782,7 @@ void Height_Data::InitTablewidget()
     ui->Sample_Data_tablewidget->setSelectionMode(QAbstractItemView::ExtendedSelection);
     ui->Sample_Data_tablewidget->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->Sample_Data_tablewidget->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    ui->Sample_Data_tablewidget->verticalHeader()->setDefaultSectionSize(56);
+    ui->Sample_Data_tablewidget->verticalHeader()->setDefaultSectionSize(68);
     ui->Sample_Data_tablewidget->horizontalHeader()->setDefaultSectionSize(30);
     ui->Sample_Data_tablewidget->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed); // 固定高度
     adjustTableColumnWidths();

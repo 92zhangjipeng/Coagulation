@@ -762,7 +762,7 @@ void ReplaceTheTestTubeTray::addResultNewRow(const QString &id,const QString &ch
 
 void ReplaceTheTestTubeTray::setupAxes(QCustomPlot* customPlot) {
     /***纵轴配置***/
-   customPlot->yAxis->setRange(-20, 100);
+   customPlot->yAxis->setRange(-20, 110);
    customPlot->yAxis->setLabel("百分比 (%)");
    customPlot->yAxis->grid()->setPen(QPen(QColor(180,180,180), 1, Qt::DashLine));
 

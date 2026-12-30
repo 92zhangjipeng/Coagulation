@@ -223,7 +223,7 @@ Inquire_Sql_Info::Inquire_Sql_Info(QWidget *parent) :
     syncCustomDates();
 
     setupRealtimeDataDemo(ui->Inquire_curve_1);
-    ui->Inquire_curve_1->yAxis->setRange(-20, 100);
+    ui->Inquire_curve_1->yAxis->setRange(-20, 110);
     ui->Inquire_curve_1->xAxis->setRange(0, 300);
     ui->Inquire_curve_1->replot();
 
@@ -883,7 +883,7 @@ void Inquire_Sql_Info::creatCPGraph(QCustomPlot* pshowcurvedata)
         k++;
     }
     // 锁定Y轴范围为0-100（百分比聚集率）
-    pshowcurvedata->yAxis->setRange(-20, 100);
+    pshowcurvedata->yAxis->setRange(-20, 110);
     pshowcurvedata->xAxis->setRange(0, 300);
     pshowcurvedata->replot();
     return;
@@ -958,7 +958,7 @@ void Inquire_Sql_Info::setupRealtimeDataDemo(QCustomPlot *customPlot)
 
     // 设置X轴固定范围0-300，Y轴固定范围0-100（百分比聚集率）
     customPlot->xAxis->setRange(0, 300);
-    customPlot->yAxis->setRange(-20, 100);
+    customPlot->yAxis->setRange(-20, 110);
 
     //刻度设置优化
     QSharedPointer<QCPAxisTickerFixed> xTicker(new QCPAxisTickerFixed);
@@ -1027,7 +1027,7 @@ void Inquire_Sql_Info::OnPlotClick(QCPAbstractPlottable *plottable, int dataInde
    m_TextTip->setText(text);
    m_TextTip->position->setCoords(event->pos().x() + 30, event->pos().y() - 15);
    m_TextTip->setVisible(true);
-   ui->Inquire_curve_1->yAxis->setRange(-20, 100);
+   ui->Inquire_curve_1->yAxis->setRange(-20, 110);
    ui->Inquire_curve_1->xAxis->setRange(0, 300);
    ui->Inquire_curve_1->replot(QCustomPlot::rpQueuedReplot);
 }
@@ -1057,7 +1057,7 @@ void Inquire_Sql_Info::RecvCurveData(const QVector<QString>& data)
         addInquireCurvedata(valdataList, i + 1);
     }
     // 接收完所有曲线数据后，强制锁定Y轴范围为0-100
-    ui->Inquire_curve_1->yAxis->setRange(-20, 100);
+    ui->Inquire_curve_1->yAxis->setRange(-20, 110);
     ui->Inquire_curve_1->xAxis->setRange(0, 300);
     ui->Inquire_curve_1->replot(QCustomPlot::rpQueuedReplot);
     update();
@@ -1350,7 +1350,7 @@ void Inquire_Sql_Info::addInquireCurvedata(QStringList dataList,quint8 indexReag
                 graph->setData(filteredPosx, filteredData);
 
                 // 立即锁定Y轴范围为0-100（百分比）
-                ui->Inquire_curve_1->yAxis->setRange(-20, 100);
+                ui->Inquire_curve_1->yAxis->setRange(-20, 110);
                 ui->Inquire_curve_1->xAxis->setRange(0, 300);
 
                 // 更新曲线标注位置
@@ -1362,7 +1362,7 @@ void Inquire_Sql_Info::addInquireCurvedata(QStringList dataList,quint8 indexReag
                 // replot后再次强制锁定Y轴范围，防止QCustomPlot内部自动调整
                 QTimer::singleShot(0, this, [this]() {
                     if (ui->Inquire_curve_1) {
-                        ui->Inquire_curve_1->yAxis->setRange(-20, 100);
+                        ui->Inquire_curve_1->yAxis->setRange(-20, 110);
                         ui->Inquire_curve_1->replot(QCustomPlot::rpQueuedReplot);
                     }
                 });
@@ -1384,7 +1384,7 @@ void Inquire_Sql_Info::cleanPlogtandUpdate()
     // 只在析构函数中清理曲线标签
 
     if (ui->Inquire_curve_1) {
-        ui->Inquire_curve_1->yAxis->setRange(-20, 100);
+        ui->Inquire_curve_1->yAxis->setRange(-20, 110);
         ui->Inquire_curve_1->xAxis->setRange(0, 300);
         ui->Inquire_curve_1->repaint();
         ui->Inquire_curve_1->replot(QCustomPlot::rpQueuedReplot);
@@ -2147,7 +2147,7 @@ void Inquire_Sql_Info::adjustYAxisRange()
     }
 
     // 百分比聚集率，固定Y轴范围 0 - 100
-    ui->Inquire_curve_1->yAxis->setRange(-20, 100);
+    ui->Inquire_curve_1->yAxis->setRange(-20, 110);
 }
 
 
@@ -2232,7 +2232,7 @@ void Inquire_Sql_Info::updateCurveLabelsPosition()
     }
 
     // 更新标注位置后，强制锁定Y轴范围为0-100
-    ui->Inquire_curve_1->yAxis->setRange(-20, 100);
+    ui->Inquire_curve_1->yAxis->setRange(-20, 110);
     ui->Inquire_curve_1->xAxis->setRange(0, 300);
     ui->Inquire_curve_1->replot();
 }

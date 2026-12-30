@@ -706,9 +706,7 @@ QByteArray LisApiService::generateCurvesImage(const QString &sampleId)
     }
 
     customPlot->xAxis->setRange(0, maxPoints);
-    double yMax = 100.0;
-    if (maxY > 100.0) yMax = maxY * 1.05;
-    customPlot->yAxis->setRange(0, yMax);
+    customPlot->yAxis->setRange(-20.0, 110.0);
     customPlot->xAxis->setLabel("Time (points)");
     customPlot->yAxis->setLabel("Aggregation Rate (%)");
 

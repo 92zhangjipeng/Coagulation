@@ -418,10 +418,9 @@ bool CurveImageGenerator::renderAndSaveImage(const QString &sampleId, const QJso
         return false;
     }
 
-    // Y轴范围
-    double yMaxRange = (maxY > 100.0) ? maxY * 1.05 : 100.0;
-    double yMinRange = (minY < 0) ? minY * 1.05 : -20.0;
-    if (yMinRange > 0) yMinRange = -20.0;
+    // Y轴固定范围：聚集率 -20% ~ 110%
+    const double yMaxRange = 110.0;
+    const double yMinRange = -20.0;
 
     // X轴范围 0 ~ 300
     const double xMin = 0.0;

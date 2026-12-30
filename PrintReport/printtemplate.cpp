@@ -72,7 +72,7 @@ void CurveWidget::paintEvent(QPaintEvent *event)
     const int maxDataPoints = 300;
     const double maxTime = 300.0;
     const double minY = -20.0;
-    const double maxY = 100.0;
+    const double maxY = 110.0;
 
     int plotWidth = width - 2 * padding;
     int plotHeight = height - 2 * padding;

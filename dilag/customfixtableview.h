@@ -30,7 +30,7 @@ namespace TableConstants {
     static constexpr int LAYOUT_SPACING = 5;
     static constexpr int LAYOUT_MARGIN = 5;
     static constexpr int WINDOW_MIN_WIDTH = 1400;
-    static constexpr int WINDOW_MIN_HEIGHT = 700;
+    static constexpr int WINDOW_MIN_HEIGHT = 920;
     static constexpr int TABLE_ROW_HEIGHT = 50;
     static constexpr int LAG_TIME_WINDOW_SIZE = 15;
     static constexpr double BASELINE_THRESHOLD = 3.0;

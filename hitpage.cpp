@@ -66,6 +66,10 @@
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QPointer>
+#include <QCursor>
+#include <QScreen>
+#include "ini_file.h"
 
 namespace {
 
@@ -732,6 +736,68 @@ protected:
     }
 };
 
+// HIT 设置页专用 tooltip：屏蔽系统默认黑底提示，改用统一浅色医疗风
+class StyledToolTipFilter : public QObject
+{
+public:
+    explicit StyledToolTipFilter(QObject *parent = nullptr) : QObject(parent) {}
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::ToolTip) {
+            QWidget *w = qobject_cast<QWidget *>(watched);
+            const QString text = w ? w->toolTip() : QString();
+            if (!text.isEmpty()) {
+                showStyledTip(text);
+                return true;
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    static void showStyledTip(const QString &text)
+    {
+        static QPointer<QLabel> currentTip;
+        if (currentTip)
+            currentTip->close();
+
+        QLabel *tip = new QLabel(nullptr, Qt::ToolTip | Qt::FramelessWindowHint);
+        tip->setAttribute(Qt::WA_ShowWithoutActivating);
+        tip->setAttribute(Qt::WA_DeleteOnClose);
+        tip->setStyleSheet(QStringLiteral(
+            "QLabel {"
+            "  background-color: #F4FAFD;"
+            "  color: #16324A;"
+            "  border: 1px solid #7EB0CC;"
+            "  border-radius: 6px;"
+            "  padding: 7px 11px;"
+            "  font-family: 'Microsoft YaHei';"
+            "  font-size: 13px;"
+            "}"));
+        tip->setText(text);
+        tip->setWordWrap(false);
+        tip->adjustSize();
+
+        QPoint pos = QCursor::pos() + QPoint(14, 18);
+        if (QScreen *screen = QApplication::screenAt(QCursor::pos())) {
+            const QRect avail = screen->availableGeometry();
+            if (pos.x() + tip->width() > avail.right())
+                pos.setX(qMax(avail.left(), avail.right() - tip->width()));
+            if (pos.y() + tip->height() > avail.bottom())
+                pos.setY(qMax(avail.top(), QCursor::pos().y() - tip->height() - 12));
+        }
+        tip->move(pos);
+        tip->show();
+        currentTip = tip;
+        QTimer::singleShot(8000, tip, [tip]() {
+            if (tip)
+                tip->close();
+        });
+    }
+};
+
 struct HitSettings {
     int pppRefUl = 150;
     int spontaneousSerumUl = 35;
@@ -756,6 +822,10 @@ struct HitSettings {
     int reagentSerumOffsetY = 0;
     int reagentSerumSpitOffsetY = 0;
     int serumFailHighMm = 76;
+    int reagentSpitDownHighMm = 38;
+    int pppSpitDownHighMm = 0;   // 0 = 未设置时沿用正常测试空试管区下降高度
+    int prpSpitDownHighMm = 0;
+    int serumSpitDownHighMm = 0;
     int positiveDiffPercent = 10;
     int invalidPercent = 20;
 };
@@ -814,6 +884,36 @@ HitSettings loadHitSettings()
     if (data.serumFailHighMm > 99)
         data.serumFailHighMm = 99;
     ini.endGroup();
+    const int normalEmptyDown = qBound(1, static_cast<int>(INI_File().GetEmptyTubeDownHigh()), 99);
+    // 兼容旧版配置：[Reagent] SpitDownHighMm / [Spit] 三项
+    int legacyReagentSpit = -1;
+    int legacyPppSpit = -1;
+    int legacyPrpSpit = -1;
+    int legacySerumSpit = -1;
+    ini.beginGroup(QStringLiteral("Reagent"));
+    if (ini.contains(QStringLiteral("SpitDownHighMm")))
+        legacyReagentSpit = ini.value(QStringLiteral("SpitDownHighMm")).toInt();
+    ini.endGroup();
+    ini.beginGroup(QStringLiteral("Spit"));
+    if (ini.contains(QStringLiteral("PppToCupDownHighMm")))
+        legacyPppSpit = ini.value(QStringLiteral("PppToCupDownHighMm")).toInt();
+    if (ini.contains(QStringLiteral("PrpToCupDownHighMm")))
+        legacyPrpSpit = ini.value(QStringLiteral("PrpToCupDownHighMm")).toInt();
+    if (ini.contains(QStringLiteral("SerumToCupDownHighMm")))
+        legacySerumSpit = ini.value(QStringLiteral("SerumToCupDownHighMm")).toInt();
+    ini.endGroup();
+
+    // 下针高度统一分组
+    ini.beginGroup(QStringLiteral("DownHigh"));
+    data.pppSpitDownHighMm = qBound(1, iniInt(ini, "PppToCupDownHighMm",
+            legacyPppSpit > 0 ? legacyPppSpit : normalEmptyDown), 99);
+    data.prpSpitDownHighMm = qBound(1, iniInt(ini, "PrpToCupDownHighMm",
+            legacyPrpSpit > 0 ? legacyPrpSpit : normalEmptyDown), 99);
+    data.serumSpitDownHighMm = qBound(1, iniInt(ini, "SerumToCupDownHighMm",
+            legacySerumSpit > 0 ? legacySerumSpit : normalEmptyDown), 99);
+    data.reagentSpitDownHighMm = qBound(1, iniInt(ini, "ReagentToChannelDownHighMm",
+            legacyReagentSpit > 0 ? legacyReagentSpit : data.reagentSpitDownHighMm), 99);
+    ini.endGroup();
     ini.beginGroup(QStringLiteral("Judge"));
     data.positiveDiffPercent = iniInt(ini, "PositiveDiffPercent", data.positiveDiffPercent);
     data.invalidPercent = iniInt(ini, "InvalidPercent", data.invalidPercent);
@@ -859,6 +959,13 @@ void saveHitSettings(const HitSettings &data)
     ini.setValue(QStringLiteral("ReagentOffsetY"), data.reagentSerumOffsetY);
     ini.setValue(QStringLiteral("ReagentSpitOffsetY"), data.reagentSerumSpitOffsetY);
     ini.setValue(QStringLiteral("FailHighMm"), data.serumFailHighMm);
+    ini.endGroup();
+    // 下针高度统一分组
+    ini.beginGroup(QStringLiteral("DownHigh"));
+    ini.setValue(QStringLiteral("PppToCupDownHighMm"), data.pppSpitDownHighMm);
+    ini.setValue(QStringLiteral("PrpToCupDownHighMm"), data.prpSpitDownHighMm);
+    ini.setValue(QStringLiteral("SerumToCupDownHighMm"), data.serumSpitDownHighMm);
+    ini.setValue(QStringLiteral("ReagentToChannelDownHighMm"), data.reagentSpitDownHighMm);
     ini.endGroup();
     ini.beginGroup(QStringLiteral("Judge"));
     ini.setValue(QStringLiteral("PositiveDiffPercent"), data.positiveDiffPercent);
@@ -2130,35 +2237,16 @@ private:
             xTicker->setScaleStrategy(QCPAxisTickerFixed::ssNone);
             m_plot->xAxis->setTicker(xTicker);
         }
-        double yLower = 0.0;
-        double yUpper = 100.0;
-        if (hasValue) {
-            const double span = qMax(0.001, yMax - yMin);
-            const double pad = qMax(0.5, span * 0.10);
-            yLower = qMin(0.0, yMin - pad);
-            // 不再强制拉到 100%，按曲线实际最大值留余量，让曲线细节更清楚
-            yUpper = qMax(yMax + pad, yLower + 5.0);
+        // 纵轴固定范围：聚集率 -20% ~ 110%，不随曲线数据动态缩放
+        {
+            QSharedPointer<QCPAxisTickerFixed> yTicker(new QCPAxisTickerFixed);
+            yTicker->setTickStep(10.0);
+            yTicker->setTickCount(0);
+            yTicker->setScaleStrategy(QCPAxisTickerFixed::ssNone);
+            m_plot->yAxis->setTicker(yTicker);
+            m_plot->yAxis->setRange(-20.0, 110.0);
         }
-        const double rawStep = (yUpper - yLower) / 8.0;
-        const double steps[] = {0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0};
-        double tickStep = steps[sizeof(steps) / sizeof(steps[0]) - 1];
-        for (double candidate : steps) {
-            if (candidate >= rawStep) {
-                tickStep = candidate;
-                break;
-            }
-        }
-        // 让上下边界对齐到刻度整数倍，避免顶部/底部出现半截刻度
-        yLower = qFloor(yLower / tickStep) * tickStep;
-        yUpper = qCeil(yUpper / tickStep) * tickStep;
-        if (yUpper <= yLower)
-            yUpper = yLower + tickStep;
-        QSharedPointer<QCPAxisTickerFixed> yTicker(new QCPAxisTickerFixed);
-        yTicker->setTickStep(tickStep);
-        yTicker->setTickCount(12);
-        yTicker->setScaleStrategy(QCPAxisTickerFixed::ssNone);
-        m_plot->yAxis->setTicker(yTicker);
-        m_plot->yAxis->setRange(yLower, yUpper);
+
         m_plot->legend->setVisible(drawn > 0);
         if (drawn > 0) {
             m_hint->setText(QString::fromUtf8(
@@ -2292,6 +2380,10 @@ struct HitSettingsWidgets
     QSpinBox *serumSuckOffset = nullptr;
     QSpinBox *serumSpitOffset = nullptr;
     QSpinBox *serumFail = nullptr;
+    QSpinBox *reagentSpitDown = nullptr;
+    QSpinBox *pppSpitDown = nullptr;
+    QSpinBox *prpSpitDown = nullptr;
+    QSpinBox *serumSpitDown = nullptr;
     QSpinBox *spontaneousSerum = nullptr;
     QSpinBox *spontaneousPrp = nullptr;
     QSpinBox *spontaneousBuffer = nullptr;
@@ -2326,6 +2418,14 @@ HitPage::HitPage(QWidget *parent)
     QPalette pal = palette();
     pal.setColor(QPalette::Window, QColor(217, 230, 240));
     setPalette(pal);
+
+    // 统一 tooltip 样式，避免使用系统默认黑字/白底提示
+    if (!qApp->styleSheet().contains(QStringLiteral("QToolTip"))) {
+        qApp->setStyleSheet(qApp->styleSheet() +
+            QStringLiteral("\nQToolTip { background-color:#F4FAFD; color:#16324A;"
+                           " border:1px solid #7EB0CC; border-radius:6px; padding:6px 10px;"
+                           " font-family:'Microsoft YaHei'; font-size:13px; }"));
+    }
 
     buildTable();
     buildDelegates();
@@ -2592,6 +2692,63 @@ QWidget *HitPage::buildSettingsPage()
     pppCol->addLayout(failRow);
     root->addWidget(pppCard);
 
+    // 下针高度分组：HIT 独立参数，与正常测试分开
+    QFrame *downHighCard = new QFrame(content);
+    downHighCard->setObjectName(QStringLiteral("card"));
+    downHighCard->setAttribute(Qt::WA_StyledBackground, true);
+    QVBoxLayout *downHighCol = new QVBoxLayout(downHighCard);
+    downHighCol->setContentsMargins(18, 12, 18, 14);
+    downHighCol->setSpacing(10);
+    QLabel *downHighTitle = new QLabel(
+        QString::fromUtf8("下针高度设置（HIT 独立，与正常测试分开）"), downHighCard);
+    downHighTitle->setStyleSheet(QStringLiteral(
+        "font-family:'楷体'; font-size:16px; font-weight:bold; color:#1A5A8C; background:transparent;"));
+    downHighCol->addWidget(downHighTitle);
+
+    QGridLayout *downHighGrid = new QGridLayout;
+    downHighGrid->setHorizontalSpacing(16);
+    downHighGrid->setVerticalSpacing(10);
+    downHighGrid->setColumnStretch(0, 1);
+    downHighGrid->setColumnStretch(1, 1);
+
+    auto addDownHighSpin = [&](int row, int col, const QString &labelText,
+                               const QString &tipText, int value, QSpinBox *&target) {
+        QLabel *label = new QLabel(labelText, downHighCard);
+        label->setFixedWidth(190);
+        label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        label->setToolTip(tipText);
+        target = new QSpinBox(downHighCard);
+        target->setRange(1, 99);
+        target->setValue(value);
+        target->setSuffix(QStringLiteral(" mm"));
+        target->setAlignment(Qt::AlignCenter);
+        target->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        target->setFixedSize(112, 36);
+        target->setToolTip(tipText);
+        target->installEventFilter(wheelGuard);
+        QHBoxLayout *pair = new QHBoxLayout;
+        pair->setSpacing(10);
+        pair->addWidget(label);
+        pair->addWidget(target);
+        pair->addStretch(1);
+        downHighGrid->addLayout(pair, row, col);
+    };
+    addDownHighSpin(0, 0, QString::fromUtf8("样本针吐PPP到试杯"),
+                    QString::fromUtf8("HIT 测试样本针吐 PPP 到试杯的下针高度（独立于正常测试）"),
+                    loaded.pppSpitDownHighMm, w->pppSpitDown);
+    addDownHighSpin(0, 1, QString::fromUtf8("样本针吐PRP到试杯"),
+                    QString::fromUtf8("HIT 测试样本针吐 PRP 到试杯的下针高度（独立于正常测试）"),
+                    loaded.prpSpitDownHighMm, w->prpSpitDown);
+    addDownHighSpin(1, 0, QString::fromUtf8("试剂针吐血清到试杯"),
+                    QString::fromUtf8("HIT 测试试剂针吐血清到试杯的下针高度（独立于正常测试）"),
+                    loaded.serumSpitDownHighMm, w->serumSpitDown);
+    addDownHighSpin(1, 1, QString::fromUtf8("试剂针吐试剂到通道杯"),
+                    QString::fromUtf8("HIT 测试试剂针吐试剂到通道试杯的下针高度（独立于正常测试）"),
+                    loaded.reagentSpitDownHighMm, w->reagentSpitDown);
+    downHighCol->addLayout(downHighGrid);
+    root->addWidget(downHighCard);
+
+
     QFrame *tableCard = new QFrame(content);
     tableCard->setObjectName(QStringLiteral("card"));
     tableCard->setAttribute(Qt::WA_StyledBackground, true);
@@ -2821,6 +2978,10 @@ QWidget *HitPage::buildSettingsPage()
         data.reagentSerumOffsetY = sw->serumSuckOffset->value();
         data.reagentSerumSpitOffsetY = sw->serumSpitOffset->value();
         data.serumFailHighMm = sw->serumFail->value();
+        data.reagentSpitDownHighMm = sw->reagentSpitDown->value();
+        data.pppSpitDownHighMm = sw->pppSpitDown->value();
+        data.prpSpitDownHighMm = sw->prpSpitDown->value();
+        data.serumSpitDownHighMm = sw->serumSpitDown->value();
         data.positiveDiffPercent = sw->positiveDiff->value();
         data.invalidPercent = sw->invalidPercent->value();
         saveHitSettings(data);
@@ -2843,6 +3004,15 @@ QWidget *HitPage::buildSettingsPage()
         CustomMessageBox::information(this, QString::fromUtf8("提示"),
             QString::fromUtf8("HIT设置已保存"));
     });
+
+    // 设置页所有控件改用统一浅色 tooltip（覆盖系统默认提示框）
+    StyledToolTipFilter *tipFilter = new StyledToolTipFilter(page);
+    page->installEventFilter(tipFilter);
+    const QList<QWidget *> tipWidgets = page->findChildren<QWidget *>();
+    for (QWidget *widget : tipWidgets) {
+        if (widget)
+            widget->installEventFilter(tipFilter);
+    }
     return page;
 }
 
@@ -2856,6 +3026,10 @@ void HitPage::reloadSettingsPage()
     if (w->serumSuckOffset) w->serumSuckOffset->setValue(loaded.reagentSerumOffsetY);
     if (w->serumSpitOffset) w->serumSpitOffset->setValue(loaded.reagentSerumSpitOffsetY);
     if (w->serumFail) w->serumFail->setValue(loaded.serumFailHighMm);
+    if (w->reagentSpitDown) w->reagentSpitDown->setValue(loaded.reagentSpitDownHighMm);
+    if (w->pppSpitDown) w->pppSpitDown->setValue(loaded.pppSpitDownHighMm);
+    if (w->prpSpitDown) w->prpSpitDown->setValue(loaded.prpSpitDownHighMm);
+    if (w->serumSpitDown) w->serumSpitDown->setValue(loaded.serumSpitDownHighMm);
     if (w->spontaneousSerum) w->spontaneousSerum->setValue(loaded.spontaneousSerumUl);
     if (w->spontaneousPrp) w->spontaneousPrp->setValue(loaded.spontaneousPrpUl);
     if (w->spontaneousBuffer) w->spontaneousBuffer->setValue(loaded.spontaneousBufferUl);

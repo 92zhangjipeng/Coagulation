@@ -332,6 +332,10 @@ private:
     int m_serumSuckOffsetY = 0;
     int m_serumSpitOffsetY = 0;
     int m_serumFailHighMm = 76;
+    int m_reagentSpitDownHighMm = 38;
+    int m_pppSpitDownHighMm = 0;    // 0 表示沿用正常测试 GetEmptyTubeDownHigh()
+    int m_prpSpitDownHighMm = 0;
+    int m_serumSpitDownHighMm = 0;
     int m_sampleIndex = 0;
     int m_mixIndex = 0;
     int m_stage = StageIdle;
