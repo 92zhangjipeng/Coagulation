@@ -6,6 +6,7 @@
 
 #include "lisbridge.h"
 #include "lisconfig.h"
+#include "lisipedit.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -48,9 +49,13 @@ static QWidget *need(QWidget *host, const char *name)
 
 void LisSettingsPage::attach(QWidget *host)
 {
-    if (!host || host->findChild<LisSettingsPage *>()) {
+    // 注意：本类没有 Q_OBJECT 宏，不能用 findChild<LisSettingsPage*>() 判断是否已挂载
+    // （qobject_cast 会退化为按 QObject 匹配，任何子控件都会命中导致提前 return）。
+    // 用动态属性做幂等保护。
+    if (!host || host->property("lisSettingsAttached").toBool()) {
         return;
     }
+    host->setProperty("lisSettingsAttached", true);
     new LisSettingsPage(host);
 }
 
@@ -65,7 +70,7 @@ LisSettingsPage::LisSettingsPage(QWidget *host)
     , m_onComplete(qobject_cast<QCheckBox *>(need(host, "checkBox_lisOnComplete")))
     , m_onReview(qobject_cast<QCheckBox *>(need(host, "checkBox_lisOnReview")))
     , m_protocol(qobject_cast<QComboBox *>(need(host, "comboBox_lisProtocol")))
-    , m_hostEdit(qobject_cast<QLineEdit *>(need(host, "lineEdit_lisHost")))
+    , m_hostEdit(nullptr)
     , m_pushPort(qobject_cast<QSpinBox *>(need(host, "spinBox_lisPushPort")))
     , m_charset(qobject_cast<QComboBox *>(need(host, "comboBox_lisCharset")))
     , m_sendApp(qobject_cast<QLineEdit *>(need(host, "lineEdit_lisSendApp")))
@@ -82,8 +87,64 @@ LisSettingsPage::LisSettingsPage(QWidget *host)
     , m_pushForm(host->findChild<QFormLayout *>(QLatin1String("formLayout_lisPush")))
     , m_refresh(new QTimer(this))
 {
-    if (!m_enabled || !m_pull || !m_push || !m_table || !m_hostEdit) {
+    if (!m_enabled || !m_pull || !m_push || !m_table) {
         return;
+    }
+
+    // 用专用 IPv4 分段输入控件替换普通的 QLineEdit（旧控件保留但隐藏，兼容 UI 头文件引用）
+    QLineEdit *legacyHostEdit = qobject_cast<QLineEdit *>(need(host, "lineEdit_lisHost"));
+    m_hostEdit = new LisIpEdit(host);
+    m_hostEdit->setObjectName(QStringLiteral("lisIpEditHost"));
+    m_hostEdit->setMinimumHeight(32);
+    m_hostEdit->setMinimumWidth(160);
+    m_hostEdit->setMaximumWidth(420);
+    if (m_pushForm && legacyHostEdit) {
+        int row = -1;
+        QFormLayout::ItemRole role = QFormLayout::FieldRole;
+        m_pushForm->getWidgetPosition(legacyHostEdit, &row, &role);
+        QFormLayout::TakeRowResult taken = m_pushForm->takeRow(legacyHostEdit);
+        QWidget *hostLabel = taken.labelItem ? taken.labelItem->widget() : nullptr;
+        delete taken.labelItem;
+        delete taken.fieldItem;
+        if (row >= 0) {
+            if (hostLabel) {
+                m_pushForm->insertRow(row, hostLabel, m_hostEdit);
+            } else {
+                m_pushForm->insertRow(row, m_hostEdit);
+            }
+        } else {
+            m_pushForm->addRow(m_hostEdit);
+        }
+    }
+    if (legacyHostEdit) {
+        legacyHostEdit->hide();
+    }
+    if (!m_hostEdit->parent()) {
+        m_hostEdit->setParent(host);
+    }
+
+    // 记录字段与标签的对应关系：之后卡片重排会把字段拆到不同 QFormLayout，
+    // showRow() 仍能按字段找到它的标签一起显隐。
+    const struct { QWidget *field; const char *labelName; } rowPairs[] = {
+        { m_pullPort,     "label_lisPullPort" },
+        { m_url,          "label_lisPullUrlTitle" },
+        { m_protocol,     "label_lisProtocol" },
+        { m_hostEdit,     "label_lisHost" },
+        { m_pushPort,     "label_lisPushPort" },
+        { m_charset,      "label_lisCharset" },
+        { m_sendApp,      "label_lisSendApp" },
+        { m_sendFacility, "label_lisSendFacility" },
+        { m_recvApp,      "label_lisRecvApp" },
+        { m_recvFacility, "label_lisRecvFacility" },
+        { m_timeout,      "label_lisTimeout" },
+        { m_retry,        "label_lisRetry" }
+    };
+    for (const auto &pair : rowPairs) {
+        if (pair.field) {
+            if (QWidget *label = need(host, pair.labelName)) {
+                m_rowLabels.insert(pair.field, label);
+            }
+        }
     }
 
     m_table->setColumnCount(5);
@@ -154,6 +215,7 @@ LisSettingsPage::LisSettingsPage(QWidget *host)
            zh("HL7：ORU^R01 + MLLP，常用端口 2575；ASTM：LIS2-A2，常用端口 5000。以医院 LIS 要求为准。"));
     setTip("lineEdit_lisHost",
            zh("医院 LIS 服务器的 IPv4 地址，例如 192.168.1.10。"));
+    m_hostEdit->setToolTip(zh("医院 LIS 服务器的 IPv4 地址。逐段输入 0~255，输入满 3 位自动跳到下一段，按 . 或 Right 也可跳段，支持 Ctrl+V 粘贴整段地址。"));
     setTip("spinBox_lisPushPort",
            zh("医院 LIS 接收端口。HL7 常用 2575，ASTM 常用 5000，以医院实际配置为准。"));
     setTip("comboBox_lisCharset",
@@ -199,6 +261,10 @@ void LisSettingsPage::showRow(QFormLayout *form, QWidget *field, bool visible)
     if (!field) return;
     field->setVisible(visible);
     if (!form) return;
+    if (QWidget *label = m_rowLabels.value(field, nullptr)) {
+        label->setVisible(visible);
+        return;
+    }
     if (QWidget *label = form->labelForField(field)) {
         label->setVisible(visible);
     }
@@ -241,7 +307,7 @@ void LisSettingsPage::loadForm()
     m_onComplete->setChecked(data.sendOnTestComplete);
     m_onReview->setChecked(data.sendOnReview);
     m_protocol->setCurrentIndex(data.protocol == "ASTM" ? 1 : 0);
-    m_hostEdit->setText(data.host);
+    m_hostEdit->setIp(data.host);
     m_pushPort->setValue(data.pushPort);
     m_charset->setCurrentText(data.charset);
     m_sendApp->setText(data.sendingApp);
@@ -265,7 +331,7 @@ void LisSettingsPage::saveForm()
     data.sendOnTestComplete = m_onComplete->isChecked();
     data.sendOnReview = m_onReview->isChecked();
     data.protocol = m_protocol->currentText();
-    data.host = m_hostEdit->text().trimmed();
+    data.host = m_hostEdit->ip();
     data.pushPort = m_pushPort->value();
     data.charset = m_charset->currentText();
     data.sendingApp = m_sendApp->text().trimmed();
@@ -315,7 +381,7 @@ void LisSettingsPage::updateUrl()
 
 void LisSettingsPage::testHost()
 {
-    const QString host = m_hostEdit->text().trimmed();
+    const QString host = m_hostEdit->ip();
     QHostAddress address;
     if (!address.setAddress(host)) {
         CustomMessageBox::warning(m_host, "LIS",

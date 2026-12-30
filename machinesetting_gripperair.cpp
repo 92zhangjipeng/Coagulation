@@ -37,6 +37,8 @@
 #include <QFontMetrics>
 #include <QRadioButton>
 #include <QTableView>
+#include <QHeaderView>
+#include <QAbstractItemView>
 #include <QAbstractButton>
 #include <QStyle>
 #include <QSet>
@@ -3055,10 +3057,11 @@ void MachineSetting::applySettingsPageCards()
 
 void MachineSetting::applyLisSettingsCards()
 {
-    // 把 LIS 页平铺的控件收进：
-    //   卡片1 启用与连接（启用 LIS / 允许医院取数 / 取数端口 / 取数地址）
-    //   卡片2 主动推送（LIS 地址 / 端口 / 编码 / 发送接收标识 / 超时 / 重试）
-    //   卡片3 发送队列（状态 + 表格 + 操作按钮）
+    // LIS 页重排为四张卡片：
+    //   左列：连接与取数（启用 / 允许医院来取 / 取数端口 / 取数地址）
+    //   右列：主动推送（发送开关、发送时机、协议 / 地址 / 端口 / 编码 / 标识 / 超时重试）
+    //   中间：状态提示条
+    //   底部：发送队列（工具条按钮 + 表格）
     QVBoxLayout *root = ui->verticalLayout_19;
     if (!root) {
         return;
@@ -3071,12 +3074,13 @@ void MachineSetting::applyLisSettingsCards()
         items.append(root->takeAt(0));
     }
 
-    const auto makeCard = [host](const QString &title) -> QPair<QFrame *, QVBoxLayout *> {
+    const auto makeCard = [host](const QString &title, const QString &objectName) -> QPair<QFrame *, QVBoxLayout *> {
         QFrame *card = new QFrame(host);
-        card->setObjectName(QStringLiteral("settingsCard"));
+        card->setObjectName(objectName);
         card->setStyleSheet(QStringLiteral(
-            "QFrame#settingsCard { background: #FFFFFF; border: 1px solid #DCE9F2; border-radius: 10px; }"
-            "QLabel { background: transparent; border: none; }"));
+            "QFrame#%1 { background: #FFFFFF; border: 1px solid #DCE9F2; border-radius: 10px; }"
+            "QFrame#%1 QLabel { background: transparent; border: none; color: #1A4D6B; }")
+            .arg(objectName));
         QVBoxLayout *lay = new QVBoxLayout(card);
         lay->setContentsMargins(18, 12, 18, 14);
         lay->setSpacing(10);
@@ -3084,6 +3088,11 @@ void MachineSetting::applyLisSettingsCards()
         head->setStyleSheet(QStringLiteral(
             "color: #1F4E79; font-size: 15px; font-weight: 700; background: transparent; border: none;"));
         lay->addWidget(head);
+        QFrame *line = new QFrame(card);
+        line->setFrameShape(QFrame::HLine);
+        line->setFixedHeight(1);
+        line->setStyleSheet(QStringLiteral("background: #EAF1F7; border: none;"));
+        lay->addWidget(line);
         return qMakePair(card, lay);
     };
 
@@ -3135,18 +3144,17 @@ void MachineSetting::applyLisSettingsCards()
         }
     };
 
-    // 先建立三张卡片
-    QPair<QFrame *, QVBoxLayout *> connectCard = makeCard(gtr(u8"连接与取数"));
-    QPair<QFrame *, QVBoxLayout *> pushCard = makeCard(gtr(u8"主动推送"));
-    QPair<QFrame *, QVBoxLayout *> queueCard = makeCard(gtr(u8"发送队列与状态"));
+    // 先建立卡片
+    QPair<QFrame *, QVBoxLayout *> connectCard = makeCard(gtr(u8"连接与取数"), QStringLiteral("lisCardConnect"));
+    QPair<QFrame *, QVBoxLayout *> pushCard = makeCard(gtr(u8"主动推送"), QStringLiteral("lisCardPush"));
+    QPair<QFrame *, QVBoxLayout *> queueCard = makeCard(gtr(u8"发送队列"), QStringLiteral("lisCardQueue"));
 
     // 归类现有控件
     const QSet<QObject *> connectNames = {
         ui->checkBox_lisEnabled, ui->checkBox_lisPull, ui->formLayout_lisPull
     };
     const QSet<QObject *> pushNames = {
-        ui->checkBox_lisPush, ui->checkBox_lisOnComplete, ui->checkBox_lisOnReview,
-        ui->formLayout_lisPush
+        ui->checkBox_lisPush, ui->checkBox_lisOnComplete, ui->checkBox_lisOnReview
     };
     const QSet<QObject *> queueNames = {
         ui->horizontalLayout_lisButtons, ui->label_lisStatus, ui->tableWidget_lisOutbox
@@ -3161,6 +3169,10 @@ void MachineSetting::applyLisSettingsCards()
             key = w;
         } else if (QLayout *l = it->layout()) {
             key = l;
+        }
+        if (key == ui->formLayout_lisPush) {
+            // 主动推送表单稍后拆成左右两列，这里先跳过，不直接放进卡片
+            continue;
         }
         if (key && connectNames.contains(key)) {
             moveItemInto(connectCard.second, connectCard.first, it);
@@ -3177,42 +3189,63 @@ void MachineSetting::applyLisSettingsCards()
         }
     }
 
-    // 把「推送」里的表单再分成左右两列，减少纵向高度
-    if (ui->formLayout_lisPush) {
-        ui->formLayout_lisPush->setHorizontalSpacing(14);
-        ui->formLayout_lisPush->setVerticalSpacing(10);
-        ui->formLayout_lisPush->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        ui->formLayout_lisPush->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        ui->formLayout_lisPush->setRowWrapPolicy(QFormLayout::DontWrapRows);
-    }
-    if (ui->formLayout_lisPull) {
-        ui->formLayout_lisPull->setHorizontalSpacing(14);
-        ui->formLayout_lisPull->setVerticalSpacing(10);
-        ui->formLayout_lisPull->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        ui->formLayout_lisPull->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-        ui->formLayout_lisPull->setRowWrapPolicy(QFormLayout::DontWrapRows);
-    }
-    // 让卡片内的表单字段有合理宽度且不被压缩
-    const QList<QWidget *> lisFields = {
-        ui->spinBox_lisPullPort, ui->comboBox_lisProtocol, ui->lineEdit_lisHost,
+    // 表单排版
+    const auto styleForm = [](QFormLayout *form) {
+        if (!form) {
+            return;
+        }
+        form->setHorizontalSpacing(14);
+        form->setVerticalSpacing(10);
+        form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        form->setRowWrapPolicy(QFormLayout::DontWrapRows);
+    };
+    styleForm(ui->formLayout_lisPull);
+    styleForm(ui->formLayout_lisPush);
+
+    // 表单字段：统一高度/宽度，地址框换成专用的分段输入控件
+    const QList<QWidget *> layoutFields = {
+        ui->spinBox_lisPullPort, ui->comboBox_lisProtocol,
         ui->spinBox_lisPushPort, ui->comboBox_lisCharset, ui->lineEdit_lisSendApp,
         ui->lineEdit_lisSendFacility, ui->lineEdit_lisRecvApp, ui->lineEdit_lisRecvFacility,
         ui->spinBox_lisTimeout, ui->spinBox_lisRetry
     };
-    for (QWidget *field : lisFields) {
+    for (QWidget *field : layoutFields) {
         if (field) {
-            field->setMinimumHeight(32);
-            field->setMinimumWidth(160);
-            field->setMaximumWidth(420);
+            field->setMinimumHeight(34);
+            field->setMaximumWidth(QWIDGETSIZE_MAX);
         }
     }
-    if (ui->label_lisStatus) {
-        ui->label_lisStatus->setMinimumHeight(24);
-        ui->label_lisStatus->setWordWrap(true);
+    if (QWidget *ipEdit = host->findChild<QWidget *>(QStringLiteral("lisIpEditHost"))) {
+        ipEdit->setMinimumHeight(34);
+        ipEdit->setMaximumWidth(QWIDGETSIZE_MAX);
     }
-    // 勾选项放在同一行（标题固定在 index 0，插到 index 1 紧跟标题）
+
+    // 「取数地址」用可复制的浅色信息条显示
+    if (ui->label_lisPullUrl) {
+        ui->label_lisPullUrl->setMinimumHeight(34);
+        ui->label_lisPullUrl->setStyleSheet(QStringLiteral(
+            "QLabel { background: #F4F9FC; border: 1px solid #DCE9F2; border-radius: 6px;"
+            " padding: 0 8px; color: #1F4E79; font-size: 13px; }"));
+    }
+
+    // 字段标签加宽固定，避免两个卡片标签列宽不一致
+    const QList<QLabel *> formLabels = {
+        ui->label_lisPullPort, ui->label_lisPullUrlTitle, ui->label_lisProtocol,
+        ui->label_lisHost, ui->label_lisPushPort, ui->label_lisCharset,
+        ui->label_lisSendApp, ui->label_lisSendFacility, ui->label_lisRecvApp,
+        ui->label_lisRecvFacility, ui->label_lisTimeout, ui->label_lisRetry
+    };
+    for (QLabel *label : formLabels) {
+        if (label) {
+            label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            label->setStyleSheet(QStringLiteral("color: #42627A; font-size: 13px;"));
+        }
+    }
+
+    // 勾选项放在同一行（标题 index 0，分隔线 index 1，插到 index 2）
     if (QHBoxLayout *topFlags = new QHBoxLayout()) {
-        topFlags->setSpacing(16);
+        topFlags->setSpacing(18);
         for (QCheckBox *box : { ui->checkBox_lisEnabled, ui->checkBox_lisPull }) {
             if (!box) {
                 continue;
@@ -3222,10 +3255,10 @@ void MachineSetting::applyLisSettingsCards()
             topFlags->addWidget(box);
         }
         topFlags->addStretch(1);
-        connectCard.second->insertLayout(1, topFlags);
+        connectCard.second->insertLayout(2, topFlags);
     }
     if (QHBoxLayout *pushFlags = new QHBoxLayout()) {
-        pushFlags->setSpacing(16);
+        pushFlags->setSpacing(18);
         for (QCheckBox *box : { ui->checkBox_lisPush, ui->checkBox_lisOnComplete, ui->checkBox_lisOnReview }) {
             if (!box) {
                 continue;
@@ -3235,20 +3268,159 @@ void MachineSetting::applyLisSettingsCards()
             pushFlags->addWidget(box);
         }
         pushFlags->addStretch(1);
-        pushCard.second->insertLayout(1, pushFlags);
+        pushCard.second->insertLayout(2, pushFlags);
     }
 
-    // 队列卡片：表格铺满剩余高度
+    // 把「推送」表单拆成左右两列，避免 10+ 行纵向堆叠挤在一起
+    {
+        QWidget *pushCardWidget = pushCard.first;
+        QFormLayout *pushForm = ui->formLayout_lisPush;
+        if (pushForm) {
+            QFormLayout *leftForm = new QFormLayout();
+            leftForm->setObjectName(QStringLiteral("formLayout_lisPushLeft"));
+            QFormLayout *rightForm = new QFormLayout();
+            rightForm->setObjectName(QStringLiteral("formLayout_lisPushRight"));
+            styleForm(leftForm);
+            styleForm(rightForm);
+
+            const auto moveRow = [pushForm, pushCardWidget](QFormLayout *dst, QWidget *field) {
+                if (!field) {
+                    return;
+                }
+                QFormLayout::TakeRowResult taken = pushForm->takeRow(field);
+                QWidget *label = taken.labelItem ? taken.labelItem->widget() : nullptr;
+                delete taken.labelItem;
+                delete taken.fieldItem;
+                const bool fieldHidden = field->isHidden()
+                        && field->testAttribute(Qt::WA_WState_ExplicitShowHide);
+                const bool labelHidden = label && label->isHidden()
+                        && label->testAttribute(Qt::WA_WState_ExplicitShowHide);
+                if (label) {
+                    label->setParent(pushCardWidget);
+                    if (!labelHidden) {
+                        label->show();
+                    }
+                }
+                field->setParent(pushCardWidget);
+                if (!fieldHidden) {
+                    field->show();
+                }
+                if (label) {
+                    dst->addRow(label, field);
+                } else {
+                    dst->addRow(field);
+                }
+            };
+
+            // 左列：连接参数
+            moveRow(leftForm, ui->comboBox_lisProtocol);
+            moveRow(leftForm, host->findChild<QWidget *>(QStringLiteral("lisIpEditHost")));
+            moveRow(leftForm, ui->spinBox_lisPushPort);
+            moveRow(leftForm, ui->comboBox_lisCharset);
+            moveRow(leftForm, ui->spinBox_lisTimeout);
+            // 右列：HL7/ASTM 标识与重试
+            moveRow(rightForm, ui->lineEdit_lisSendApp);
+            moveRow(rightForm, ui->lineEdit_lisSendFacility);
+            moveRow(rightForm, ui->lineEdit_lisRecvApp);
+            moveRow(rightForm, ui->lineEdit_lisRecvFacility);
+            moveRow(rightForm, ui->spinBox_lisRetry);
+
+            QHBoxLayout *pushForms = new QHBoxLayout();
+            pushForms->setSpacing(18);
+            pushForms->setContentsMargins(0, 0, 0, 0);
+            pushForms->addLayout(leftForm, 1);
+            pushForms->addLayout(rightForm, 1);
+            pushCard.second->insertLayout(3, pushForms);
+        }
+    }
+
+    // 让两张卡片内的表单尽量紧凑，底部留白
+    connectCard.second->addStretch(1);
+    pushCard.second->addStretch(1);
+
+    // 状态提示条放到队列卡片标题下方（index 2，紧跟标题与分隔线）
+    if (ui->label_lisStatus) {
+        queueCard.second->removeWidget(ui->label_lisStatus);
+        ui->label_lisStatus->setParent(queueCard.first);
+        ui->label_lisStatus->setMinimumHeight(24);
+        ui->label_lisStatus->setWordWrap(true);
+        ui->label_lisStatus->setStyleSheet(QStringLiteral(
+            "QLabel { color: #5A7389; font-size: 13px; background: #F7FBFD;"
+            " border: 1px solid #E3EEF6; border-radius: 6px; padding: 6px 10px; }"));
+        queueCard.second->insertWidget(2, ui->label_lisStatus);
+    }
+
+    // 队列工具条：保存/测试独立成「连接操作」，重发/刷新贴近表格
+    if (ui->horizontalLayout_lisButtons) {
+        ui->horizontalLayout_lisButtons->setSpacing(10);
+    }
+    for (QPushButton *btn : { ui->pushButton_lisSave, ui->pushButton_lisTest,
+                              ui->pushButton_lisResend, ui->pushButton_lisRefresh }) {
+        if (!btn) {
+            continue;
+        }
+        btn->setMinimumHeight(36);
+        btn->setCursor(Qt::PointingHandCursor);
+    }
+    if (ui->pushButton_lisSave) {
+        ui->pushButton_lisSave->setStyleSheet(QStringLiteral(
+            "QPushButton { background: #2F86B7; border: 1px solid #2673A0; color: #FFFFFF;"
+            " border-radius: 7px; padding: 4px 18px; font-size: 14px; font-weight: 600; min-height: 36px; }"
+            "QPushButton:hover { background: #2673A0; }"
+            "QPushButton:pressed { background: #1F618C; }"));
+    }
+    if (ui->pushButton_lisTest) {
+        ui->pushButton_lisTest->setStyleSheet(QStringLiteral(
+            "QPushButton { background: #FFFFFF; border: 1px solid #8FC4DF; color: #1F6E99;"
+            " border-radius: 7px; padding: 4px 18px; font-size: 14px; font-weight: 600; min-height: 36px; }"
+            "QPushButton:hover { background: #EAF5FD; border-color: #5FA8D3; }"
+            "QPushButton:pressed { background: #D6EAF8; }"));
+    }
+    if (ui->pushButton_lisResend) {
+        ui->pushButton_lisResend->setStyleSheet(QStringLiteral(
+            "QPushButton { background: #FFFFFF; border: 1px solid #C9DCE9; color: #2C5F8A;"
+            " border-radius: 7px; padding: 4px 14px; font-size: 13px; min-height: 34px; }"
+            "QPushButton:hover { background: #F2F9FD; border-color: #8FC4DF; }"));
+    }
+    if (ui->pushButton_lisRefresh) {
+        ui->pushButton_lisRefresh->setStyleSheet(QStringLiteral(
+            "QPushButton { background: #F2F7FA; border: 1px solid #D3E2EC; color: #42627A;"
+            " border-radius: 7px; padding: 4px 14px; font-size: 13px; min-height: 34px; }"
+            "QPushButton:hover { background: #EAF3F9; border-color: #A9CCE0; }"));
+    }
+
     if (ui->tableWidget_lisOutbox) {
-        ui->tableWidget_lisOutbox->setMinimumHeight(160);
+        ui->tableWidget_lisOutbox->setMinimumHeight(150);
+        ui->tableWidget_lisOutbox->setSelectionMode(QAbstractItemView::SingleSelection);
+        ui->tableWidget_lisOutbox->setSelectionBehavior(QAbstractItemView::SelectRows);
+        ui->tableWidget_lisOutbox->setAlternatingRowColors(true);
+        ui->tableWidget_lisOutbox->setShowGrid(false);
+        ui->tableWidget_lisOutbox->setFocusPolicy(Qt::NoFocus);
+        ui->tableWidget_lisOutbox->verticalHeader()->setDefaultSectionSize(34);
+        ui->tableWidget_lisOutbox->verticalHeader()->setVisible(false);
+        ui->tableWidget_lisOutbox->setStyleSheet(QStringLiteral(
+            "QTableWidget { background: #FFFFFF; alternate-background-color: #F7FBFD;"
+            " border: 1px solid #E3EEF6; border-radius: 8px; outline: none;"
+            " color: #1A4D6B; font-size: 13px; }"
+            "QTableWidget::item { padding: 0 8px; }"
+            "QTableWidget::item:selected { background: #D6ECFA; color: #1A4D6B; }"
+            "QHeaderView::section { background: #EAF4FB; color: #1F4E79; padding: 8px 8px;"
+            " border: none; border-bottom: 1px solid #D6E6F1; font-size: 13px; font-weight: 600; }"));
+        // 列宽：样本号/状态/次数/说明/时间
+        ui->tableWidget_lisOutbox->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+        ui->tableWidget_lisOutbox->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+        ui->tableWidget_lisOutbox->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+        ui->tableWidget_lisOutbox->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
+        ui->tableWidget_lisOutbox->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
         queueCard.second->setStretchFactor(ui->tableWidget_lisOutbox, 1);
     }
-    // 连接卡片与推送卡片左右并排，避免 10+ 行表单项纵向堆叠把页面挤满
+
+    // 两列并排 + 底部队列卡片
     QHBoxLayout *topRow = new QHBoxLayout();
     topRow->setSpacing(14);
     topRow->setContentsMargins(0, 0, 0, 0);
-    topRow->addWidget(connectCard.first, 1);
-    topRow->addWidget(pushCard.first, 1);
+    topRow->addWidget(connectCard.first, 4);
+    topRow->addWidget(pushCard.first, 5);
     root->addLayout(topRow, 0);
     root->addWidget(queueCard.first, 1);
     root->setStretchFactor(queueCard.first, 1);

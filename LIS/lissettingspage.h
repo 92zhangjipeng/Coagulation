@@ -1,8 +1,10 @@
 #ifndef LISSETTINGSPAGE_H
 #define LISSETTINGSPAGE_H
 
+#include <QHash>
 #include <QObject>
 
+class LisIpEdit;
 class QCheckBox;
 class QComboBox;
 class QEvent;
@@ -42,7 +44,7 @@ private:
     QCheckBox *m_onComplete;
     QCheckBox *m_onReview;
     QComboBox *m_protocol;
-    QLineEdit *m_hostEdit;
+    LisIpEdit *m_hostEdit;
     QSpinBox *m_pushPort;
     QComboBox *m_charset;
     QLineEdit *m_sendApp;
@@ -58,6 +60,7 @@ private:
     QFormLayout *m_pullForm;
     QFormLayout *m_pushForm;
     QTimer *m_refresh;
+    QHash<QWidget *, QWidget *> m_rowLabels;
 };
 
 #endif
