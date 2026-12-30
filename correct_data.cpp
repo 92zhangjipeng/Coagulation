@@ -33,7 +33,12 @@ Correct_Data::Correct_Data(QWidget *parent) :
 
     initCustomTitleBar();
 
-    this->setFixedSize(360, 150);
+    this->setFixedSize(460, 160);
+    if (m_labelText) {
+        m_labelText->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        m_labelText->setMinimumWidth(0);
+        m_labelText->setWordWrap(true);
+    }
 
     // 安装事件过滤器
     m_lineEditChangeText->installEventFilter(this);
@@ -64,7 +69,7 @@ void Correct_Data::setupUI()
     // 标签
     m_labelText = new QLabel(tr("测量值"), m_widgetText);
     m_labelText->setMinimumSize(100, 28);
-    m_labelText->setMaximumSize(16777215, 35);
+    m_labelText->setMaximumSize(16777215, 44);
     m_labelText->setAlignment(Qt::AlignRight | Qt::AlignTrailing | Qt::AlignVCenter);
     m_labelText->setObjectName("label_Text");
 
@@ -97,11 +102,12 @@ void Correct_Data::setupUI()
     m_toolButtonRetest->setText(tr("重新测高"));
     m_toolButtonRetest->setObjectName("toolButton_Retest");
 
-    //复查按钮
+    //复查按钮（已由“确定”按钮按同样本号自动识别复查，保留控件但隐藏）
     m_toolButtonfollowUp = new QToolButton(m_widgetButtons);
     m_toolButtonfollowUp->setMaximumSize(80, 30);
     m_toolButtonfollowUp->setText(tr("复查"));
     m_toolButtonfollowUp->setObjectName("toolButton_followUp");
+    m_toolButtonfollowUp->hide();
 
     // 确定按钮
     m_toolButtonOk = new QToolButton(m_widgetButtons);
@@ -232,9 +238,12 @@ void Correct_Data::repLoading()
         int id;
         GlobalData::apartSampleId(m_originclickData, m_sampleDate, id);
 
-        m_labelText->setText(tr("修改样本号（复查结果按原号+F入库）:"));
+        m_labelText->setText(tr("复查样本号（使用原样本号，仅重测所选项目）:"));
+        m_labelText->setWordWrap(true);
+        m_labelText->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         m_toolButtonRetest->hide();
-        m_toolButtonfollowUp->show();
+        m_toolButtonfollowUp->hide();
+        setFixedSize(460, 160);
         m_lineEditChangeText->setText(QString::number(id));
 
     } else if (m_Index == changePRPHeigh) {

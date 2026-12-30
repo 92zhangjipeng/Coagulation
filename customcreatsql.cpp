@@ -108,6 +108,7 @@ void CustomCreatSql::initializeSQLTable()
     createTable();
     initSampleInitBloodDb();
     ensureQcChannelDailyTable();
+    ensureRecheckTables();
 
     return;
 }
@@ -2623,6 +2624,7 @@ bool CustomCreatSql::deleteTestResultTable(const QString &sampleId)
     bool bscuess = sql_query.exec(DELETE_TESTRESULTDATA_BY_ID);
     sql_query.finish();
     sql_query.clear();
+    deleteRecheckData(sampleId);
     return bscuess;
 }
 
@@ -3183,6 +3185,475 @@ bool CustomCreatSql::mergeFollowUpFromBase(const QString &followUpId)
     }
 
     return changed;
+}
+
+// ==================== 同样本号复查（最多第2次复查） ====================
+namespace {
+QString recheckNowText()
+{
+    return QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
+}
+
+bool recheckKeyValid(const QString &key)
+{
+    return key == QLatin1String("AA") || key == QLatin1String("ADP")
+            || key == QLatin1String("EPI") || key == QLatin1String("COL")
+            || key == QLatin1String("RIS");
+}
+
+bool recheckResultUsable(const QString &v)
+{
+    const QString s = v.trimmed();
+    return !s.isEmpty() && s != QLatin1String("null") && s != QLatin1String("NULL")
+            && s != QLatin1String("-") && s != QString::fromUtf8("等待测试");
+}
+}
+
+bool CustomCreatSql::ensureRecheckTables()
+{
+    if (!connectMyDB(m_database, SQL_PATH))
+        return false;
+
+    QSqlQuery q(m_database);
+    const QStringList sqls = {
+        QStringLiteral("CREATE TABLE IF NOT EXISTS RecheckResult ("
+                       "样本号 TEXT NOT NULL, 项目 TEXT NOT NULL, 轮次 INTEGER NOT NULL, "
+                       "结果 TEXT, 状态 TEXT DEFAULT 'done', 测试时间 TEXT, "
+                       "PRIMARY KEY (样本号, 项目, 轮次))"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS RecheckCurve ("
+                       "样本号 TEXT NOT NULL, 项目 TEXT NOT NULL, 轮次 INTEGER NOT NULL, "
+                       "曲线 TEXT, 测试通道 INTEGER DEFAULT 0, "
+                       "PRIMARY KEY (样本号, 项目, 轮次))"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS RecheckChoice ("
+                       "样本号 TEXT NOT NULL, 项目 TEXT NOT NULL, 来源 INTEGER DEFAULT 0, "
+                       "PRIMARY KEY (样本号, 项目))")
+    };
+    bool ok = true;
+    for (const QString &sql : sqls) {
+        if (!q.exec(sql)) {
+            QLOG_ERROR() << "创建复查表失败:" << q.lastError().text();
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+bool CustomCreatSql::hasSampleRecord(const QString &sampleId)
+{
+    if (!connectMyDB(m_database, SQL_PATH))
+        return false;
+    QSqlQuery q(m_database);
+    q.prepare(QStringLiteral("SELECT COUNT(1) FROM ResultData WHERE 样本号 = ?"));
+    q.addBindValue(sampleId);
+    return q.exec() && q.next() && q.value(0).toInt() > 0;
+}
+
+bool CustomCreatSql::hasOriginalResult(const QString &sampleId, const QString &reagentKey)
+{
+    if (!recheckKeyValid(reagentKey) || !connectMyDB(m_database, SQL_PATH))
+        return false;
+    QSqlQuery q(m_database);
+    q.prepare(QStringLiteral("SELECT %1 FROM ResultData WHERE 样本号 = ?").arg(reagentKey));
+    q.addBindValue(sampleId);
+    if (!q.exec() || !q.next())
+        return false;
+    return recheckResultUsable(q.value(0).toString());
+}
+
+int CustomCreatSql::getNextRecheckRound(const QString &sampleId, const QString &reagentKey)
+{
+    if (!recheckKeyValid(reagentKey) || !connectMyDB(m_database, SQL_PATH))
+        return 0;
+    QSqlQuery q(m_database);
+    q.prepare(QStringLiteral("SELECT MAX(轮次) FROM RecheckResult "
+                             "WHERE 样本号 = ? AND 项目 = ? AND 轮次 >= 1"));
+    q.addBindValue(sampleId);
+    q.addBindValue(reagentKey);
+    if (!q.exec() || !q.next())
+        return 0;
+    const QVariant v = q.value(0);
+    const int maxRound = v.isNull() ? 0 : v.toInt();
+    return maxRound < 2 ? maxRound + 1 : 0;
+}
+
+int CustomCreatSql::pendingRecheckRound(const QString &sampleId, const QString &reagentKey)
+{
+    if (!recheckKeyValid(reagentKey) || !connectMyDB(m_database, SQL_PATH))
+        return 0;
+    QSqlQuery q(m_database);
+    q.prepare(QStringLiteral("SELECT 轮次 FROM RecheckResult "
+                             "WHERE 样本号 = ? AND 项目 = ? AND 状态 = 'pending' "
+                             "ORDER BY 轮次 DESC LIMIT 1"));
+    q.addBindValue(sampleId);
+    q.addBindValue(reagentKey);
+    if (!q.exec() || !q.next())
+        return 0;
+    return q.value(0).toInt();
+}
+
+bool CustomCreatSql::snapshotOriginalToRecheck(const QString &sampleId, const QString &reagentKey)
+{
+    if (!recheckKeyValid(reagentKey) || !connectMyDB(m_database, SQL_PATH))
+        return false;
+
+    QSqlQuery existsQ(m_database);
+    existsQ.prepare(QStringLiteral("SELECT COUNT(1) FROM RecheckResult "
+                                   "WHERE 样本号 = ? AND 项目 = ? AND 轮次 = 0"));
+    existsQ.addBindValue(sampleId);
+    existsQ.addBindValue(reagentKey);
+    if (existsQ.exec() && existsQ.next() && existsQ.value(0).toInt() > 0)
+        return true;
+
+    QString resultVal;
+    QSqlQuery rq(m_database);
+    rq.prepare(QStringLiteral("SELECT %1 FROM ResultData WHERE 样本号 = ?").arg(reagentKey));
+    rq.addBindValue(sampleId);
+    if (!rq.exec() || !rq.next())
+        return false;
+    resultVal = rq.value(0).toString();
+    if (!recheckResultUsable(resultVal))
+        return false;
+
+    QSqlQuery ins(m_database);
+    ins.prepare(QStringLiteral("INSERT OR REPLACE INTO RecheckResult "
+                               "(样本号, 项目, 轮次, 结果, 状态, 测试时间) VALUES (?,?,0,?,'done',?)"));
+    ins.addBindValue(sampleId);
+    ins.addBindValue(reagentKey);
+    ins.addBindValue(resultVal);
+    ins.addBindValue(recheckNowText());
+    if (!ins.exec()) {
+        QLOG_ERROR() << "复查原结果快照失败:" << ins.lastError().text();
+        return false;
+    }
+
+    QString curveVal;
+    QSqlQuery cq(m_database);
+    cq.prepare(QStringLiteral("SELECT %1 FROM CurveData WHERE 样本号 = ?").arg(reagentKey));
+    cq.addBindValue(sampleId);
+    if (cq.exec() && cq.next())
+        curveVal = cq.value(0).toString();
+
+    QSqlQuery insC(m_database);
+    insC.prepare(QStringLiteral("INSERT OR REPLACE INTO RecheckCurve "
+                                "(样本号, 项目, 轮次, 曲线, 测试通道) VALUES (?,?,0,?,0)"));
+    insC.addBindValue(sampleId);
+    insC.addBindValue(reagentKey);
+    insC.addBindValue(curveVal);
+    insC.exec();
+    return true;
+}
+
+int CustomCreatSql::reserveRecheckRound(const QString &sampleId, const QString &reagentKey)
+{
+    if (!recheckKeyValid(reagentKey) || !ensureRecheckTables())
+        return -1;
+    if (pendingRecheckRound(sampleId, reagentKey) > 0)
+        return -1;
+    if (!hasOriginalResult(sampleId, reagentKey))
+        return -1;
+    const int round = getNextRecheckRound(sampleId, reagentKey);
+    if (round <= 0)
+        return -1;
+    if (!snapshotOriginalToRecheck(sampleId, reagentKey))
+        return -1;
+
+    QSqlQuery ins(m_database);
+    ins.prepare(QStringLiteral("INSERT INTO RecheckResult "
+                               "(样本号, 项目, 轮次, 结果, 状态, 测试时间) VALUES (?,?,?,'','pending','')"));
+    ins.addBindValue(sampleId);
+    ins.addBindValue(reagentKey);
+    ins.addBindValue(round);
+    if (!ins.exec()) {
+        QLOG_ERROR() << "预留复查轮次失败:" << ins.lastError().text();
+        return -1;
+    }
+    QSqlQuery insC(m_database);
+    insC.prepare(QStringLiteral("INSERT OR REPLACE INTO RecheckCurve "
+                                "(样本号, 项目, 轮次, 曲线, 测试通道) VALUES (?,?,?,'',0)"));
+    insC.addBindValue(sampleId);
+    insC.addBindValue(reagentKey);
+    insC.addBindValue(round);
+    insC.exec();
+    return round;
+}
+
+bool CustomCreatSql::canRecheckProject(const QString &sampleId, const QString &reagentKey)
+{
+    if (!recheckKeyValid(reagentKey))
+        return false;
+    if (pendingRecheckRound(sampleId, reagentKey) > 0)
+        return false;
+    if (!hasOriginalResult(sampleId, reagentKey))
+        return false;
+    return getNextRecheckRound(sampleId, reagentKey) > 0;
+}
+
+bool CustomCreatSql::saveRecheckResultAndAdopt(const QString &sampleId, const QString &reagentKey,
+                                               const QString &result, const QString &curve, int channel)
+{
+    if (!recheckKeyValid(reagentKey) || !ensureRecheckTables())
+        return false;
+    const int round = pendingRecheckRound(sampleId, reagentKey);
+    if (round <= 0)
+        return false;
+
+    QSqlQuery up(m_database);
+    up.prepare(QStringLiteral("UPDATE RecheckResult SET 结果 = ?, 状态 = 'done', 测试时间 = ? "
+                              "WHERE 样本号 = ? AND 项目 = ? AND 轮次 = ?"));
+    up.addBindValue(result);
+    up.addBindValue(recheckNowText());
+    up.addBindValue(sampleId);
+    up.addBindValue(reagentKey);
+    up.addBindValue(round);
+    if (!up.exec()) {
+        QLOG_ERROR() << "保存复查结果失败:" << up.lastError().text();
+        return false;
+    }
+
+    QSqlQuery upC(m_database);
+    upC.prepare(QStringLiteral("INSERT OR REPLACE INTO RecheckCurve "
+                               "(样本号, 项目, 轮次, 曲线, 测试通道) VALUES (?,?,?,?,?)"));
+    upC.addBindValue(sampleId);
+    upC.addBindValue(reagentKey);
+    upC.addBindValue(round);
+    upC.addBindValue(curve);
+    upC.addBindValue(channel);
+    upC.exec();
+
+    // 默认采用最新复查结果（applyRecheckSource 会同步写入 ResultData/CurveData）
+    return applyRecheckSource(sampleId, reagentKey, round);
+}
+
+bool CustomCreatSql::markRecheckAbnormal(const QString &sampleId, const QString &reagentKey)
+{
+    if (!recheckKeyValid(reagentKey) || !ensureRecheckTables())
+        return false;
+    const int round = pendingRecheckRound(sampleId, reagentKey);
+    if (round <= 0)
+        return false;
+
+    QSqlQuery up(m_database);
+    up.prepare(QStringLiteral("UPDATE RecheckResult SET 结果 = ?, 状态 = 'abnormal', 测试时间 = ? "
+                              "WHERE 样本号 = ? AND 项目 = ? AND 轮次 = ?"));
+    up.addBindValue(QString::fromUtf8("异常"));
+    up.addBindValue(recheckNowText());
+    up.addBindValue(sampleId);
+    up.addBindValue(reagentKey);
+    up.addBindValue(round);
+    up.exec();
+    return applyRecheckSource(sampleId, reagentKey, round);
+}
+
+QList<int> CustomCreatSql::getRecheckRounds(const QString &sampleId, const QString &reagentKey)
+{
+    QList<int> rounds;
+    if (!recheckKeyValid(reagentKey) || !connectMyDB(m_database, SQL_PATH))
+        return rounds;
+    QSqlQuery q(m_database);
+    q.prepare(QStringLiteral("SELECT 轮次 FROM RecheckResult "
+                             "WHERE 样本号 = ? AND 项目 = ? AND 状态 != 'pending' ORDER BY 轮次"));
+    q.addBindValue(sampleId);
+    q.addBindValue(reagentKey);
+    if (q.exec()) {
+        while (q.next())
+            rounds.append(q.value(0).toInt());
+    }
+    return rounds;
+}
+
+int CustomCreatSql::getRecheckSource(const QString &sampleId, const QString &reagentKey)
+{
+    if (!recheckKeyValid(reagentKey) || !connectMyDB(m_database, SQL_PATH))
+        return 0;
+    QSqlQuery q(m_database);
+    q.prepare(QStringLiteral("SELECT 来源 FROM RecheckChoice WHERE 样本号 = ? AND 项目 = ?"));
+    q.addBindValue(sampleId);
+    q.addBindValue(reagentKey);
+    if (q.exec() && q.next())
+        return q.value(0).toInt();
+    return 0;
+}
+
+QString CustomCreatSql::getRecheckResultString(const QString &sampleId, const QString &reagentKey, int round)
+{
+    if (!recheckKeyValid(reagentKey) || !connectMyDB(m_database, SQL_PATH))
+        return QString();
+    QSqlQuery q(m_database);
+    q.prepare(QStringLiteral("SELECT 结果 FROM RecheckResult WHERE 样本号 = ? AND 项目 = ? AND 轮次 = ?"));
+    q.addBindValue(sampleId);
+    q.addBindValue(reagentKey);
+    q.addBindValue(round);
+    if (q.exec() && q.next())
+        return q.value(0).toString();
+    return QString();
+}
+
+bool CustomCreatSql::applyRecheckSource(const QString &sampleId, const QString &reagentKey, int source)
+{
+    if (!recheckKeyValid(reagentKey) || !connectMyDB(m_database, SQL_PATH))
+        return false;
+
+    QString resultVal, curveVal;
+    int channel = 0;
+    {
+        QSqlQuery q(m_database);
+        q.prepare(QStringLiteral("SELECT 结果 FROM RecheckResult WHERE 样本号 = ? AND 项目 = ? AND 轮次 = ?"));
+        q.addBindValue(sampleId);
+        q.addBindValue(reagentKey);
+        q.addBindValue(source);
+        if (!q.exec() || !q.next())
+            return false;
+        resultVal = q.value(0).toString();
+    }
+    {
+        QSqlQuery q(m_database);
+        q.prepare(QStringLiteral("SELECT 曲线, 测试通道 FROM RecheckCurve WHERE 样本号 = ? AND 项目 = ? AND 轮次 = ?"));
+        q.addBindValue(sampleId);
+        q.addBindValue(reagentKey);
+        q.addBindValue(source);
+        if (q.exec() && q.next()) {
+            curveVal = q.value(0).toString();
+            channel = q.value(1).toInt();
+        }
+    }
+
+    {
+        QSqlQuery up(m_database);
+        up.prepare(QStringLiteral("UPDATE ResultData SET %1 = ? WHERE 样本号 = ?").arg(reagentKey));
+        up.addBindValue(resultVal.isEmpty() ? QVariant() : resultVal);
+        up.addBindValue(sampleId);
+        if (!up.exec()) {
+            QLOG_ERROR() << "切换复查结果来源失败(ResultData):" << up.lastError().text();
+            return false;
+        }
+    }
+    {
+        QSqlQuery up(m_database);
+        up.prepare(QStringLiteral("UPDATE CurveData SET %1 = ? WHERE 样本号 = ?").arg(reagentKey));
+        up.addBindValue(curveVal.isEmpty() ? QVariant() : curveVal);
+        up.addBindValue(sampleId);
+        if (!up.exec()) {
+            QLOG_ERROR() << "切换复查结果来源失败(CurveData):" << up.lastError().text();
+            return false;
+        }
+        if (channel > 0) {
+            QSqlQuery ch(m_database);
+            ch.prepare(QStringLiteral("UPDATE CurveData SET 测试通道 = ? WHERE 样本号 = ?"));
+            ch.addBindValue(channel);
+            ch.addBindValue(sampleId);
+            ch.exec();
+        }
+    }
+    {
+        QSqlQuery ch(m_database);
+        ch.prepare(QStringLiteral("INSERT OR REPLACE INTO RecheckChoice (样本号, 项目, 来源) VALUES (?,?,?)"));
+        ch.addBindValue(sampleId);
+        ch.addBindValue(reagentKey);
+        ch.addBindValue(source);
+        ch.exec();
+    }
+    return true;
+}
+
+bool CustomCreatSql::updateRecheckSourceData(const QString &sampleId, const QString &reagentKey, int source,
+                                             const QString &result, const QString &curve)
+{
+    if (!recheckKeyValid(reagentKey) || !connectMyDB(m_database, SQL_PATH))
+        return false;
+    QSqlQuery up(m_database);
+    up.prepare(QStringLiteral("UPDATE RecheckResult SET 结果 = ? WHERE 样本号 = ? AND 项目 = ? AND 轮次 = ?"));
+    up.addBindValue(result);
+    up.addBindValue(sampleId);
+    up.addBindValue(reagentKey);
+    up.addBindValue(source);
+    up.exec();
+    QSqlQuery upC(m_database);
+    upC.prepare(QStringLiteral("UPDATE RecheckCurve SET 曲线 = ? WHERE 样本号 = ? AND 项目 = ? AND 轮次 = ?"));
+    upC.addBindValue(curve);
+    upC.addBindValue(sampleId);
+    upC.addBindValue(reagentKey);
+    upC.addBindValue(source);
+    upC.exec();
+    return true;
+}
+
+bool CustomCreatSql::cancelPendingRecheck(const QString &sampleId)
+{
+    if (!connectMyDB(m_database, SQL_PATH))
+        return false;
+    QSqlQuery q(m_database);
+    q.prepare(QStringLiteral("SELECT DISTINCT 项目 FROM RecheckResult WHERE 样本号 = ? AND 状态 = 'pending'"));
+    q.addBindValue(sampleId);
+    QStringList keys;
+    if (q.exec()) {
+        while (q.next())
+            keys.append(q.value(0).toString());
+    }
+    for (const QString &key : keys) {
+        QSqlQuery d(m_database);
+        d.prepare(QStringLiteral("DELETE FROM RecheckResult WHERE 样本号 = ? AND 项目 = ? AND 状态 = 'pending'"));
+        d.addBindValue(sampleId);
+        d.addBindValue(key);
+        d.exec();
+        QSqlQuery dc(m_database);
+        dc.prepare(QStringLiteral("DELETE FROM RecheckCurve WHERE 样本号 = ? AND 项目 = ? AND 轮次 NOT IN "
+                                  "(SELECT 轮次 FROM RecheckResult WHERE 样本号 = ? AND 项目 = ?)"));
+        dc.addBindValue(sampleId);
+        dc.addBindValue(key);
+        dc.addBindValue(sampleId);
+        dc.addBindValue(key);
+        dc.exec();
+
+        // 该项目没有任何已完成复查轮次时，清除原结果快照和选择记录，恢复为非复查样本
+        QSqlQuery c(m_database);
+        c.prepare(QStringLiteral("SELECT COUNT(1) FROM RecheckResult "
+                                 "WHERE 样本号 = ? AND 项目 = ? AND 轮次 >= 1"));
+        c.addBindValue(sampleId);
+        c.addBindValue(key);
+        if (c.exec() && c.next() && c.value(0).toInt() == 0) {
+            QSqlQuery d0(m_database);
+            d0.prepare(QStringLiteral("DELETE FROM RecheckResult WHERE 样本号 = ? AND 项目 = ? AND 轮次 = 0"));
+            d0.addBindValue(sampleId);
+            d0.addBindValue(key);
+            d0.exec();
+            QSqlQuery dc0(m_database);
+            dc0.prepare(QStringLiteral("DELETE FROM RecheckCurve WHERE 样本号 = ? AND 项目 = ? AND 轮次 = 0"));
+            dc0.addBindValue(sampleId);
+            dc0.addBindValue(key);
+            dc0.exec();
+            QSqlQuery dch(m_database);
+            dch.prepare(QStringLiteral("DELETE FROM RecheckChoice WHERE 样本号 = ? AND 项目 = ?"));
+            dch.addBindValue(sampleId);
+            dch.addBindValue(key);
+            dch.exec();
+        }
+    }
+    return true;
+}
+
+bool CustomCreatSql::hasPendingRecheck(const QString &sampleId)
+{
+    if (!connectMyDB(m_database, SQL_PATH))
+        return false;
+    QSqlQuery q(m_database);
+    q.prepare(QStringLiteral("SELECT COUNT(1) FROM RecheckResult WHERE 样本号 = ? AND 状态 = 'pending'"));
+    q.addBindValue(sampleId);
+    return q.exec() && q.next() && q.value(0).toInt() > 0;
+}
+
+void CustomCreatSql::deleteRecheckData(const QString &sampleId)
+{
+    if (!connectMyDB(m_database, SQL_PATH))
+        return;
+    const QStringList tables = { QStringLiteral("RecheckResult"),
+                                 QStringLiteral("RecheckCurve"),
+                                 QStringLiteral("RecheckChoice") };
+    for (const QString &t : tables) {
+        QSqlQuery q(m_database);
+        q.prepare(QStringLiteral("DELETE FROM %1 WHERE 样本号 = ?").arg(t));
+        q.addBindValue(sampleId);
+        q.exec();
+    }
 }
 
 

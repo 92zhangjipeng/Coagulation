@@ -1142,6 +1142,15 @@ void CustomFixTableView::showResult(const bool& smooth)
         updatetabletestedResult(it.key());
     }
 
+    // 复查项目：显示原结果/复查结果来源下拉框（默认最新复查结果）
+    static const QMap<quint8, int> REAGENT_ROW_INDEX = {
+        { AA_REAGENT, 0 }, { ADP_REAGENT, 1 }, { EPI_REAGENT, 2 },
+        { COL_REAGENT, 3 }, { RIS_REAGENT, 4 }
+    };
+    for (auto it = REAGENT_ROW_INDEX.constBegin(); it != REAGENT_ROW_INDEX.constEnd(); ++it) {
+        updateRecheckSourceCell(it.value(), it.key());
+    }
+
     m_widgetCurveShow->setUpdatesEnabled(true);
     m_widgetCurveShow->replot(QCustomPlot::rpQueuedReplot);
 
@@ -1214,7 +1223,7 @@ void CustomFixTableView::initShowResultWidget(QTableWidget * Table)
         tr("测试项目"), tr("状态"), tr("60S(%)"), tr("180S(%)"),
         tr("300S(%)"), tr("Max(%)"), tr("斜率(%/min)"),
         tr("AMT(min)"), tr("延迟时间(min)"),
-        tr("AUC(%*min)"), tr("对比结果"), tr("参考值")
+        tr("AUC(%*min)"), tr("对比结果"), tr("参考值"), tr("采用结果")
     };
     Table->setColumnCount(header.size());
     Table->setHorizontalHeaderLabels(header);
@@ -1271,6 +1280,8 @@ void CustomFixTableView::initShowResultWidget(QTableWidget * Table)
     Table->horizontalHeader()->setSectionResizeMode(10, QHeaderView::Fixed);
     Table->setColumnWidth(10, 120);
     Table->horizontalHeader()->setSectionResizeMode(11, QHeaderView::Stretch);
+    Table->horizontalHeader()->setSectionResizeMode(12, QHeaderView::Fixed);
+    Table->setColumnWidth(12, 140);
 
     QStringList projectitems{ tr("AA"), tr("ADP"), tr("EPI"), tr("COL"), tr("RIS") };
     Table->setRowCount(projectitems.size());
@@ -1404,6 +1415,7 @@ void CustomFixTableView::updatetabletestedResult(const quint8& indexReag)
     else if (shownResult == QStringLiteral("null")) {
         setReagentStatus(row, reagentStateCol, Status::Pending);
     }
+    updateRecheckSourceCell(row, indexReag);
     m_tableWidget->viewport()->update();
 }
 
@@ -2805,9 +2817,115 @@ void CustomFixTableView::onTableCellDataChanged(int row, int col)
     // 复查样本手动修正后：补全复查号中尚未出的其它试剂，保证报告完整
     if (sampleId.endsWith(QLatin1Char('F')) && dbInstance)
         dbInstance->mergeFollowUpFromBase(sampleId);
+
+    // 同样本号复查：同步更新当前采用来源对应的复查记录，避免切换来源后修正丢失
+    if (dbInstance && dbInstance->getRecheckSource(sampleId, keyVal) > 0) {
+        const int adoptedSource = dbInstance->getRecheckSource(sampleId, keyVal);
+        dbInstance->updateRecheckSourceData(sampleId, keyVal, adoptedSource, outResultData, curvePoints);
+    }
 }
 
 
+
+void CustomFixTableView::updateRecheckSourceCell(int row, quint8 reagent)
+{
+    if (!m_tableWidget)
+        return;
+    static const QMap<quint8, QString> REAGENT_KEY_MAP = {
+        { AA_REAGENT, "AA" }, { ADP_REAGENT, "ADP" }, { EPI_REAGENT, "EPI" },
+        { COL_REAGENT, "COL" }, { RIS_REAGENT, "RIS" }
+    };
+    const int srcCol = static_cast<int>(TableItemnum::RecheckSource);
+    const QString key = REAGENT_KEY_MAP.value(reagent);
+    auto *db = FullyAutomatedPlatelets::pinstancesqlData();
+    if (!db || key.isEmpty() || m_viewIDstr.isEmpty()) {
+        m_tableWidget->removeCellWidget(row, srcCol);
+        insertColumnText(m_tableWidget, row, srcCol, "");
+        return;
+    }
+
+    const QList<int> rounds = db->getRecheckRounds(m_viewIDstr, key);
+    if (rounds.size() <= 1) {
+        // 只有原结果，不需要选择
+        m_tableWidget->removeCellWidget(row, srcCol);
+        insertColumnText(m_tableWidget, row, srcCol, "");
+        return;
+    }
+
+    const int adopted = db->getRecheckSource(m_viewIDstr, key);
+    QComboBox *combo = qobject_cast<QComboBox*>(m_tableWidget->cellWidget(row, srcCol));
+    if (!combo) {
+        combo = new QComboBox(m_tableWidget);
+        combo->setStyleSheet(QString(
+            "QComboBox { border: 1px solid #8ec8ee; border-radius: 4px;"
+            " padding: 2px 6px; font-family: '微软雅黑'; font-size: 12px;"
+            " color: #005c99; background: #ffffff; }"
+            "QComboBox::drop-down { border: none; width: 18px; }"));
+        m_tableWidget->setCellWidget(row, srcCol, combo);
+    }
+    combo->blockSignals(true);
+    combo->clear();
+    for (int round : rounds) {
+        const QString label = round == 0 ? tr("原结果") : tr("复查%1").arg(round);
+        combo->addItem(label, round);
+    }
+    const int idx = combo->findData(adopted);
+    combo->setCurrentIndex(idx >= 0 ? idx : combo->count() - 1);
+    combo->blockSignals(false);
+
+    disconnect(combo, nullptr, this, nullptr);
+    connect(combo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, [this, combo](int index) {
+                if (!combo || index < 0) return;
+                const int source = combo->itemData(index).toInt();
+                onRecheckSourceChanged(combo, source);
+            });
+}
+
+void CustomFixTableView::onRecheckSourceChanged(QComboBox *combo, int source)
+{
+    if (!combo || !m_tableWidget)
+        return;
+    int row = -1;
+    for (int r = 0; r < m_tableWidget->rowCount(); ++r) {
+        if (m_tableWidget->cellWidget(r, static_cast<int>(TableItemnum::RecheckSource)) == combo) {
+            row = r;
+            break;
+        }
+    }
+    if (row < 0)
+        return;
+    static const QMap<int, quint8> ROW_TO_REAGENT = {
+        { 0, AA_REAGENT }, { 1, ADP_REAGENT }, { 2, EPI_REAGENT },
+        { 3, COL_REAGENT }, { 4, RIS_REAGENT }
+    };
+    static const QMap<quint8, QString> REAGENT_KEY_MAP = {
+        { AA_REAGENT, "AA" }, { ADP_REAGENT, "ADP" }, { EPI_REAGENT, "EPI" },
+        { COL_REAGENT, "COL" }, { RIS_REAGENT, "RIS" }
+    };
+    auto it = ROW_TO_REAGENT.find(row);
+    if (it == ROW_TO_REAGENT.end())
+        return;
+    const quint8 reagent = it.value();
+    const QString key = REAGENT_KEY_MAP.value(reagent);
+
+    auto *db = FullyAutomatedPlatelets::pinstancesqlData();
+    if (!db || !db->applyRecheckSource(m_viewIDstr, key, source)) {
+        QLOG_WARN() << "切换复查结果来源失败:" << m_viewIDstr << key << source;
+        return;
+    }
+    QLOG_DEBUG() << "切换复查结果来源:" << m_viewIDstr << key << source;
+
+    // 刷新该项目的曲线、表格与对比结果
+    showCurveTestEnd(reagent, false);
+    updatetabletestedResult(reagent);
+    updateRecheckSourceCell(row, reagent);
+    m_widgetCurveShow->replot(QCustomPlot::rpQueuedReplot);
+    const bool issetSex = updateSetSexReferValue();
+    Analyzeresultingvalues(issetSex);
+    update();
+    repaint();
+}
 
 void CustomFixTableView::saveOriginalCurveData(int row)
 {

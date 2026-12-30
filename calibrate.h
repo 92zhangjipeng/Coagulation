@@ -42,12 +42,15 @@ public:
 
     //添加任务同步添加患者数据库
     void addpatientsqltable(QString sampleId, QString addtime, QString barcode,
-                            QString testProject, bool isEmergency = false);
+                            QString testProject, bool isEmergency = false, bool isRecheck = false);
 
     void addfollowUpSample(const QString sampleidF);
     void removefollowUpSample(const QString sampleidF){m_followUpSample.remove(sampleidF);}
     bool hasfollowUpSample(const QString& name) { return m_followUpSample.contains(name); }
     void clearfollowUpSample(){m_followUpSample.clear();}
+
+    // 同样本号复查：项目名称转数据库列名
+    static QString recheckColumnKey(const QString &projectName);
 
     //取消任务Id
     int cancelSampleResultItem(const QString &cancelId);

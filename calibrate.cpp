@@ -515,20 +515,75 @@ void  Calibrate::addfollowUpSample(const QString sampleidF) {
 	m_followUpSample.insert(sampleidF);
 }
 
-void Calibrate::addpatientsqltable(QString sampleId, QString addtime, QString barcode,
-                                   QString testProject, bool isEmergency)
+QString Calibrate::recheckColumnKey(const QString &projectName)
 {
+    const QString name = projectName.trimmed();
+    if (name == QLatin1String("AA") || name == QLatin1String("AA数据"))
+        return QStringLiteral("AA");
+    if (name == QLatin1String("ADP") || name == QLatin1String("ADP数据"))
+        return QStringLiteral("ADP");
+    if (name == QLatin1String("EPI") || name == QLatin1String("EPI数据"))
+        return QStringLiteral("EPI");
+    if (name == QLatin1String("COL") || name == QLatin1String("COL数据"))
+        return QStringLiteral("COL");
+    if (name == QLatin1String("RIS") || name == QLatin1String("RIS数据"))
+        return QStringLiteral("RIS");
+    return QString();
+}
+
+void Calibrate::addpatientsqltable(QString sampleId, QString addtime, QString barcode,
+                                   QString testProject, bool isEmergency, bool isRecheck)
+{
+	QString insertSqlid = sampleId;
+	auto *db = FullyAutomatedPlatelets::pinstancesqlData();
+
+	if (isRecheck) {
+		// 同样本号复查：不新增 ResultData/CurveData 记录，原结果保留在库中，
+		// 仅按项目预留复查轮次（pending），测试完成后由结果写入逻辑回填并默认采用。
+		if (!db) {
+			QLOG_ERROR() << "复查任务无法获取数据库实例：" << sampleId;
+			return;
+		}
+		QList<quint8> recheckReagents;
+		GlobalData::sycnTestingReagnetNum(recheckReagents, testProject);
+		QStringList keys;
+		for (quint8 reagent : recheckReagents) {
+			const QString key = recheckColumnKey(QUIUtils::IndexPorgectMapString(reagent, true));
+			if (key.isEmpty() || keys.contains(key))
+				continue;
+			if (db->reserveRecheckRound(insertSqlid, key) > 0)
+				keys.append(key);
+			else
+				QLOG_WARN() << "复查轮次预留失败:" << insertSqlid << key;
+		}
+		if (keys.isEmpty()) {
+			QLOG_WARN() << "复查任务无可预留项目:" << insertSqlid << testProject;
+		}
+
+		// 更新UI表格：同号复查不新增独立行，仅给原样本行加提示标记
+		QTableWidget *pSampleInfoTable = ui->saveTaskWidgetList;
+		const QSignalBlocker blocker(pSampleInfoTable);
+		for (int row = 0; row < pSampleInfoTable->rowCount(); ++row) {
+			QTableWidgetItem *idCell = pSampleInfoTable->item(row, SAMPLEID);
+			if (idCell && idCell->text() == insertSqlid) {
+				QString tip = tr("复查中，默认采用复查结果");
+				if (!isEmergency)
+					idCell->setTextColor(QColor(41, 128, 185));
+				idCell->setToolTip(tip);
+				break;
+			}
+		}
+		refreshOpenResultIfViewing(insertSqlid, 0);
+		return;
+	}
+
 	bool  hasfollowup = hasfollowUpSample(sampleId);
-	QString insertSqlid;
 	if (hasfollowup) {
 		insertSqlid = QString("%1F").arg(sampleId);
 	}
-	else {
-		insertSqlid = sampleId;
-	}
 
 	// 插入样本数据（增加错误检查）
-	if (!FullyAutomatedPlatelets::pinstancesqlData()->insertAddSampleData(insertSqlid, addtime, barcode)) {
+	if (!db->insertAddSampleData(insertSqlid, addtime, barcode)) {
 		QLOG_ERROR() << "样本信息插入失败：" << insertSqlid;
 		return;
 	}

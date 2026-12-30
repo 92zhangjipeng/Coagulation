@@ -103,7 +103,7 @@ void  mythreadaddsample::waittestsampledata(QString samplename, QString savedtim
                                                QString barcode_str,
                                                double bottomBloodHeight, QString project_,
                                                quint8 CurrRichHole, int _total,bool insertWholeBloodMode,
-                                               bool isEmergency)
+                                               bool isEmergency, bool isRecheck)
 {
     m_totalnum = _total;
     WAIT_TEST_SAMPLE_DATA *waitTestSapleInfoStu = new WAIT_TEST_SAMPLE_DATA;
@@ -115,13 +115,14 @@ void  mythreadaddsample::waittestsampledata(QString samplename, QString savedtim
     waitTestSapleInfoStu->_testproject = project_;
     waitTestSapleInfoStu->wholeBloodMode = insertWholeBloodMode;
     waitTestSapleInfoStu->_bemergency = isEmergency;
+    waitTestSapleInfoStu->_brecheck = isRecheck;
     m_WaitTestStuList.append(waitTestSapleInfoStu);
 
     //同步到患者界面+样本信息+曲线数据数据库
-    emit _sycnPaintentInfo(samplename, savedtime, barcode_str, project_, isEmergency);
+    emit _sycnPaintentInfo(samplename, savedtime, barcode_str, project_, isEmergency, isRecheck);
 
     QLOG_DEBUG()<<"添加任务数"<<m_totalnum<<"结构体存储数"<<m_WaitTestStuList.size()
-                <<"急诊"<<isEmergency;
+                <<"急诊"<<isEmergency<<"复查"<<isRecheck;
 
     if(m_totalnum == m_WaitTestStuList.size())
     {

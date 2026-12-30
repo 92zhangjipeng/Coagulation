@@ -107,7 +107,8 @@ signals:
                                     quint8 CurrRichHole,
                                     int totalnum,
                                     bool insertWholeBloodMode,
-                                    bool isEmergency);
+                                    bool isEmergency,
+                                    bool isRecheck);
 
     void requestAltimeterCamera(bool enable);
     void sycnOpendcvImage(const QString &pathImage);
@@ -261,10 +262,11 @@ private:
 
     void applySampleRowMarks(int row);
     bool isRowEmergency(int row) const;
-    bool isRowFollowUp(int row) const;
+    bool isRowRecheck(int row) const;
     void setRowEmergency(int row, bool on);
-    void setRowFollowUp(int row, bool on);
+    void setRowRecheck(int row, bool on);
     void applyEmergencyToSelectedOrAll(bool on);
+    bool validateOptionProjectForRecheck(int row);
     bool validateSelectedRowsForSave(const QList<int> &selectedRows);
     void restoreHoleOccupancy(quint8 hole);
     void fillPressedHoles(int totalHole);
@@ -281,6 +283,7 @@ private:
     Ui::Height_Data *ui;
 
     QString m_OriginallyValue;//双击item的值
+    bool m_validatingOptionProject = false;
 
     //修改测高值、样本号
     QPointer<Correct_Data> m_correctdata;

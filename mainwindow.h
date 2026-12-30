@@ -306,7 +306,7 @@ public slots:
 
     //添加样本同步患者界面
     void slotsycnPaintentInfo(QString id, QString addtime, QString barcode,
-                              QString testProject, bool isEmergency);
+                              QString testProject, bool isEmergency, bool isRecheck = false);
 
 
     //串口连接状态提示

@@ -4068,10 +4068,15 @@ void TestProjectProcess::writeAbnormalReagentResult(int sampleId, quint8 reagent
         return;
     QString sampleKey = GlobalData::groupDateAndID(GlobalData::ObatinCreatSampleTime(), sampleId);
     Calibrate *patient = FullyAutomatedPlatelets::pinstancepatientdata();
-    if (patient && patient->hasfollowUpSample(sampleKey))
-        sampleKey.append(QLatin1Char('F'));
     const QString column = QUIUtils::IndexPorgectMapString(reagent, true);
-    db->updateTestResultTable(sampleKey, column, tr("异常"));
+    if (db->pendingRecheckRound(sampleKey, column) > 0) {
+        // 复查项目异常：写入复查记录并默认采用，不破坏原结果快照
+        db->markRecheckAbnormal(sampleKey, column);
+    } else {
+        if (patient && patient->hasfollowUpSample(sampleKey))
+            sampleKey.append(QLatin1Char('F'));
+        db->updateTestResultTable(sampleKey, column, tr("异常"));
+    }
     QLOG_WARN() << "PRP异常结果" << sampleKey << column;
     if (patient)
         patient->refreshOpenResultIfViewing(sampleKey, reagent);

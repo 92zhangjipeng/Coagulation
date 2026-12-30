@@ -939,6 +939,23 @@ void Height_Data::onNotifyTestHeight(int Rows, int cols, QString Value)
 
 bool Height_Data::validateSampleUniqueness(const QString &sampleData,const bool isfollowUp)
 {
+    const QString sampleId = isfollowUp && sampleData.endsWith(QLatin1Char('F'))
+            ? sampleData.left(sampleData.size() - 1) : sampleData;
+
+    if (isfollowUp) {
+        // 同样本号复查：允许使用已存在的样本号，但必须是数据库中有已完成原结果的样本
+        auto *db = FullyAutomatedPlatelets::pinstancesqlData();
+        if (!repeatData(sampleId)) {
+            CustomMessageBox::warning(this,tr("修改样本id失败"),"任务列表样本号已存在,请勿重复!");
+            return false;
+        }
+        if (!db || !db->hasSampleRecord(sampleId)) {
+            CustomMessageBox::warning(this,tr("复查失败"),"样本数据库中不存在该样本号，无法复查!");
+            return false;
+        }
+        return true;
+    }
+
     if (!repeatData(sampleData)) {
         CustomMessageBox::warning(this,tr("修改样本id失败"),"任务列表样本号已存在,请勿重复!");
         return false;
@@ -1074,6 +1091,9 @@ void Height_Data::SetColumnText(int row,int col,QString text)
     ui->Sample_Data_tablewidget->setItem(row, col, item);
     if (col == SAMLPE_NAME) {
         applySampleRowMarks(row);
+    } else if (col == PROJECT_ITEM && isRowRecheck(row)) {
+        // 复查行的项目只能选可复查且未达上限的项目（写入新文本后再校验）
+        validateOptionProjectForRecheck(row);
     }
 }
 
@@ -1084,25 +1104,25 @@ void Height_Data::applySampleRowMarks(int row)
         return;
     }
     const bool emergency = item->data(RoleEmergency).toBool();
-    const bool followUp = item->data(RoleFollowUp).toBool();
+    const bool recheck = item->data(RoleFollowUp).toBool();
     QString tip;
     if (emergency) {
         tip += tr("急诊优先");
     }
-    if (followUp) {
+    if (recheck) {
         if (!tip.isEmpty()) {
             tip += tr(" / ");
         }
-        tip += tr("复查（结果入库号后加F）");
+        tip += tr("复查（使用原样本号，只重测所选项目，最多2次）");
     }
     item->setToolTip(tip);
 
     QFont font = item->font();
-    font.setBold(emergency || followUp);
+    font.setBold(emergency || recheck);
     item->setFont(font);
     if (emergency) {
         item->setTextColor(QColor(192, 57, 43));
-    } else if (followUp) {
+    } else if (recheck) {
         item->setTextColor(QColor(41, 128, 185));
     } else {
         item->setTextColor(QColor(0, 0, 0));
@@ -1115,7 +1135,7 @@ bool Height_Data::isRowEmergency(int row) const
     return item && item->data(RoleEmergency).toBool();
 }
 
-bool Height_Data::isRowFollowUp(int row) const
+bool Height_Data::isRowRecheck(int row) const
 {
     QTableWidgetItem *item = ui->Sample_Data_tablewidget->item(row, SAMLPE_NAME);
     return item && item->data(RoleFollowUp).toBool();
@@ -1131,7 +1151,7 @@ void Height_Data::setRowEmergency(int row, bool on)
     applySampleRowMarks(row);
 }
 
-void Height_Data::setRowFollowUp(int row, bool on)
+void Height_Data::setRowRecheck(int row, bool on)
 {
     QTableWidgetItem *item = ui->Sample_Data_tablewidget->item(row, SAMLPE_NAME);
     if (!item) {
@@ -1155,24 +1175,81 @@ void Height_Data::applyEmergencyToSelectedOrAll(bool on)
     }
 }
 
+bool Height_Data::validateOptionProjectForRecheck(int row)
+{
+    if (m_validatingOptionProject) return true;
+    QTableWidgetItem *sampleItem = ui->Sample_Data_tablewidget->item(row, SAMLPE_NAME);
+    QTableWidgetItem *projectItem = ui->Sample_Data_tablewidget->item(row, PROJECT_ITEM);
+    if (!sampleItem || !projectItem) return false;
+
+    const QString sampleId = sampleItem->text().trimmed();
+    QString raw = projectItem->text().trimmed();
+    QStringList rawParts = raw.split("|", QString::SkipEmptyParts);
+    QStringList kept;
+    QStringList rejected;
+
+    auto *db = FullyAutomatedPlatelets::pinstancesqlData();
+    for (const QString &name : rawParts) {
+        const QString key = name.trimmed();
+        if (db && db->canRecheckProject(sampleId, key))
+            kept << key;
+        else
+            rejected << key;
+    }
+
+    if (rejected.isEmpty())
+        return true;
+
+    m_validatingOptionProject = true;
+    const QString newText = kept.join("|");
+    SetColumnText(row, PROJECT_ITEM, newText);
+    m_validatingOptionProject = false;
+
+    QString msg = tr("项目 %1 无法复查：\n").arg(rejected.join("、"));
+    msg += tr("原因：该项目原结果未完成/异常，或已复查 2 次，或已有正在进行的复查任务。");
+    CustomMessageBox::warning(this, tr("复查项目不可用"), msg);
+    return false;
+}
+
 bool Height_Data::validateSelectedRowsForSave(const QList<int> &selectedRows)
 {
+    auto *db = FullyAutomatedPlatelets::pinstancesqlData();
     for (int row : selectedRows) {
         QTableWidgetItem *sampleItem = ui->Sample_Data_tablewidget->item(row, SAMLPE_NAME);
         if (!sampleItem) {
             continue;
         }
         const QString sampleId = sampleItem->text().trimmed();
-        const bool followUp = isRowFollowUp(row);
-        if (followUp) {
-            if (SQLTheSameItem(sampleId, true)) {
+        const bool recheck = isRowRecheck(row);
+        if (recheck) {
+            if (!db || !db->hasOriginalResult(sampleId, QStringLiteral("AA"))
+                    && !db->hasOriginalResult(sampleId, QStringLiteral("ADP"))
+                    && !db->hasOriginalResult(sampleId, QStringLiteral("EPI"))
+                    && !db->hasOriginalResult(sampleId, QStringLiteral("COL"))
+                    && !db->hasOriginalResult(sampleId, QStringLiteral("RIS"))) {
                 CustomMessageBox::warning(this, tr("添加测试样本失败"),
-                    tr("复查号已存在：%1F\n请更换样本号或确认今日尚未复查过该号。").arg(sampleId));
+                    tr("样本 %1 还没有已完成的原结果，无法复查。").arg(sampleId));
                 return false;
+            }
+            QTableWidgetItem *projectItem = ui->Sample_Data_tablewidget->item(row, PROJECT_ITEM);
+            const QStringList projects = projectItem
+                    ? projectItem->text().split("|", QString::SkipEmptyParts) : QStringList();
+            if (projects.isEmpty()) {
+                CustomMessageBox::warning(this, tr("添加测试样本失败"),
+                    tr("复查样本 %1 未选择要复查的项目。").arg(sampleId));
+                return false;
+            }
+            for (const QString &p : projects) {
+                if (!db || !db->canRecheckProject(sampleId, p.trimmed())) {
+                    CustomMessageBox::warning(this, tr("添加测试样本失败"),
+                        tr("样本 %1 的项目 %2 不可复查（原结果未完成、已复查 2 次或已有复查任务）。")
+                            .arg(sampleId, p.trimmed()));
+                    return false;
+                }
             }
         } else if (SQLTheSameItem(sampleId, false)) {
             CustomMessageBox::warning(this, tr("添加测试样本失败"),
-                tr("今日已有样本 %1。\n若要重测某个项目：点该样本号 → 复查 → 只勾选要重测的试剂。").arg(sampleId));
+                tr("今日已有样本 %1。\n若要重测某个项目：点该样本号 → 复查 → 只勾选需要重测的试剂。").arg(sampleId));
             return false;
         }
     }
@@ -2019,7 +2096,8 @@ void Height_Data::sycnstudata(QList<int> TaskList,QTableWidget *TaskWidget)
             CurrRichHole,
             totalTasks,
             insertWholeBloodMode,
-            isRowEmergency(selRows)
+            isRowEmergency(selRows),
+            isRowRecheck(selRows)
             );
     }
 }
@@ -2333,28 +2411,33 @@ void Height_Data::onDataConfigured(unsigned int row, int col, const QString& dat
         return;
     }
 
-    if (!validateSampleUniqueness(data,isfollowUp)) {
+    // 输入已存在的样本号即按同样本号复查处理（不再需要单独的“复查”按钮）
+    auto *db = FullyAutomatedPlatelets::pinstancesqlData();
+    bool recheck = isfollowUp || (db && db->hasSampleRecord(data));
+
+    if (!validateSampleUniqueness(data, recheck)) {
         restoreOriginalValue(row, col);
         return;
     }
 
     updateCreationTimeMapping(row,data);
 
-    //复查样本号
-    if(isfollowUp){
-        auto *paddTaskCol = FullyAutomatedPlatelets::pinstancepatientdata();
-		if (paddTaskCol) {
-			paddTaskCol->addfollowUpSample(data);
-		}
-        setRowFollowUp(row, true);
+    // 复查：使用原样本号，只重测所选项目
+    if(recheck){
+        const QString baseId = data.endsWith(QLatin1Char('F')) && data.size() > 1
+                ? data.left(data.size() - 1) : data;
+        SetColumnText(row, col, baseId);
+        setRowRecheck(row, true);
+        // 默认清空项目，要求用户只勾选需要复查的项目
+        SetColumnText(row, PROJECT_ITEM, QString());
         CustomMessageBox::information(this, tr("已标记复查"),
-            tr("该样本将按复查入库（样本号后加F）。\n接下来请只勾选需要重测的试剂，再点确定加入任务。"));
+            tr("将使用原样本号 %1 进行复查（最多 2 次）。\n"
+               "接下来请只勾选需要复查的项目，再点确定加入任务。\n"
+               "复查完成后默认采用最新复查结果，可在结果查看页切换采用原结果或复查结果。").arg(baseId));
         handleProjectItemClick(row, PROJECT_ITEM);
+        return;
     }
 
     SetColumnText(row, col, data);
-    if (isfollowUp) {
-        setRowFollowUp(row, true);
-    }
 }
 

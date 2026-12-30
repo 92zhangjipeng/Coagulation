@@ -399,25 +399,22 @@ void GraphPlot::CompleteOneSample(const quint8 indexChannel, const quint8 reagen
 QString GraphPlot::getFormattedSampleId(int finishsampleid, bool &isFollowUp) const
 {
     const QString sampleID = GlobalData::groupDateAndID(GlobalData::ObatinCreatSampleTime(), finishsampleid);
-    auto *paddTaskCol = FullyAutomatedPlatelets::pinstancepatientdata();
-    isFollowUp = paddTaskCol ? paddTaskCol->hasfollowUpSample(sampleID) : false;
-    return isFollowUp ? QString("%1F").arg(sampleID) : sampleID;
+    auto *db = FullyAutomatedPlatelets::pinstancesqlData();
+    isFollowUp = db ? db->hasPendingRecheck(sampleID) : false;
+    return sampleID;
 }
 
-void GraphPlot::saveCurveDataToDatabase(const QString &sampleId, quint8 reagent,
-                                        const QVector<double> &curveData, quint8 indexChannel)
+QString GraphPlot::saveCurveDataToDatabase(const QString &sampleId, quint8 reagent,
+                                           const QVector<double> &curveData, quint8 indexChannel)
 {
     auto *db = FullyAutomatedPlatelets::pinstancesqlData();
     if (!db) {
         QLOG_ERROR() << "Database instance is null";
-        return;
+        return QString();
     }
 
     QString curvePoints;
     GlobalData::vectorconversionString(curveData, curvePoints);
-    db->updateTestCurveDataTale(sampleId, reagent, curvePoints);
-    db->setTestCurveDataChannel(sampleId,indexChannel);
-    //db->updateTestCurveDataTale(sampleId, ANEMIA, QString::number(indexChannel));
 
     static const QMap<quint8, QString> reagentKeyMap = {
         {AA_REAGENT, "AA"}, {ADP_REAGENT, "ADP"}, {EPI_REAGENT, "EPI"},
@@ -425,7 +422,17 @@ void GraphPlot::saveCurveDataToDatabase(const QString &sampleId, quint8 reagent,
     };
     const QString keyVal = reagentKeyMap.value(reagent, "UNKNOWN");
     const QString outResultData = QUIUtils::OutPrintTestedResult(curveData);
+
+    // 复查：写入推迟到 saveRecheckResultAndAdopt 统一完成，
+    // 这里不覆盖原 ResultData/CurveData
+    if (db->pendingRecheckRound(sampleId, keyVal) > 0)
+        return outResultData;
+
+    db->updateTestCurveDataTale(sampleId, reagent, curvePoints);
+    db->setTestCurveDataChannel(sampleId,indexChannel);
+    //db->updateTestCurveDataTale(sampleId, ANEMIA, QString::number(indexChannel));
     db->updateTestResultTable(sampleId, keyVal, outResultData);
+    return outResultData;
 }
 
 
@@ -456,8 +463,10 @@ void GraphPlot::saveTestDataToSqllite(const quint8 indexChannel, const quint8 re
     bool isFollowUp = false;
     QString testFinishSampleId = getFormattedSampleId(finishsampleid, isFollowUp);
 
-    // 保存原始曲线数据到数据库
-    saveCurveDataToDatabase(testFinishSampleId, reagents, testedDataMap, indexChannel + 1);
+    auto *db = FullyAutomatedPlatelets::pinstancesqlData();
+
+    // 保存原始曲线数据到数据库（复查时仅返回结果串，不覆盖原数据）
+    const QString outResult = saveCurveDataToDatabase(testFinishSampleId, reagents, testedDataMap, indexChannel + 1);
 
     // 处理数据：放大100倍并四舍五入保留4位小数，然后交给分析函数
     QVector<double> processedData;
@@ -467,13 +476,31 @@ void GraphPlot::saveTestDataToSqllite(const quint8 indexChannel, const quint8 re
         val = std::round(val * 10000.0) / 10000.0;
         processedData.append(val);
     }
+
+    static const QMap<quint8, QString> reagentKeyMap = {
+        {AA_REAGENT, "AA"}, {ADP_REAGENT, "ADP"}, {EPI_REAGENT, "EPI"},
+        {COL_REAGENT, "COL"}, {RIS_REAGENT, "RIS"}
+    };
+    const QString keyVal = reagentKeyMap.value(reagents, QString());
+
+    if (isFollowUp && db && db->pendingRecheckRound(testFinishSampleId, keyVal) > 0) {
+        // 复查：保存到复查记录表，并默认采用最新复查结果
+        QString curvePoints;
+        GlobalData::vectorconversionString(testedDataMap, curvePoints);
+        if (db->saveRecheckResultAndAdopt(testFinishSampleId, keyVal, outResult, curvePoints, indexChannel + 1)) {
+            QLOG_DEBUG() << "复查结果已保存并默认采用:" << testFinishSampleId << keyVal;
+        } else {
+            QLOG_WARN() << "复查结果保存失败:" << testFinishSampleId << keyVal;
+        }
+        saveAnalysisResultForReagent(testFinishSampleId, reagents, processedData);
+        return;
+    }
+
     saveAnalysisResultForReagent(testFinishSampleId, reagents, processedData);
 
-    // 复查样本：把基础号(N)中仍未出的试剂结果/曲线回填到复查号(NF)，
-    // 使复查样本成为完整报告（复查项用新值，其余沿用原值）。
-    if (isFollowUp) {
-        if (auto *db = FullyAutomatedPlatelets::pinstancesqlData())
-            db->mergeFollowUpFromBase(testFinishSampleId);
+    // 旧F后缀复查样本：回填基础样本结果
+    if (isFollowUp && db) {
+        db->mergeFollowUpFromBase(QString("%1F").arg(testFinishSampleId));
     }
 }
 

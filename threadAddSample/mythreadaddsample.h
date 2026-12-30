@@ -16,6 +16,7 @@ struct  WAIT_TEST_SAMPLE_DATA
     QString _addtime;
     bool  wholeBloodMode;
     bool  _bemergency = false;  // 急诊优先
+    bool  _brecheck = false;    // 同样本号复查（仅重测所选项目）
 };
 Q_DECLARE_METATYPE(WAIT_TEST_SAMPLE_DATA)
 typedef QList<WAIT_TEST_SAMPLE_DATA* > AddSampleDataList;
@@ -58,7 +59,7 @@ public:
 signals:
    void addprogress(int index,int total_);
    void updatetestui(QList<quint8> marktube,QString sample_name,quint8 anemiahole,int index_add,int all_add_task);
-   void _sycnPaintentInfo(QString, QString, QString, QString, bool isEmergency);
+   void _sycnPaintentInfo(QString, QString, QString, QString, bool isEmergency, bool isRecheck);
    void suckPosInvalid(const QString& message);
 
 private slots:
@@ -67,7 +68,8 @@ private slots:
 public slots:
     void waittestsampledata(QString samplename, QString savedtime, QString barcode_str,
                               double bottomBloodHeight, QString project_, quint8 CurrRichHole,
-                              int _total, bool insertWholeBloodMode, bool isEmergency = false);
+                              int _total, bool insertWholeBloodMode, bool isEmergency = false,
+                              bool isRecheck = false);
 
 private:
     void   SycnAddTaskTestHoleAndCommder(int totalSample);

@@ -10,6 +10,7 @@
 #include <QMutex>
 #include <QStyledItemDelegate>
 #include <QLineEdit>
+#include <QComboBox>
 #include <QPainter>
 #include <QStyleOptionViewItem>
 #include <qcustomplot.h>
@@ -236,7 +237,8 @@ private:
         LagTime,
         AUC,
         OutResult,
-        ReferenceValue
+        ReferenceValue,
+        RecheckSource
     };
 
     enum class Status {
@@ -245,6 +247,10 @@ private:
         Pending,
         Abnormal
     };
+
+    // 复查结果来源下拉框：按项目显示原结果/复查结果并可切换采用
+    void updateRecheckSourceCell(int row, quint8 reagent);
+    void onRecheckSourceChanged(QComboBox *combo, int source);
 
     // 主要功能函数
     void showCustomAnalyzerResult(double maxAggregation, double slope, double auc,

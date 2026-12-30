@@ -304,6 +304,32 @@ public:
      */
     bool mergeFollowUpFromBase(const QString &followUpId);
 
+    // ==================== 同样本号复查（最多第2次复查） ====================
+    // RecheckResult(样本号,项目,轮次,结果,状态,测试时间) / RecheckCurve(样本号,项目,轮次,曲线,测试通道)
+    // / RecheckChoice(样本号,项目,来源)  轮次0=原结果快照, 1=第1次复查, 2=第2次复查
+    bool ensureRecheckTables();
+    bool hasSampleRecord(const QString &sampleId);
+    bool hasOriginalResult(const QString &sampleId, const QString &reagentKey);
+    int  getNextRecheckRound(const QString &sampleId, const QString &reagentKey); // 1/2；已达2次返回0
+    int  pendingRecheckRound(const QString &sampleId, const QString &reagentKey); // 进行中的复查轮次，无返回0
+    int  reserveRecheckRound(const QString &sampleId, const QString &reagentKey); // 预留轮次(状态pending)，失败-1
+    bool canRecheckProject(const QString &sampleId, const QString &reagentKey);
+    bool markRecheckAbnormal(const QString &sampleId, const QString &reagentKey);
+    bool snapshotOriginalToRecheck(const QString &sampleId, const QString &reagentKey);
+    // 保存本次复查结果并默认采用（复制到 ResultData/CurveData），超过2次返回false
+    bool saveRecheckResultAndAdopt(const QString &sampleId, const QString &reagentKey,
+                                   const QString &result, const QString &curve, int channel);
+    QList<int> getRecheckRounds(const QString &sampleId, const QString &reagentKey); // 已有来源[0,1,2]
+    int  getRecheckSource(const QString &sampleId, const QString &reagentKey);       // 当前采用来源
+    bool applyRecheckSource(const QString &sampleId, const QString &reagentKey, int source);
+    // 手动修正当前采用结果的数值/曲线后，同步回对应轮次记录
+    bool updateRecheckSourceData(const QString &sampleId, const QString &reagentKey, int source,
+                                 const QString &result, const QString &curve);
+    QString getRecheckResultString(const QString &sampleId, const QString &reagentKey, int round);
+    bool cancelPendingRecheck(const QString &sampleId);
+    bool hasPendingRecheck(const QString &sampleId);
+    void deleteRecheckData(const QString &sampleId);
+
     /**  遍历找当天的最大号样本
      * @brief getMaxSampleID
      * @param datetoday

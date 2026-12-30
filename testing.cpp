@@ -1470,6 +1470,18 @@ void Testing::clickAnaemiaHoleCancelTestTask(QList<int> waitTestSampleId)
             QList<quint8> CancelEmptyTubeList;
             quint8 cancelBackHole = 0;
             QString sampleid = GlobalData::groupDateAndID(date, cancelwaittestsampleid);
+            // 同样本号复查任务取消：只撤销进行中的复查轮次，保留原样本结果与预览行
+            if (FullyAutomatedPlatelets::pinstancesqlData()->hasPendingRecheck(sampleid)) {
+                FullyAutomatedPlatelets::pinstancesqlData()->cancelPendingRecheck(sampleid);
+                StructInstance::getInstance()->cancelsampletask(cancelwaittestsampleid, cancelTubeTotalnum,
+                                                                cancelAnemiaHole, CancelEmptyTubeList, cancelBackHole);
+                m_ProTotalTube -= cancelTubeTotalnum;
+                auto* sampleTest = FullyAutomatedPlatelets::pinstanceAddsampletest();
+                if (sampleTest) sampleTest->backcancelhole(cancelBackHole);
+                CanceltaskbackTubecolor(cancelAnemiaHole, cancelBackHole, CancelEmptyTubeList);
+                FullyAutomatedPlatelets::pinstancepatientdata()->refreshOpenResultIfViewing(sampleid, 0);
+                continue;
+            }
             FullyAutomatedPlatelets::pinstancesqlData()->deleteTestResultTable(sampleid);
             FullyAutomatedPlatelets::pinstancesqlData()->deleteTestCurveDataTale(sampleid);
             StructInstance::getInstance()->cancelsampletask(cancelwaittestsampleid, cancelTubeTotalnum,

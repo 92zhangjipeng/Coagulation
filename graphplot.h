@@ -51,7 +51,7 @@ private:
     QString getFormattedSampleId(int finishsampleid, bool &isFollowUp) const;
 
     // 辅助函数：保存曲线数据到数据库（曲线点 + 通道贫血信息 + 结果摘要）
-    void saveCurveDataToDatabase(const QString &sampleId, quint8 reagent,
+    QString saveCurveDataToDatabase(const QString &sampleId, quint8 reagent,
                                 const QVector<double> &curveData, quint8 indexChannel);
 
     // 辅助函数：根据试剂类型调用对应的分析函数并保存结果（数据已预处理）

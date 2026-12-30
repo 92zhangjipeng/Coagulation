@@ -4394,11 +4394,11 @@ void MainWindow::slotbootInitCleanFinished()
 
 
 void MainWindow::slotsycnPaintentInfo(QString id, QString addtime, QString barcode,
-                                      QString testProject, bool isEmergency)
+                                      QString testProject, bool isEmergency, bool isRecheck)
 {
     auto *paddTaskCol = FullyAutomatedPlatelets::pinstancepatientdata();
     if(paddTaskCol)
-        paddTaskCol->addpatientsqltable(id, addtime, barcode, testProject, isEmergency);
+        paddTaskCol->addpatientsqltable(id, addtime, barcode, testProject, isEmergency, isRecheck);
 }
 
 void MainWindow::showModuleWarmupWait()
