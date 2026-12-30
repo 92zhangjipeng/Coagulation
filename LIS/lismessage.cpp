@@ -4,9 +4,17 @@
 
 #include "lismessage.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QHash>
 #include <QJsonObject>
 #include <QList>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QStringList>
+#include <QThread>
 #include <QtGlobal>
 
 static QString hl7Escape(QString text)
@@ -74,9 +82,75 @@ struct ObxItem
     QString code;
     QString value;
     QString unit;
+    QString refRange;
+    QString flag;
+    QString obsTime;
 };
 
-static void appendReagent(QList<ObxItem> &items, const QString &code, const QJsonObject &detail)
+// 参考值键名与测试时间点的对应关系（与 ReferenceValueTable 一致：-1=60s，-2=180s，-3=300s，-Max）
+static QString refKeyFor(const QString &code, int index)
+{
+    if (index < 0 || index > 3) return QString();
+    static const char *suffix[4] = {"-1", "-2", "-3", "-Max"};
+    return code + QString::fromUtf8("聚集率") + QString::fromLatin1(suffix[index]);
+}
+
+struct RefRange
+{
+    bool valid = false;
+    double low = 0.0;
+    double high = 0.0;
+};
+
+// 默认配置数据库与主程序同目录：SQLFile/MachineConfigSQL.db
+static QString configDbPath()
+{
+    return QDir(QCoreApplication::applicationDirPath()).filePath("SQLFile/MachineConfigSQL.db");
+}
+
+static void loadReferenceRanges(const QString &gender, QHash<QString, RefRange> &out)
+{
+    const QString dbFile = configDbPath();
+    if (!QFileInfo::exists(dbFile)) return;
+    const QString conn = QString("lis_ref_%1").arg(quintptr(QThread::currentThread()));
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", conn);
+        db.setDatabaseName(dbFile);
+        if (db.open()) {
+            QSqlQuery query(db);
+            if (query.exec("SELECT ReagendType, ManleLow, ManleHeigh, WomanLow, WomanHeigh FROM ReferenceValueTable")) {
+                const bool male = !gender.contains(QString::fromUtf8("女"));
+                while (query.next()) {
+                    RefRange r;
+                    r.low = male ? query.value(1).toDouble() : query.value(3).toDouble();
+                    r.high = male ? query.value(2).toDouble() : query.value(4).toDouble();
+                    r.valid = true;
+                    out.insert(query.value(0).toString(), r);
+                }
+            }
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(conn);
+    }
+}
+
+static QString flagFor(double value, const RefRange &range, bool *hasRange)
+{
+    *hasRange = range.valid && range.high > 0;
+    if (!*hasRange) return QString();
+    if (value < range.low) return QStringLiteral("L");
+    if (value > range.high) return QStringLiteral("H");
+    return QStringLiteral("N");
+}
+
+static QString formatRefRange(const RefRange &range)
+{
+    if (!range.valid || range.high <= 0) return QString();
+    return QString("%1-%2").arg(range.low).arg(range.high);
+}
+
+static void appendReagent(QList<ObxItem> &items, const QString &code, const QJsonObject &detail,
+                          const QHash<QString, RefRange> &ranges, const QString &obsTime)
 {
     const QJsonObject results = detail.value("results").toObject();
     const QString stored = results.value(code).toString().trimmed();
@@ -90,6 +164,11 @@ static void appendReagent(QList<ObxItem> &items, const QString &code, const QJso
             item.code = code + "_" + tags[i];
             item.value = num(agg[i]);
             item.unit = "%";
+            item.obsTime = obsTime;
+            const RefRange range = ranges.value(refKeyFor(code, i));
+            item.refRange = formatRefRange(range);
+            bool hasRange = false;
+            item.flag = flagFor(agg[i], range, &hasRange);
             items.append(item);
         }
     } else {
@@ -97,6 +176,7 @@ static void appendReagent(QList<ObxItem> &items, const QString &code, const QJso
         item.code = code;
         item.value = stored;
         item.unit = "";
+        item.obsTime = obsTime;
         items.append(item);
     }
 
@@ -109,8 +189,17 @@ static void appendReagent(QList<ObxItem> &items, const QString &code, const QJso
         item.code = code + "_" + keys[i];
         item.value = QString::number(value, 'f', 4);
         item.unit = "";
+        item.obsTime = obsTime;
         items.append(item);
     }
+}
+
+// 数据库里空条码可能存成字符串 "null"，按空处理
+static QString cleanBarcode(const QJsonValue &value)
+{
+    const QString text = value.toString().trimmed();
+    if (text.compare("null", Qt::CaseInsensitive) == 0) return QString();
+    return text;
 }
 
 LisOutboundText LisMessage::build(const LisConfigData &cfg,
@@ -125,12 +214,24 @@ LisOutboundText LisMessage::build(const LisConfigData &cfg,
         return out;
     }
 
+    const QString now = QDateTime::currentDateTime().toString("yyyyMMddHHmmss");
+    const QString tested = hl7Time(detail.value("inspection_time").toString().isEmpty()
+                                   ? detail.value("add_time").toString()
+                                   : detail.value("inspection_time").toString());
+    const QString barcode = cleanBarcode(detail.value("barcode"));
+    const QString name = detail.value("patient_name").toString().trimmed();
+    const QString sex = sexCode(detail.value("gender").toString());
+    const QString msgId = sampleId + now;
+
+    QHash<QString, RefRange> ranges;
+    loadReferenceRanges(detail.value("gender").toString(), ranges);
+
     QList<ObxItem> items;
-    appendReagent(items, "AA", detail);
-    appendReagent(items, "ADP", detail);
-    appendReagent(items, "EPI", detail);
-    appendReagent(items, "COL", detail);
-    appendReagent(items, "RIS", detail);
+    appendReagent(items, "AA", detail, ranges, tested);
+    appendReagent(items, "ADP", detail, ranges, tested);
+    appendReagent(items, "EPI", detail, ranges, tested);
+    appendReagent(items, "COL", detail, ranges, tested);
+    appendReagent(items, "RIS", detail, ranges, tested);
     if (items.isEmpty()) {
         out.error = "no result";
         return out;
@@ -140,17 +241,9 @@ LisOutboundText LisMessage::build(const LisConfigData &cfg,
         age.code = "AGE";
         age.value = QString::number(detail.value("age").toInt());
         age.unit = "yr";
+        age.obsTime = tested;
         items.append(age);
     }
-
-    const QString now = QDateTime::currentDateTime().toString("yyyyMMddHHmmss");
-    const QString tested = hl7Time(detail.value("inspection_time").toString().isEmpty()
-                                   ? detail.value("add_time").toString()
-                                   : detail.value("inspection_time").toString());
-    const QString barcode = detail.value("barcode").toString().trimmed();
-    const QString name = detail.value("patient_name").toString().trimmed();
-    const QString sex = sexCode(detail.value("gender").toString());
-    const QString msgId = sampleId + now;
 
     QString note = QString("dept=%1;referring=%2;examining=%3;review=%4;diagnosis=%5")
             .arg(detail.value("department").toString(),
@@ -185,12 +278,15 @@ LisOutboundText LisMessage::build(const LisConfigData &cfg,
         bool numeric = false;
         item.value.toDouble(&numeric);
         const QString type = numeric ? QString("NM") : QString("TX");
-        out.hl7 += QString("OBX|%1|%2|%3^%3||%4|%5|||||F\r")
+        out.hl7 += QString("OBX|%1|%2|%3^%3||%4|%5|%6|%7|||F|||%8\r")
                 .arg(QString::number(i + 1))
                 .arg(type)
                 .arg(hl7Escape(item.code))
                 .arg(hl7Escape(item.value))
-                .arg(hl7Escape(item.unit));
+                .arg(hl7Escape(item.unit))
+                .arg(hl7Escape(item.refRange))
+                .arg(hl7Escape(item.flag))
+                .arg(hl7Escape(item.obsTime));
     }
     out.hl7 += QString("NTE|1||%1\r").arg(hl7Escape(note));
 

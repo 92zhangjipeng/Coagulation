@@ -129,10 +129,10 @@ ol li,ul li{margin:3px 0}
 <tr><th style="width:40%">接口</th><th>说明</th></tr>
 <tr><td><code>GET /v1/health</code></td><td>健康检查。返回 <code>{"status":"ok","timestamp":"ISO 时间"}</code></td></tr>
 <tr><td><code>GET /v1/config</code></td><td>取数配置：<code>curve_image_url_prefix</code>、<code>curve_image_share_prefix</code>、<code>retention_days</code>（当前固定 60）</td></tr>
-<tr><td><code>GET /v1/samples?start_date=YYYY-MM-DD&amp;end_date=YYYY-MM-DD</code></td><td>按样本日期查询结果列表（两个参数必填；均含边界）。返回 <code>code/data/total</code></td></tr>
-<tr><td><code>GET /v1/sample/{样本号}</code></td><td>查询单条结果完整信息（含患者、结果、分析参数、曲线图 URL/共享路径）</td></tr>
+<tr><td><code>GET /v1/samples?start_date=YYYY-MM-DD&amp;end_date=YYYY-MM-DD</code></td><td>按样本日期查询结果列表（两个参数必填；均含边界）。返回 <code>code/data/total</code>。加 <code>&amp;format=ndjson</code>（可再加 <code>&amp;include=curves,image</code>）时每行返回一个样本的完整结果 JSON（NDJSON），医院流式逐行处理</td></tr>
+<tr><td><code>GET /v1/sample/{样本号}</code></td><td>查询单条结果完整信息（含患者、结果、分析参数、曲线图 URL/共享路径）。可加 <code>?include=curves</code> 附带曲线数值数组，<code>include=image</code> 附带 PNG base64，<code>include=curves,image</code> 两者都带，一次请求取齐</td></tr>
 <tr><td><code>GET /v1/sample/{样本号}/curves</code></td><td>查询 5 个项目的曲线数组（数值已 ×100 并以百分数表示）</td></tr>
-<tr><td><code>GET /v1/sample/{样本号}/curves.png</code></td><td>返回曲线图 PNG（约 800×400），并缓存到仪器 <code>CurveImages/&lt;样本号&gt;.png</code></td></tr>
+<tr><td><code>GET /v1/sample/{样本号}/curves.png</code></td><td>按需实时渲染并返回曲线图 PNG（约 800×400），不在磁盘保留图片文件</td></tr>
 </table>
 
 <h3>3.3 样本号与日期规则</h3>
@@ -233,9 +233,9 @@ ol li,ul li{margin:3px 0}
 <tr><td><code>max_aggregation_rate</code></td><td>从每个结果串最后一段解析出的最大聚集率数值（不带 %）</td></tr>
 <tr><td><code>analysis_parameters</code></td><td>每个项目固定含 <code>AUC、MaxSlope、TMA、Lag、Adhesion</code>，未计算时为 0</td></tr>
 <tr><td><code>curves</code></td><td>5 个项目的曲线点数组，已转换为百分比数值；空项目返回 <code>[]</code></td></tr>
-<tr><td><code>curve_image_url</code></td><td>有曲线数据时给出本机 URL；无曲线数据或样本无曲线时为 <code>null</code></td></tr>
-<tr><td><code>curve_image_path</code></td><td>优先返回配置的共享前缀；当前界面未提供共享前缀设置，默认按 <code>\\仪器IP\CurveImages\样本号.png</code> 拼出。需要医院自行在仪器电脑上把 <code>CurveImages</code> 目录设为共享，否则该路径无法访问</td></tr>
-<tr><td>曲线图片缓存与清理</td><td>图片保存在仪器工作目录 <code>CurveImages/&lt;样本号&gt;.png</code>，保留 60 天，后台每天清理一次过期图片</td></tr>
+<tr><td><code>curve_image_url</code></td><td>本机曲线图 URL（图片按需实时渲染，不落盘）</td></tr>
+<tr><td><code>curve_image_path</code></td><td>优先返回配置的共享前缀；当前界面未提供共享前缀设置，默认按 <code>\\仪器IP\CurveImages\样本号.png</code> 拼出。该路径仅作兼容字段返回；曲线 PNG 现已改为按需实时生成、不再落盘，因此实际请使用 <code>curve_image_url</code> 或 <code>include=image</code> 获取图片</td></tr>
+<tr><td>曲线图片缓存与清理</td><td>曲线 PNG 不再落盘保存，每次请求按数据库 <code>CurveData</code> 实时渲染后返回，磁盘不会随样本数增长；仅 <code>TestResults/</code> 下保留样本 JSON 数据文件</td></tr>
 </table>
 <div class="note">如果 HTTP 路径返回 <code>400 {"error":"Invalid sample ID format"}</code>，先核对样本号是否为 12 位数字（或末尾 F）。返回 <code>404 {"error":"Sample not found: ..."}</code> 表示结果库中查无此样本。</div>
 
@@ -289,10 +289,10 @@ ol li,ul li{margin:3px 0}
 <tr><td>MSH</td><td>MSH-5 / MSH-6</td><td>接收方 / 接收机构（配置的 <code>RecvApp</code> / <code>RecvFacility</code>）</td></tr>
 <tr><td>MSH</td><td>MSH-7 / MSH-9 / MSH-10 / MSH-11 / MSH-12</td><td>当前时间 <code>yyyyMMddHHmmss</code> / <code>ORU^R01</code> / 消息 ID（样本号+时间）/ <code>P</code> / <code>2.5</code></td></tr>
 <tr><td>MSH</td><td>MSH-18</td><td>字符集：<code>UTF-8</code> 或 <code>GBK</code></td></tr>
-<tr><td>PID</td><td>PID-3</td><td>条码（为空时用样本号），后附 <code>^^^^BAR</code></td></tr>
+<tr><td>PID</td><td>PID-3</td><td>条码（为空或数据库存成 <code>null</code> 时用样本号），后附 <code>^^^^BAR</code></td></tr>
 <tr><td>PID</td><td>PID-5 / PID-8</td><td>姓名 / 性别（男→M，女→F，其他→U）</td></tr>
 <tr><td>OBR</td><td>OBR-3 / OBR-4 / OBR-7</td><td>样本号 / <code>PLT^Platelet Aggregation</code> / 检验时间（取 inspection_time，缺失取 add_time，提取 14 位数字）</td></tr>
-<tr><td>OBX</td><td>OBX-1 / 2 / 3 / 5 / 6 / 11</td><td>序号 / <code>NM</code> 或 <code>TX</code> / <code>代码^代码</code> / 结果值 / 单位 / <code>F</code></td></tr>
+<tr><td>OBX</td><td>OBX-1 / 2 / 3 / 5 / 6 / 7 / 8 / 11 / 14</td><td>序号 / <code>NM</code> 或 <code>TX</code> / <code>代码^代码</code> / 结果值 / 单位 / 参考范围（按性别从参考值表取，如 <code>30-70</code>，未配置为空） / 异常标志（<code>H</code> 偏高、<code>L</code> 偏低、<code>N</code> 正常，无参考范围为空） / <code>F</code> / 观察时间（同 OBR-7）</td></tr>
 <tr><td>NTE</td><td>NTE-3</td><td>科室、医生、诊断及曲线 URL 备注（分隔符用 <code>;</code>，值内特殊字符经 HL7 转义）</td></tr>
 </table>
 <p>HL7 特殊字符转义：<code>\</code>→<code>\E\</code>，<code>|</code>→<code>\F\</code>，<code>^</code>→<code>\S\</code>，<code>&amp;</code>→<code>\T\</code>，<code>~</code>→<code>\R\</code>；换行替换为空格。</p>
@@ -301,16 +301,16 @@ ol li,ul li{margin:3px 0}
 <pre>MSH|^~\&amp;|KS|SW|LIS|HOSPITAL|20261027223000||ORU^R01|20261027000120261027223000|P|2.5|||||||UTF-8
 PID|1||BAR20261027001^^^^BAR||张三|||M
 OBR|1||202610270001|PLT^Platelet Aggregation|||20261027221000
-OBX|1|NM|AA_60^AA_60||35.20|%|||||F
-OBX|2|NM|AA_180^AA_180||58.10|%|||||F
-OBX|3|NM|AA_END^AA_END||60.00|%|||||F
-OBX|4|NM|AA_MAX^AA_MAX||72.40|%|||||F
+OBX|1|NM|AA_60^AA_60||35.20|%|30-70|N|||F|||20261027221000
+OBX|2|NM|AA_180^AA_180||58.10|%||N|||F|||20261027221000
+OBX|3|NM|AA_END^AA_END||60.00|%||N|||F|||20261027221000
+OBX|4|NM|AA_MAX^AA_MAX||72.40|%|30-70|H|||F|||20261027221000
 OBX|5|NM|AA_AUC^AA_AUC||1234.5000||||||F
 OBX|6|NM|AA_MaxSlope^AA_MaxSlope||2.1500||||||F
 OBX|7|NM|AA_TMA^AA_TMA||5.2000||||||F
 OBX|8|NM|AA_Lag^AA_Lag||0.8000||||||F
 OBX|9|NM|AA_Adhesion^AA_Adhesion||0.3500||||||F
-OBX|10|NM|AGE^AGE||56|yr|||||F
+OBX|10|NM|AGE^AGE||56|yr|||||F|||20261027221000
 NTE|1||dept=血液科;referring=李四;examining=王五;review=赵六;diagnosis=待查;curve=http://192.168.1.50:8080/v1/sample/202610270001/curves.png</pre>
 <div class="note">上面的分析参数 OBX 行为示意；只有数值非 0 的参数才会实际输出，ADP/EPI/COL/RIS 的代码规则与 AA 一致。</div>
 
@@ -355,7 +355,7 @@ L|1|N</pre>
 <tr><td>结果更正/取消</td><td>不支持单独的结果更新或取消消息；重发只重发当前结果的正向报告</td></tr>
 <tr><td>安全</td><td>HTTP 和 HL7/ASTM 均为明文、无鉴权；请在受控内网使用，用防火墙限制来源/目标端口</td></tr>
 <tr><td>多目标</td><td>只支持一个主动推送目标（一套 Host/Port/Protocol）；不支持多个 LIS 地址同时发送</td></tr>
-<tr><td>曲线图片共享</td><td><code>curve_image_path</code> 只是字符串拼接，软件不会自动创建 SMB 共享；需要操作系统层面共享 <code>CurveImages</code> 目录或直接使用 HTTP 图片 URL</td></tr>
+<tr><td>曲线图片共享</td><td><code>curve_image_path</code> 只是字符串拼接，软件不会自动创建 SMB 共享，且曲线 PNG 已改为按需实时生成、不再落盘，共享目录方式实际不可用；请直接使用 HTTP 图片 URL 或 <code>include=image</code></td></tr>
 <tr><td>队列管理</td><td>设置页保留最近 30 条显示；没有清空/删除队列按钮；状态已发送的样本普通触发不重复发送，只有手动重发才再次发送</td></tr>
 </table>
 
@@ -365,7 +365,7 @@ L|1|N</pre>
 <li>确认医院 LIS/中间件能 ping 通仪器 IP；在仪器设置页填好取数端口（默认 8080），勾选“启用 LIS”和“允许医院来取结果”，点“保存并应用”。</li>
 <li>在仪器端或局域网另一台电脑测试：<code>curl http://仪器IP:8080/v1/health</code>，应返回 <code>status=ok</code>。</li>
 <li>用实际已出结果的样本号测试 <code>/v1/sample/{样本号}</code> 和 <code>/v1/samples?start_date=...&amp;end_date=...</code>，核对患者、条码、AA/ADP 等结果。</li>
-<li>需要曲线时测试 <code>/v1/sample/{样本号}/curves</code> 和 <code>/curves.png</code>；共享路径方式需额外在仪器电脑设置 Windows 共享。</li>
+<li>需要曲线时测试 <code>/v1/sample/{样本号}/curves</code>、<code>/curves.png</code> 和合并取数 <code>/v1/sample/{样本号}?include=curves,image</code>；需要一次取一批时测试 <code>/v1/samples?start_date=...&amp;end_date=...&amp;format=ndjson&amp;include=curves</code>。</li>
 <li>仪器电脑 Windows 防火墙放行取数端口 TCP 入站。</li>
 </ol>
 <h3>8.2 仪器主动推送（HL7/ASTM）</h3>
@@ -374,7 +374,7 @@ L|1|N</pre>
 <li>在设置页填写并点“保存并应用”；点“测试网络”确认能连上医院端口。</li>
 <li>做一份已知结果的样本，按触发方式（完成即可发/审核后发）确认发送队列出现样本，状态变为“已送达”。</li>
 <li>若失败，查看“说明”列（如 <code>no hl7 ack</code>、<code>astm enqueue failed</code>、连接超时），对照第 9 节处理；可点“重发选中”。</li>
-<li>与医院 LIS 核对患者、条码、样本号、60/180/终点/最大聚集率及单位。</li>
+<li>与医院 LIS 核对患者、条码（为空时用样本号）、样本号、60/180/终点/最大聚集率、单位、参考范围与异常标志（H/L/N）及观察时间。</li>
 </ol>
 <div class="ok"><b>最小验收数据：</b>至少 1 份 AA、ADP、EPI、COL、RIS 中至少一个项目有结果的样本；1 份复查样本（末尾 F）；需要曲线时再验证 1 个 PNG。</div>
 
@@ -390,7 +390,7 @@ L|1|N</pre>
 <tr><td>结果已送达但 LIS 里没有某项目</td><td>该项目无结果（为空）；项目代码映射不一致；LIS 按项目代码过滤</td><td>先看 <code>/v1/sample</code> 的 results；与医院确认 OBX-3/R 代码 <code>AA_60...AA_MAX</code> 等映射</td></tr>
 </table>
 
-<div class="note">需要医院配合确认的最小清单：① 选“医院来取”还是“仪器主动发”；② 双方 IP 与端口及防火墙；③ HL7 还是 ASTM、编码、发送方/接收方字段；④ 项目代码和结果取值（最大聚集率取 <code>_MAX</code>）；⑤ 触发时机（完成后发还是审核后发）；⑥ 是否需要曲线图和共享目录。</div>
+<div class="note">需要医院配合确认的最小清单：① 选“医院来取”还是“仪器主动发”；② 双方 IP 与端口及防火墙；③ HL7 还是 ASTM、编码、发送方/接收方字段；④ 项目代码和结果取值（最大聚集率取 <code>_MAX</code>）；⑤ 触发时机（完成后发还是审核后发）；⑥ 是否需要曲线图，以及医院要 URL 取图还是合并取数（include/ndjson）。</div>
 </div>
 </body>
 </html>

@@ -210,7 +210,7 @@ LisApiService::HttpResponse LisApiService::handleRequest(const HttpRequest &req)
             return handleCurves(sampleId);
         }
         else {
-            return handleSample(rest);
+            return handleSample(rest, req.queryParams);
         }
     }
 
@@ -264,6 +264,23 @@ LisApiService::HttpResponse LisApiService::handleSamples(const QMap<QString, QSt
         return resp;
     }
 
+    // format=ndjson：一行一个样本的完整结果（包含曲线数据/图片），便于医院一次取完
+    const bool ndjson = params.value("format").compare("ndjson", Qt::CaseInsensitive) == 0;
+    if (ndjson) {
+        QJsonArray rows = querySamplesByDate(startDate, endDate);
+        QByteArray out;
+        for (int i = 0; i < rows.size(); ++i) {
+            const QString id = rows.at(i).toObject().value("sample_id").toString();
+            QJsonObject bundle = buildSampleBundle(id, params);
+            out += QJsonDocument(bundle).toJson(QJsonDocument::Compact);
+            out += '\n';
+        }
+        HttpResponse resp;
+        resp.contentType = "application/x-ndjson";
+        resp.body = out;
+        return resp;
+    }
+
     QJsonArray samples = querySamplesByDate(startDate, endDate);
     QJsonObject result;
     result["code"] = 200;
@@ -275,21 +292,49 @@ LisApiService::HttpResponse LisApiService::handleSamples(const QMap<QString, QSt
     return resp;
 }
 
-QString LisApiService::ensureCurveImage(const QString &sampleId)
+// 组装单个样本的完整数据：结果 + 曲线（按 include 参数控制）
+// include 支持逗号组合：curves（曲线数值数组）、image（曲线 PNG base64）
+// 不传时只返回详情，不附带曲线
+QJsonObject LisApiService::buildSampleBundle(const QString &sampleId, const QMap<QString, QString> &params)
 {
-    // 本地文件路径
-    QString localPath = QDir(m_imageSaveDir).filePath(sampleId + ".png");
-    // 如果图片不存在，则生成
-    if (!QFile::exists(localPath)) {
-        QByteArray imageData = generateCurvesImage(sampleId);
-        if (imageData.isEmpty()) {
-            return QString(); // 无曲线数据，生成失败
+    QJsonObject result;
+    QJsonObject detail = querySampleDetail(sampleId);
+    if (detail.isEmpty()) {
+        result["code"] = 404;
+        result["error"] = "Sample not found: " + sampleId;
+        return result;
+    }
+
+    const QString include = params.value("include").toLower();
+    const QStringList parts = include.split(',', QString::SkipEmptyParts);
+    const bool wantCurves = parts.contains("curves");
+    const bool wantImage = parts.contains("image");
+
+    const QString ip = getLocalIpAddress();
+    const QString url = ip.isEmpty()
+            ? QString()
+            : QString("http://%1:%2/v1/sample/%3/curves.png").arg(ip).arg(m_port).arg(sampleId);
+    detail["curve_image_url"] = url.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(url);
+
+    if (wantCurves || wantImage) {
+        QJsonObject curves = querySampleCurves(sampleId);
+        if (wantCurves) {
+            detail["curves"] = curves.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(curves);
+        }
+        if (wantImage) {
+            QByteArray png = curves.isEmpty() ? QByteArray() : generateCurvesImage(sampleId);
+            detail["curve_image_base64"] = png.isEmpty()
+                    ? QJsonValue(QJsonValue::Null)
+                    : QJsonValue(QString::fromLatin1(png.toBase64()));
         }
     }
-    return localPath; // 返回本地绝对路径
+
+    result["code"] = 200;
+    result["data"] = detail;
+    return result;
 }
 
-LisApiService::HttpResponse LisApiService::handleSample(const QString &sampleId)
+LisApiService::HttpResponse LisApiService::handleSample(const QString &sampleId, const QMap<QString, QString> &params)
 {
     if (!isValidSampleId(sampleId)) {
         HttpResponse resp;
@@ -308,28 +353,40 @@ LisApiService::HttpResponse LisApiService::handleSample(const QString &sampleId)
         return resp;
     }
 
-    // 确保曲线图片存在，并添加访问路径
-    QString localPath = ensureCurveImage(sampleId);
-    if (!localPath.isEmpty()) {
-        // HTTP URL
-        QString url = QString("http://%1:%2/v1/sample/%3/curves.png")
-                          .arg(getLocalIpAddress()).arg(m_port).arg(sampleId);
-        detail["curve_image_url"] = url;
-        // 共享路径（UNC）
-        if (!m_sharePrefix.isEmpty()) {
-            detail["curve_image_path"] = QDir(m_sharePrefix).filePath(sampleId + ".png");
-        } else {
-            // 尝试自动构造：使用本机IP + 默认共享名 "CurveImages"
-            QString ip = getLocalIpAddress();
-            if (!ip.isEmpty()) {
-                detail["curve_image_path"] = QString("\\\\%1\\CurveImages\\%2.png").arg(ip).arg(sampleId);
-            } else {
-                detail["curve_image_path"] = localPath; // 降级为本地路径
-            }
-        }
+    // 按需附带曲线：include=curves 返回曲线数值数组，include=image 返回 PNG base64
+    const QString include = params.value("include").toLower();
+    const QStringList parts = include.split(',', QString::SkipEmptyParts);
+    const bool wantCurves = parts.contains("curves");
+    const bool wantImage = parts.contains("image");
+
+    QString url = QString("http://%1:%2/v1/sample/%3/curves.png")
+                      .arg(getLocalIpAddress()).arg(m_port).arg(sampleId);
+    detail["curve_image_url"] = url;
+
+    // 共享路径（UNC）
+    if (!m_sharePrefix.isEmpty()) {
+        detail["curve_image_path"] = QDir(m_sharePrefix).filePath(sampleId + ".png");
     } else {
-        detail["curve_image_url"] = QJsonValue::Null;
-        detail["curve_image_path"] = QJsonValue::Null;
+        // 尝试自动构造：使用本机IP + 默认共享名 "CurveImages"
+        QString ip = getLocalIpAddress();
+        if (!ip.isEmpty()) {
+            detail["curve_image_path"] = QString("\\\\%1\\CurveImages\\%2.png").arg(ip).arg(sampleId);
+        } else {
+            detail["curve_image_path"] = QJsonValue(QJsonValue::Null);
+        }
+    }
+
+    if (wantCurves || wantImage) {
+        QJsonObject curves = querySampleCurves(sampleId);
+        if (wantCurves) {
+            detail["curves"] = curves.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(curves);
+        }
+        if (wantImage) {
+            QByteArray png = curves.isEmpty() ? QByteArray() : generateCurvesImage(sampleId);
+            detail["curve_image_base64"] = png.isEmpty()
+                    ? QJsonValue(QJsonValue::Null)
+                    : QJsonValue(QString::fromLatin1(png.toBase64()));
+        }
     }
 
     QJsonObject result;
@@ -501,7 +558,11 @@ QJsonObject LisApiService::loadSampleDetail(const QString &dbPath, const QString
     detail["sample_date"] = query.value(rec.indexOf("样本日期")).toString();
     detail["sample_num"] = query.value(rec.indexOf("样本编号")).toInt();
     detail["add_time"] = query.value(rec.indexOf("添加时间")).toString();
-    detail["barcode"] = query.value(rec.indexOf("条形编码号")).toString();
+    QString barcodeText = query.value(rec.indexOf("条形编码号")).toString().trimmed();
+    if (barcodeText.compare("null", Qt::CaseInsensitive) == 0) {
+        barcodeText.clear();
+    }
+    detail["barcode"] = barcodeText;
     detail["patient_name"] = query.value(rec.indexOf("姓名")).toString();
     detail["gender"] = query.value(rec.indexOf("性别")).toString();
     detail["age"] = query.value(rec.indexOf("年龄")).toInt();
@@ -677,14 +738,7 @@ QByteArray LisApiService::generateCurvesImage(const QString &sampleId)
     buffer.open(QIODevice::WriteOnly);
     pixmap.save(&buffer, "PNG");
 
-    // 保存到本地目录
-    QDir dir;
-    if (!dir.exists(m_imageSaveDir)) {
-        dir.mkpath(m_imageSaveDir);
-    }
-    QString filePath = QDir(m_imageSaveDir).filePath(sampleId + ".png");
-    pixmap.save(filePath, "PNG");
-
+    // 不在磁盘上保存 PNG：按需实时生成后直接通过 HTTP 返回，避免长期运行后 CurveImages 目录不断膨胀
     return byteArray;
 }
 

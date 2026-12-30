@@ -136,32 +136,18 @@ int CurveImageGenerator::dataRetentionDays() const
 
 
 
-// ---------- 核心功能：同步生成曲线图片（自动保存数据） ----------
+// ---------- 核心功能：同步生成曲线图片（按需实时渲染，不落盘 PNG） ----------
 bool CurveImageGenerator::generateCurveImageSync(const QString &sampleId)
 {
-    QString localPath = QDir(m_saveDir).filePath(sampleId + ".png");
-    if (QFile::exists(localPath)) {
-        // 图片已存在，但数据文件可能缺失，尝试补存数据文件
-        if (isDataSaveEnabled()) {
-            saveSampleDataToJson(sampleId);
-        }
-        return true;
-    }
-
+    // 曲线 PNG 不在磁盘上保留：数据源在数据库 CurveData 表，需要时再渲染，
+    // 避免长期运行后 CurveImages 目录不断膨胀。
     QJsonObject curves = querySampleCurves(sampleId);
     if (curves.isEmpty()) {
         QLOG_WARN() << "No curve data for sample:" << sampleId;
         return false;
     }
 
-    {
-       QMutexLocker locker(&m_mutex);
-       if (!renderAndSaveImage(sampleId, curves)) {
-           return false;
-       }
-   }
-
-    // 保存数据文件（如果启用）
+    // 数据文件（TestResults/*.json）按配置保存
     if (isDataSaveEnabled()) {
         saveSampleDataToJson(sampleId);
     }
@@ -173,7 +159,7 @@ void CurveImageGenerator::generateCurveImageAsync(const QString &sampleId)
 {
     QtConcurrent::run([this, sampleId]() {
         bool ok = generateCurveImageSync(sampleId);
-        emit imageGenerated(sampleId, ok, ok ? QDir(m_saveDir).filePath(sampleId + ".png") : QString());
+        emit imageGenerated(sampleId, ok, QString());
     });
 }
 

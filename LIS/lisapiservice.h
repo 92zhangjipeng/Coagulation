@@ -51,7 +51,7 @@ private:
     HttpResponse handleRequest(const HttpRequest &req);
     HttpResponse handleHealth();
     HttpResponse handleSamples(const QMap<QString, QString> &params);
-    HttpResponse handleSample(const QString &sampleId);
+    HttpResponse handleSample(const QString &sampleId, const QMap<QString, QString> &params);
     HttpResponse handleCurves(const QString &sampleId);
     HttpResponse handleCurvesImage(const QString &sampleId);
     HttpResponse handleConfig();   // 新增配置接口
@@ -64,7 +64,7 @@ private:
     bool isValidSampleId(const QString &sampleId);
 
     QByteArray generateCurvesImage(const QString &sampleId);
-    QString ensureCurveImage(const QString &sampleId);   // 确保图片存在，返回本地绝对路径
+    QJsonObject buildSampleBundle(const QString &sampleId, const QMap<QString, QString> &params);
 
 
     quint16 m_port;
