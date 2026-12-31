@@ -3703,7 +3703,9 @@ QSet<QString> CustomCreatSql::getTodayAllSampleid(const QString datetoday, const
         return ids;
     }
     QSqlQuery sql_query(m_database);
-    if (!sql_query.exec(QStringLiteral("SELECT 样本号 FROM ResultData"))) {
+    // 中文列名不能用 QStringLiteral（MSVC2015 下会乱码导致 SQL 失败）
+    if (!sql_query.exec(QString("SELECT 样本号 FROM ResultData"))) {
+        QLOG_ERROR() << "查询当天样本号失败:" << sql_query.lastError().text();
         return ids;
     }
     while (sql_query.next()) {

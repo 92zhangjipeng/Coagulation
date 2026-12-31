@@ -1596,6 +1596,12 @@ void Height_Data::showRecheckSelectDialog()
     };
 
     QList<RecheckCandidate> candidates;
+    int unfinishedCount = 0;
+    auto isPendingResult = [](const QString &v) {
+        const QString s = v.trimmed();
+        return s.compare(QLatin1String("null"), Qt::CaseInsensitive) == 0
+                || s == QString::fromUtf8("等待测试");
+    };
     for (const auto &p : todayRows) {
         if (!p)
             continue;
@@ -1608,6 +1614,22 @@ void Height_Data::showRecheckSelectDialog()
         // 已有进行中的复查任务时跳过该样本，避免同一任务号重复入队
         if (db->hasPendingRecheck(sampleId))
             continue;
+        // 样本还有项目未测完（结果为“等待测试”/仍在任务队列中）：全部测完后再允许复查
+        bool unfinished = false;
+        for (const QString &key : kKeys) {
+            if (isPendingResult(resultFor(p, key))) {
+                unfinished = true;
+                break;
+            }
+        }
+        if (!unfinished && StructInstance::getInstance()
+                && StructInstance::getInstance()->outAlreadyAddSample(sampleId)) {
+            unfinished = true;
+        }
+        if (unfinished) {
+            ++unfinishedCount;
+            continue;
+        }
 
         RecheckCandidate c;
         c.sampleId = sampleId;
@@ -1637,7 +1659,11 @@ void Height_Data::showRecheckSelectDialog()
     }
 
     if (candidates.isEmpty()) {
-        CustomMessageBox::information(this, tr("复查"), tr("当天暂无可复查的样本。"));
+        if (unfinishedCount > 0)
+            CustomMessageBox::information(this, tr("复查"),
+                tr("当天有 %1 个样本尚未全部测试完成，请全部测完后再复查。").arg(unfinishedCount));
+        else
+            CustomMessageBox::information(this, tr("复查"), tr("当天暂无可复查的样本。"));
         return;
     }
 
