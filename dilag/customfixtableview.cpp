@@ -1251,7 +1251,8 @@ void CustomFixTableView::initShowResultWidget(QTableWidget * Table)
     font.setBold(true);
 
     Table->horizontalHeader()->setFont(font);
-    Table->horizontalHeader()->setStretchLastSection(true);
+    // 不用“最后一列拉伸”：会让“采用结果”列被挤压，表头/下拉框显示不全；改为“参考值”列自适应拉伸
+    Table->horizontalHeader()->setStretchLastSection(false);
     Table->verticalHeader()->setVisible(false);
     Table->verticalHeader()->setDefaultSectionSize(46);
     Table->verticalHeader()->setMinimumSectionSize(38);
@@ -1276,31 +1277,30 @@ void CustomFixTableView::initShowResultWidget(QTableWidget * Table)
     connect(Table, &QTableWidget::customContextMenuRequested,
             this, &CustomFixTableView::onTableContextMenu);
 
-    Table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
-    Table->setColumnWidth(0, 80);
-    Table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
-    Table->setColumnWidth(1, 130);
-    Table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
-    Table->setColumnWidth(2, 100);
-    Table->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
-    Table->setColumnWidth(3, 100);
-    Table->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
-    Table->setColumnWidth(4, 100);
-    Table->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Fixed);
-    Table->setColumnWidth(5, 120);
-    Table->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Fixed);
-    Table->setColumnWidth(6, 120);
-    Table->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Fixed);
-    Table->setColumnWidth(7, 120);
-    Table->horizontalHeader()->setSectionResizeMode(8, QHeaderView::Fixed);
-    Table->setColumnWidth(8, 120);
-    Table->horizontalHeader()->setSectionResizeMode(9, QHeaderView::Fixed);
-    Table->setColumnWidth(9, 120);
-    Table->horizontalHeader()->setSectionResizeMode(10, QHeaderView::Fixed);
-    Table->setColumnWidth(10, 120);
+    // 列宽统一收紧：除“参考值”外全部固定，参考值单独 Stretch，避免被挤扁
+    struct ColWidth { int col; int width; };
+    static const ColWidth kColWidths[] = {
+        { 0,  78 },   // 测试项目
+        { 1,  112 },  // 状态
+        { 2,  92 },   // 60S
+        { 3,  92 },   // 180S
+        { 4,  92 },   // 300S
+        { 5,  100 },  // Max%
+        { 6,  100 },  // 斜率
+        { 7,  96 },   // AMT
+        { 8,  96 },   // 延迟时间
+        { 9,  100 },  // AUC
+        { 10, 110 },  // 对比结果
+        { 12, 160 }   // 采用结果（含下拉框，留足宽度）
+    };
+    for (const ColWidth &cw : kColWidths) {
+        Table->horizontalHeader()->setSectionResizeMode(cw.col, QHeaderView::Fixed);
+        Table->setColumnWidth(cw.col, cw.width);
+    }
+    // 参考值自适应剩余宽度，并保证不会被压到最小值以下
+    Table->horizontalHeader()->setMinimumSectionSize(90);
     Table->horizontalHeader()->setSectionResizeMode(11, QHeaderView::Stretch);
-    Table->horizontalHeader()->setSectionResizeMode(12, QHeaderView::Fixed);
-    Table->setColumnWidth(12, 140);
+    Table->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
 
     QStringList projectitems{ tr("AA"), tr("ADP"), tr("EPI"), tr("COL"), tr("RIS") };
     Table->setRowCount(projectitems.size());
@@ -2876,10 +2876,15 @@ void CustomFixTableView::updateRecheckSourceCell(int row, quint8 reagent)
     if (!combo) {
         combo = new QComboBox(m_tableWidget);
         combo->setStyleSheet(QString(
-            "QComboBox { border: 1px solid #8ec8ee; border-radius: 4px;"
-            " padding: 2px 6px; font-family: '微软雅黑'; font-size: 12px;"
-            " color: #005c99; background: #ffffff; }"
-            "QComboBox::drop-down { border: none; width: 18px; }"));
+            "QComboBox { border: 1px solid #B8D9E6; border-radius: 5px;"
+            " padding: 2px 8px 2px 8px; font-family: '微软雅黑'; font-size: 12px;"
+            " color: #1A5A8C; background: #F4FAFD; min-height: 24px; }"
+            "QComboBox:hover { border-color: #7EC8F0; background: #EAF5FC; }"
+            "QComboBox:focus { border-color: #4A9FDC; background: #FFFFFF; }"
+            "QComboBox::drop-down { border: none; width: 20px; }"
+            "QComboBox QAbstractItemView { background: #FFFFFF; border: 1px solid #B8D9E6;"
+            " border-radius: 5px; font-family: '微软雅黑'; font-size: 12px; color: #1A5A8C;"
+            " selection-background-color: #CFE8F7; selection-color: #0D3F66; outline: 0px; }"));
         m_tableWidget->setCellWidget(row, srcCol, combo);
     }
     combo->blockSignals(true);
