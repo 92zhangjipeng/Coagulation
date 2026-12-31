@@ -4494,10 +4494,8 @@ bool HitTestRunner::buildBloodTransfer(const QPoint &suck, const QPoint &spit, i
     const int tubeDown = (hitSpitDown > 0)
             ? hitSpitDown
             : static_cast<int>(ini.GetEmptyTubeDownHigh());
-    double ratio = qRound((prp ? ini.getPRPConvertTheratioColumn()
-                               : ini.GetPPPConversionScale()) * 100.0) / 100.0;
-    if (ratio <= 0)
-        ratio = qRound(ini.GetPPPConversionScale() * 100.0) / 100.0;
+    // HIT 的 PRP 与 PPP 统一使用 PPP 样本系数（与正常测试单项目吸 PRP 的标定一致）
+    double ratio = qRound(ini.GetPPPConversionScale() * 100.0) / 100.0;
     if (ratio <= 0)
         ratio = BIG_BEN_RATIO;
     const int steps = static_cast<int>(qRound(ul * ratio));
