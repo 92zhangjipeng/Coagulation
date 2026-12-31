@@ -2012,11 +2012,22 @@ QByteArrayList QUIUtils::writeHitParaOrders(bool writeDirectly)
         orders.append(finishHeader(frame));
     }
 
+    // 0x23：版本 + 4个下针高度(PPP/PRP/血清/试剂) + 5字节填充 = 10字节
+    {
+        QByteArray frame = makeHeader(PARA_HIT_DOWNHIGH);
+        frame.append(static_cast<char>(PARA_HIT_PROTOCOL_VER));
+        frame.append(static_cast<char>(num("DownHigh", "PppToCupDownHighMm", 0, 0, 99)));
+        frame.append(static_cast<char>(num("DownHigh", "PrpToCupDownHighMm", 0, 0, 99)));
+        frame.append(static_cast<char>(num("DownHigh", "SerumToCupDownHighMm", 0, 0, 99)));
+        frame.append(static_cast<char>(num("DownHigh", "ReagentToChannelDownHighMm", 38, 1, 99)));
+        orders.append(finishHeader(frame));
+    }
+
     QString logText;
     for (const QByteArray &frame : orders) {
         logText += frame.toHex(' ').trimmed().toUpper() + " | ";
     }
-    QLOG_DEBUG() << "HIT参数写入(0x1E~0x22):" << logText;
+    QLOG_DEBUG() << "HIT参数写入(0x1E~0x23):" << logText;
     return orders;
 }
 

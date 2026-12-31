@@ -1911,7 +1911,8 @@ void loadEquipmentPos::equipmentParaParsing(quint8 index_ , const QStringList Ar
         {PARA_HIT_SPONT, [&](const QStringList& data) { recveHitPara(data, PARA_HIT_SPONT); }},
         {PARA_HIT_LOW, [&](const QStringList& data) { recveHitPara(data, PARA_HIT_LOW); }},
         {PARA_HIT_HIGH, [&](const QStringList& data) { recveHitPara(data, PARA_HIT_HIGH); }},
-        {PARA_HIT_SERUM, [&](const QStringList& data) { recveHitPara(data, PARA_HIT_SERUM); }}
+        {PARA_HIT_SERUM, [&](const QStringList& data) { recveHitPara(data, PARA_HIT_SERUM); }},
+        {PARA_HIT_DOWNHIGH, [&](const QStringList& data) { recveHitPara(data, PARA_HIT_DOWNHIGH); }}
     };
     // 查找并调用对应的处理函数
     auto it = handlerMap.find(index_);
@@ -2104,7 +2105,7 @@ void loadEquipmentPos::groupReagentinfo(bool bread)
         pExtendedReagent->readfinish = false;
         mwriteAxismap.insert(PARA_EXTENDED_REAGENT, pExtendedReagent);
 
-        for (quint8 hitCmd = PARA_HIT; hitCmd <= PARA_HIT_SERUM; ++hitCmd) {
+        for (quint8 hitCmd = PARA_HIT; hitCmd <= PARA_HIT_DOWNHIGH; ++hitCmd) {
             buffer = QUIUtils::ReadcoordinateArry(hitCmd);
             READPARAMENTER* pHit = new READPARAMENTER;
             pHit->_readparaorder = buffer;
@@ -3550,6 +3551,23 @@ void loadEquipmentPos::recveHitPara(const QStringList& hexArry, quint8 hitCmd)
                                  << "失败高度=" << failMm;
                 }
                 break;
+            case PARA_HIT_DOWNHIGH:   // 0x23：版本 + 4个下针高度
+                put("DownHigh", "PppToCupDownHighMm", qBound(0, hexByte(6), 99));
+                put("DownHigh", "PrpToCupDownHighMm", qBound(0, hexByte(7), 99));
+                put("DownHigh", "SerumToCupDownHighMm", qBound(0, hexByte(8), 99));
+                {
+                    int reagentDown = hexByte(9);
+                    if (reagentDown < 1)
+                        reagentDown = 1;
+                    if (reagentDown > 99)
+                        reagentDown = 99;
+                    put("DownHigh", "ReagentToChannelDownHighMm", reagentDown);
+                    QLOG_DEBUG() << "0x23读回 下针高度 PPP=" << hexByte(6)
+                                 << "PRP=" << hexByte(7)
+                                 << "血清=" << hexByte(8)
+                                 << "试剂=" << reagentDown;
+                }
+                break;
             default:
                 break;
             }
@@ -3559,13 +3577,13 @@ void loadEquipmentPos::recveHitPara(const QStringList& hexArry, quint8 hitCmd)
                         << "版本为0或长度不够，保留本地HIT设置";
         }
         completeddel(hitCmd);
-        if (hitCmd < PARA_HIT_SERUM)
+        if (hitCmd < PARA_HIT_DOWNHIGH)
             GroupReadParaCommder(hitCmd + 1);
         else
             GroupReadParaCommder(MAINBORD_REAGENT_AA_INFO);
     } else {
         _writeFinish(hitCmd);
-        if (hitCmd < PARA_HIT_SERUM)
+        if (hitCmd < PARA_HIT_DOWNHIGH)
             _sendWriteAxisOrder(hitCmd + 1);
         else
             _sendWriteAxisOrder(MAINBORD_REAGENT_AA_INFO);

@@ -405,9 +405,10 @@ private:
 #define PARA_HIT_LOW                 32  //0x20 HIT设置-低浓度组
 #define PARA_HIT_HIGH                33  //0x21 HIT设置-高浓度组
 #define PARA_HIT_SERUM               34  //0x22 HIT设置-血清/判读组
+#define PARA_HIT_DOWNHIGH            35  //0x23 HIT设置-下针高度组(4个)
 
 #define PARA_EXT_PROTOCOL_VER        1   //0x1C/0x1D 末字节版本，固件未实现时读回为0，不覆盖本地INI
-#define PARA_HIT_PROTOCOL_VER        1   //0x1E~0x22 参数区偏移0的版本，读回0保留本地HitConfig.ini
+#define PARA_HIT_PROTOCOL_VER        1   //0x1E~0x23 参数区偏移0的版本，读回0保留本地HitConfig.ini
 
 
 #define MAINBORD_REAGENT_AA_INFO            100 //主板 AA试剂信息
