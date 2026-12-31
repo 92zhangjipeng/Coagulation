@@ -2995,8 +2995,7 @@ QWidget *HitPage::buildSettingsPage()
         }
         SuoweiSerialPort *serial = FullyAutomatedPlatelets::pinstanceserialusb();
         if (serial) {
-            QByteArrayList one;
-            one.append(QUIUtils::writeHitPara0x1e(true));
+            const QByteArrayList one = QUIUtils::writeHitParaOrders(true);
             serial->slotwrite_instructions_group(one, QString::fromUtf8("HIT参数写入主板"));
         }
         refreshSettingsStock();

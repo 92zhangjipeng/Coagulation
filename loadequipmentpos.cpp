@@ -1907,7 +1907,11 @@ void loadEquipmentPos::equipmentParaParsing(quint8 index_ , const QStringList Ar
 		{CONTROL_MODULEDIMMINGVALUE, [&](const QStringList& data) { recveModuleDataPressure(data); }},
         {PARA_EXTENDED_BLOOD, [&](const QStringList& data) { recveExtendedBloodPara(data); }},
         {PARA_EXTENDED_REAGENT, [&](const QStringList& data) { recveExtendedReagentPara(data); }},
-        {PARA_HIT, [&](const QStringList& data) { recveHitPara(data); }}
+        {PARA_HIT, [&](const QStringList& data) { recveHitPara(data, PARA_HIT); }},
+        {PARA_HIT_SPONT, [&](const QStringList& data) { recveHitPara(data, PARA_HIT_SPONT); }},
+        {PARA_HIT_LOW, [&](const QStringList& data) { recveHitPara(data, PARA_HIT_LOW); }},
+        {PARA_HIT_HIGH, [&](const QStringList& data) { recveHitPara(data, PARA_HIT_HIGH); }},
+        {PARA_HIT_SERUM, [&](const QStringList& data) { recveHitPara(data, PARA_HIT_SERUM); }}
     };
     // 查找并调用对应的处理函数
     auto it = handlerMap.find(index_);
@@ -2100,11 +2104,13 @@ void loadEquipmentPos::groupReagentinfo(bool bread)
         pExtendedReagent->readfinish = false;
         mwriteAxismap.insert(PARA_EXTENDED_REAGENT, pExtendedReagent);
 
-        buffer = QUIUtils::ReadcoordinateArry(PARA_HIT);
-        READPARAMENTER* pHit = new READPARAMENTER;
-        pHit->_readparaorder = buffer;
-        pHit->readfinish = false;
-        mwriteAxismap.insert(PARA_HIT, pHit);
+        for (quint8 hitCmd = PARA_HIT; hitCmd <= PARA_HIT_SERUM; ++hitCmd) {
+            buffer = QUIUtils::ReadcoordinateArry(hitCmd);
+            READPARAMENTER* pHit = new READPARAMENTER;
+            pHit->_readparaorder = buffer;
+            pHit->readfinish = false;
+            mwriteAxismap.insert(hitCmd, pHit);
+        }
 
         //耗材余量信息
         QByteArray buffer_info;
@@ -3475,7 +3481,7 @@ void loadEquipmentPos::recveExtendedReagentPara(const QStringList& hexArry)
     }
 }
 
-void loadEquipmentPos::recveHitPara(const QStringList& hexArry)
+void loadEquipmentPos::recveHitPara(const QStringList& hexArry, quint8 hitCmd)
 {
     const auto hexByte = [&](int index) -> int {
         if (index < 0 || index >= hexArry.size())
@@ -3495,8 +3501,7 @@ void loadEquipmentPos::recveHitPara(const QStringList& hexArry)
     };
 
     if (!m_bReadorWrite) {
-        const int ver = hexByte(5);
-        if (ver >= PARA_HIT_PROTOCOL_VER && hexArry.size() >= 49) {
+        if (hexArry.size() >= 15 && hexByte(5) >= PARA_HIT_PROTOCOL_VER) {
             QSettings ini(QCoreApplication::applicationDirPath() + QStringLiteral("/HitConfig.ini"),
                           QSettings::IniFormat);
             ini.setIniCodec("UTF-8");
@@ -3505,44 +3510,65 @@ void loadEquipmentPos::recveHitPara(const QStringList& hexArry)
                 ini.setValue(QString::fromLatin1(key), value);
                 ini.endGroup();
             };
-            put("Ppp", "RefUl", qBound(0, hexU16(7, 6), 2000));
-            const char *groups[] = {"Spontaneous", "Low", "High"};
-            const char *reagentKeys[] = {"BufferUl", "HeparinUl", "HeparinUl"};
-            for (int i = 0; i < 3; ++i) {
-                const int base = 8 + i * 9;
-                put(groups[i], "SerumUl", qBound(0, hexU16(base + 1, base), 2000));
-                put(groups[i], "PrpUl", qBound(0, hexU16(base + 3, base + 2), 2000));
-                put(groups[i], reagentKeys[i], qBound(0, hexU16(base + 5, base + 4), 2000));
-                put(groups[i], "IncubateSec", qBound(0, hexU16(base + 7, base + 6), 7200));
-                put(groups[i], "RecordMin", qBound(0, hexByte(base + 8), 180));
+            // 每条命令参数区固定10字节，偏移0都是版本字节(帧内第6字节)
+            switch (hitCmd) {
+            case PARA_HIT:   // 0x1E：版本 + PPP + 阴性组
+                put("Ppp", "RefUl", qBound(0, hexU16(7, 6), 2000));
+                put("Negative", "PrpUl", qBound(0, hexU16(9, 8), 2000));
+                put("Negative", "HeparinUl", qBound(0, hexU16(11, 10), 2000));
+                put("Negative", "IncubateSec", qBound(0, hexU16(13, 12), 7200));
+                put("Negative", "RecordMin", qBound(0, hexByte(14), 180));
+                QLOG_DEBUG() << "0x1E读回 PPP=" << hexU16(7, 6);
+                break;
+            case PARA_HIT_SPONT:
+            case PARA_HIT_LOW:
+            case PARA_HIT_HIGH: {
+                const char *group = (hitCmd == PARA_HIT_SPONT) ? "Spontaneous"
+                                  : (hitCmd == PARA_HIT_LOW) ? "Low" : "High";
+                const char *reagentKey = (hitCmd == PARA_HIT_SPONT) ? "BufferUl" : "HeparinUl";
+                put(group, "SerumUl", qBound(0, hexU16(7, 6), 2000));
+                put(group, "PrpUl", qBound(0, hexU16(9, 8), 2000));
+                put(group, reagentKey, qBound(0, hexU16(11, 10), 2000));
+                put(group, "IncubateSec", qBound(0, hexU16(13, 12), 7200));
+                put(group, "RecordMin", qBound(0, hexByte(14), 180));
+                break;
             }
-            put("Negative", "PrpUl", qBound(0, hexU16(36, 35), 2000));
-            put("Negative", "HeparinUl", qBound(0, hexU16(38, 37), 2000));
-            put("Negative", "IncubateSec", qBound(0, hexU16(40, 39), 7200));
-            put("Negative", "RecordMin", qBound(0, hexByte(41), 180));
-            put("Serum", "ReagentOffsetY", qBound(-20000, hexI16(43, 42), 20000));
-            put("Serum", "ReagentSpitOffsetY", qBound(-20000, hexI16(45, 44), 20000));
-            int failMm = hexByte(46);
-            if (failMm < 1)
-                failMm = 1;
-            if (failMm > 99)
-                failMm = 99;
-            put("Serum", "FailHighMm", failMm);
-            put("Judge", "PositiveDiffPercent", qBound(0, hexByte(47), 100));
-            put("Judge", "InvalidPercent", qBound(0, hexByte(48), 100));
+            case PARA_HIT_SERUM:   // 0x22：版本 + 吸血清Y + 吐血清Y + 失败高度 + 两个判读阈值
+                put("Serum", "ReagentOffsetY", qBound(-20000, hexI16(7, 6), 20000));
+                put("Serum", "ReagentSpitOffsetY", qBound(-20000, hexI16(9, 8), 20000));
+                {
+                    int failMm = hexByte(10);
+                    if (failMm < 1)
+                        failMm = 1;
+                    if (failMm > 99)
+                        failMm = 99;
+                    put("Serum", "FailHighMm", failMm);
+                    put("Judge", "PositiveDiffPercent", qBound(0, hexByte(11), 100));
+                    put("Judge", "InvalidPercent", qBound(0, hexByte(12), 100));
+                    QLOG_DEBUG() << "0x22读回 吸血清Y=" << hexI16(7, 6)
+                                 << "吐血清Y=" << hexI16(9, 8)
+                                 << "失败高度=" << failMm;
+                }
+                break;
+            default:
+                break;
+            }
             ini.sync();
-            QLOG_DEBUG() << "0x1E读回HIT设置 PPP=" << hexU16(7, 6)
-                         << "吸血清Y=" << hexI16(43, 42)
-                         << "吐血清Y=" << hexI16(45, 44)
-                         << "失败高度=" << failMm;
         } else {
-            QLOG_WARN() << "0x1E版本为0或长度不够，保留本地HIT设置";
+            QLOG_WARN() << "HIT参数" << QString::number(hitCmd, 16).toUpper()
+                        << "版本为0或长度不够，保留本地HIT设置";
         }
-        completeddel(PARA_HIT);
-        GroupReadParaCommder(MAINBORD_REAGENT_AA_INFO);
+        completeddel(hitCmd);
+        if (hitCmd < PARA_HIT_SERUM)
+            GroupReadParaCommder(hitCmd + 1);
+        else
+            GroupReadParaCommder(MAINBORD_REAGENT_AA_INFO);
     } else {
-        _writeFinish(PARA_HIT);
-        _sendWriteAxisOrder(MAINBORD_REAGENT_AA_INFO);
+        _writeFinish(hitCmd);
+        if (hitCmd < PARA_HIT_SERUM)
+            _sendWriteAxisOrder(hitCmd + 1);
+        else
+            _sendWriteAxisOrder(MAINBORD_REAGENT_AA_INFO);
     }
 }
 
@@ -4388,7 +4414,11 @@ void loadEquipmentPos::initwritereagentParaDataI()
 
     addParameterToEquipment(PARA_EXTENDED_BLOOD, initWriteExtendedBloodPara());
     addParameterToEquipment(PARA_EXTENDED_REAGENT, initWriteExtendedReagentPara());
-    addParameterToEquipment(PARA_HIT, initWriteHitPara());
+    {
+        const QByteArrayList hitOrders = initWriteHitPara();
+        for (int i = 0; i < hitOrders.size(); ++i)
+            addParameterToEquipment(static_cast<quint8>(PARA_HIT + i), hitOrders.at(i));
+    }
 
     return;
 }
@@ -4461,9 +4491,9 @@ QByteArray loadEquipmentPos::initWriteExtendedReagentPara()
                 true);
 }
 
-QByteArray loadEquipmentPos::initWriteHitPara()
+QByteArrayList loadEquipmentPos::initWriteHitPara()
 {
-    return QUIUtils::writeHitPara0x1e(true);
+    return QUIUtils::writeHitParaOrders(true);
 }
 
 

@@ -400,10 +400,14 @@ private:
 #define CONTROL_MODULEDIMMINGVALUE   27  //0X1B 模组调光值
 #define PARA_EXTENDED_BLOOD          28  //0X1C 样本针扩展(PE加吸/多吸PRP/延时/先吸空气/参照底距)
 #define PARA_EXTENDED_REAGENT        29  //0X1D 五种试剂加吸比例，末两字节是针尖到瓶口、针尖到试管口
-#define PARA_HIT                     30  //0x1E HIT设置。字节5是版本，版本0保留本地HitConfig.ini
+#define PARA_HIT                     30  //0x1E HIT设置(版本+PPP+阴性组)
+#define PARA_HIT_SPONT               31  //0x1F HIT设置-自发聚集组
+#define PARA_HIT_LOW                 32  //0x20 HIT设置-低浓度组
+#define PARA_HIT_HIGH                33  //0x21 HIT设置-高浓度组
+#define PARA_HIT_SERUM               34  //0x22 HIT设置-血清/判读组
 
 #define PARA_EXT_PROTOCOL_VER        1   //0x1C/0x1D 末字节版本，固件未实现时读回为0，不覆盖本地INI
-#define PARA_HIT_PROTOCOL_VER        1   //0x1E 字节5的版本
+#define PARA_HIT_PROTOCOL_VER        1   //0x1E~0x22 参数区偏移0的版本，读回0保留本地HitConfig.ini
 
 
 #define MAINBORD_REAGENT_AA_INFO            100 //主板 AA试剂信息
@@ -531,8 +535,8 @@ private:
     void recveExtendedBloodPara(const QStringList& hexArry);
     //0x1d 试剂加吸比例
     void recveExtendedReagentPara(const QStringList& hexArry);
-    //0x1e HIT设置
-    void recveHitPara(const QStringList& hexArry);
+    //0x1e~0x22 HIT设置(按命令编号拆分，每条15字节)
+    void recveHitPara(const QStringList& hexArry, quint8 hitCmd);
 
 
     void recvReagentCapacity(const QStringList hexArry);
@@ -656,7 +660,7 @@ private:
 
     QByteArray initWriteExtendedBloodPara();
     QByteArray initWriteExtendedReagentPara();
-    QByteArray initWriteHitPara();
+    QByteArrayList initWriteHitPara();
 
     void initwriteMainReagNum();//写主板内耗材数
 

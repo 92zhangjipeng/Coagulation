@@ -403,8 +403,8 @@ namespace QUIUtils
                                             quint16 throwDelayMs,
                                             bool writeDirectly);
 
-    //0x1E HIT设置。从HitConfig.ini打包，字节5为版本
-    QByteArray writeHitPara0x1e(bool writeDirectly);
+    //0x1E~0x22 HIT设置。从HitConfig.ini打包，拆成5条15字节帧(参数区均以版本字节开头)
+    QByteArrayList writeHitParaOrders(bool writeDirectly);
 
     //group buffer 坐标
     void  get6_7NumcodeArry(QByteArray &x_Buffer, quint8 bufferState_x, QByteArray &y_Buffer,

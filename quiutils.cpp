@@ -1919,7 +1919,7 @@ QByteArray QUIUtils::writeExtendedReagentPara0x1d(const quint8 addRatioX100[5],
     return buffer;
 }
 
-QByteArray QUIUtils::writeHitPara0x1e(bool writeDirectly)
+QByteArrayList QUIUtils::writeHitParaOrders(bool writeDirectly)
 {
     QSettings ini(QCoreApplication::applicationDirPath() + QStringLiteral("/HitConfig.ini"),
                   QSettings::IniFormat);
@@ -1936,21 +1936,42 @@ QByteArray QUIUtils::writeHitPara0x1e(bool writeDirectly)
     auto putI16 = [](QByteArray &buf, int value) {
         appendQint16(buf, static_cast<quint16>(static_cast<qint16>(value)), false);
     };
-
-    QByteArray buffer;
-    buffer.reserve(49);
-    buffer.append(static_cast<char>(MAIN_CONTROL))
-          .append(static_cast<char>(0x15))
-          .append(static_cast<char>(PARA_HIT))
-          .append(static_cast<unsigned char>(0x01));
     const quint8 funcByte = writeDirectly ? static_cast<quint8>(1 << 3) : 0;
-    buffer.append(static_cast<char>(funcByte));
-    // 字节5版本。之后：PPP，自发/低/高各血清、PRP、试剂、预孵、记录，
-    // 阴性的PRP、试剂、预孵、记录，吸血清Y、吐血清Y，失败高度，两个判读阈值。
-    buffer.append(static_cast<char>(PARA_HIT_PROTOCOL_VER));
-    putU16(buffer, num("Ppp", "RefUl", 150, 0, 2000));
 
+    auto makeHeader = [funcByte](quint8 cmd) {
+        QByteArray frame;
+        frame.reserve(15);
+        frame.append(static_cast<char>(MAIN_CONTROL))
+             .append(static_cast<char>(0x15))
+             .append(static_cast<char>(cmd))
+             .append(static_cast<unsigned char>(0x01));
+        frame.append(static_cast<char>(funcByte));
+        return frame;
+    };
+    auto finishHeader = [](QByteArray &frame) {
+        // 参数区固定10字节，不足补0
+        if (frame.size() < 15)
+            frame.append(15 - frame.size(), 0x00);
+        return frame;
+    };
+
+    QByteArrayList orders;
+
+    // 0x1E：版本 + PPP参考量 + 阴性组(PRP、肝素、预孵、记录) = 10字节
+    {
+        QByteArray frame = makeHeader(PARA_HIT);
+        frame.append(static_cast<char>(PARA_HIT_PROTOCOL_VER));
+        putU16(frame, num("Ppp", "RefUl", 150, 0, 2000));
+        putU16(frame, num("Negative", "PrpUl", 315, 0, 2000));
+        putU16(frame, num("Negative", "HeparinUl", 35, 0, 2000));
+        putU16(frame, num("Negative", "IncubateSec", 1200, 0, 7200));
+        frame.append(static_cast<char>(num("Negative", "RecordMin", 30, 0, 180)));
+        orders.append(finishHeader(frame));
+    }
+
+    // 0x1F/0x20/0x21：版本 + 血清、PRP、试剂、预孵、记录 = 10字节
     struct MixDef {
+        quint8 cmd;
         const char *group;
         const char *reagentKey;
         int serum;
@@ -1960,36 +1981,45 @@ QByteArray QUIUtils::writeHitPara0x1e(bool writeDirectly)
         int record;
     };
     const MixDef mixes[] = {
-        {"Spontaneous", "BufferUl", 35, 280, 35, 1200, 30},
-        {"Low", "HeparinUl", 35, 280, 35, 1200, 30},
-        {"High", "HeparinUl", 35, 260, 55, 1200, 30}
+        {PARA_HIT_SPONT, "Spontaneous", "BufferUl", 35, 280, 35, 1200, 30},
+        {PARA_HIT_LOW, "Low", "HeparinUl", 35, 280, 35, 1200, 30},
+        {PARA_HIT_HIGH, "High", "HeparinUl", 35, 260, 55, 1200, 30}
     };
     for (const MixDef &mix : mixes) {
-        putU16(buffer, num(mix.group, "SerumUl", mix.serum, 0, 2000));
-        putU16(buffer, num(mix.group, "PrpUl", mix.prp, 0, 2000));
-        putU16(buffer, num(mix.group, mix.reagentKey, mix.reagent, 0, 2000));
-        putU16(buffer, num(mix.group, "IncubateSec", mix.incubate, 0, 7200));
-        buffer.append(static_cast<char>(num(mix.group, "RecordMin", mix.record, 0, 180)));
+        QByteArray frame = makeHeader(mix.cmd);
+        frame.append(static_cast<char>(PARA_HIT_PROTOCOL_VER));
+        putU16(frame, num(mix.group, "SerumUl", mix.serum, 0, 2000));
+        putU16(frame, num(mix.group, "PrpUl", mix.prp, 0, 2000));
+        putU16(frame, num(mix.group, mix.reagentKey, mix.reagent, 0, 2000));
+        putU16(frame, num(mix.group, "IncubateSec", mix.incubate, 0, 7200));
+        frame.append(static_cast<char>(num(mix.group, "RecordMin", mix.record, 0, 180)));
+        orders.append(finishHeader(frame));
     }
-    putU16(buffer, num("Negative", "PrpUl", 315, 0, 2000));
-    putU16(buffer, num("Negative", "HeparinUl", 35, 0, 2000));
-    putU16(buffer, num("Negative", "IncubateSec", 1200, 0, 7200));
-    buffer.append(static_cast<char>(num("Negative", "RecordMin", 30, 0, 180)));
 
-    const int suckY = num("Serum", "ReagentOffsetY", 0, -20000, 20000);
-    ini.beginGroup(QStringLiteral("Serum"));
-    const int spitFallback = ini.value(QStringLiteral("ReagentSpitOffsetY"), suckY).toInt();
-    ini.endGroup();
-    putI16(buffer, suckY);
-    putI16(buffer, qBound(-20000, spitFallback, 20000));
-    buffer.append(static_cast<char>(num("Serum", "FailHighMm", 76, 1, 99)));
-    buffer.append(static_cast<char>(num("Judge", "PositiveDiffPercent", 10, 0, 100)));
-    buffer.append(static_cast<char>(num("Judge", "InvalidPercent", 20, 0, 100)));
+    // 0x22：版本 + 吸血清Y + 吐血清Y + 失败高度 + 阳性差值% + 无效% ，余2字节补0 = 10字节
+    {
+        QByteArray frame = makeHeader(PARA_HIT_SERUM);
+        frame.append(static_cast<char>(PARA_HIT_PROTOCOL_VER));
+        const int suckY = num("Serum", "ReagentOffsetY", 0, -20000, 20000);
+        ini.beginGroup(QStringLiteral("Serum"));
+        const int spitFallback = ini.value(QStringLiteral("ReagentSpitOffsetY"), suckY).toInt();
+        ini.endGroup();
+        putI16(frame, suckY);
+        putI16(frame, qBound(-20000, spitFallback, 20000));
+        frame.append(static_cast<char>(num("Serum", "FailHighMm", 76, 1, 99)));
+        frame.append(static_cast<char>(num("Judge", "PositiveDiffPercent", 10, 0, 100)));
+        frame.append(static_cast<char>(num("Judge", "InvalidPercent", 20, 0, 100)));
+        orders.append(finishHeader(frame));
+    }
 
-    QLOG_DEBUG() << "0x1E写入:" << buffer.toHex(' ').trimmed().toUpper()
-                 << "数据长度:" << buffer.size();
-    return buffer;
+    QString logText;
+    for (const QByteArray &frame : orders) {
+        logText += frame.toHex(' ').trimmed().toUpper() + " | ";
+    }
+    QLOG_DEBUG() << "HIT参数写入(0x1E~0x22):" << logText;
+    return orders;
 }
+
 
 
 void QUIUtils::get6_7NumcodeArry(QByteArray &x_Buffer, quint8 bufferState_x,  QByteArray &y_Buffer, quint8 bufferState_y)
