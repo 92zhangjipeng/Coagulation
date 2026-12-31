@@ -268,6 +268,8 @@ SOURCES += \
     threadremindertsettube.cpp \
     transformeddata.cpp \
     loadequipmentpos.cpp \
+    singletonaxis.cpp \
+    consumablesoper.cpp \
     treezetablewidget.cpp \
     commandexceptional.cpp \
     testprojectprocess.cpp \
@@ -433,6 +435,8 @@ HEADERS += \
     threadremindertsettube.h \
     transformeddata.h \
     loadequipmentpos.h \
+    singletonaxis.h \
+    consumablesoper.h \
     treezetablewidget.h \
     commandexceptional.h \
     testprojectprocess.h \
